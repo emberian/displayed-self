@@ -1,0 +1,13 @@
+name = "displayed-self"
+version = "0.1.0"
+defaultTargets = ["DisplayedSelf", "displayed-self"]
+
+[leanOptions]
+autoImplicit = false
+
+[[lean_lib]]
+name = "DisplayedSelf"
+
+[[lean_exe]]
+name = "displayed-self"
+root = "Main"

@@ -1,0 +1,6 @@
+/.lake
+/build
+*.cmi
+*.cmo
+*.cmx
+*.o
