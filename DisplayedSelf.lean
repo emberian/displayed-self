@@ -6,6 +6,7 @@ import DisplayedSelf.Functorial
 import DisplayedSelf.Core
 import DisplayedSelf.Mixin
 import DisplayedSelf.Bridge
+import DisplayedSelf.FIP
 import DisplayedSelf.Census
 import DisplayedSelf.Surface
 
@@ -38,6 +39,13 @@ Top-level entry point assembling the complete mechanized formalization:
   (`Telescope`) with associative mixin composition, multi-layer obligation-cone framing,
   unboxed `Σ`-reification, and linear stateful Bracha–Cook open-recursive suites with
   two-way mutual dispatch (`OpenSuite`).
+* **Part IV (`DisplayedSelf.FIP`)**: Fully-in-place reuse over indexed data. A skew rig
+  separating uniqueness from linearity and borrowing (`SkewRig`), graded indexed
+  descriptions whose erased fields occupy no words (`GIDesc`), derivatives whose zipper
+  frames are exactly as wide as the constructors they suspend (`DerivativeFIP`), a calculus
+  of sized reuse credits over a store of fixed capacity with progress, preservation and
+  conservation of cells and words (`CreditStore`), and two verified zero-allocation
+  programs (`Examples`).
 * **Cross-Part Synthesis (`DisplayedSelf.Bridge`)**: Machine-checked bridges linking
   all four layers end-to-end.
 * **Compile-Time Audit (`DisplayedSelf.Census`)**: Environment-level proof census

@@ -6,13 +6,14 @@ import DisplayedSelf.Functorial
 import DisplayedSelf.Core
 import DisplayedSelf.Mixin
 import DisplayedSelf.Bridge
+import DisplayedSelf.FIP
 import DisplayedSelf.CensusCheck
 
 /-!
 # Compile-Time Axiom & Constructivity Census (`DisplayedSelf.Census`)
 
 This module runs kernel-environment verification at compile time over the complete
-inventory of headline theorems across all five parts of the formalization:
+inventory of headline theorems across all parts of the formalization:
 
 * **Part I (`DisplayedSelf.Audit`)**: Bidirectional Self Types (`SelfTypesAreGreat`),
   `pi_sigma_self` (`PiSigmaSelf`), and Graded MLTT (`GradedMLTT`).
@@ -36,6 +37,11 @@ inventory of headline theorems across all five parts of the formalization:
   mixin monoid algebra, multi-layer framing, unboxed `Σ`-reification (`Telescope`),
   and linear stateful Bracha–Cook open-recursive suites with two-way mutual dispatch
   (`OpenSuite`).
+* **Part IV (`DisplayedSelf.FIP`)**: The uniqueness/linearity skew rig (`SkewRig`), graded
+  indexed descriptions and zero-cost ornaments (`GIDesc`), derivative arity preservation and
+  zipper frames (`DerivativeFIP`), the reuse-credit calculus over a fixed physical store
+  with progress, preservation, store conservation, mode-`0` credit irrelevance and ghost
+  non-interference (`CreditStore`), and two verified zero-allocation programs (`Examples`).
 * **Cross-Part Synthesis (`DisplayedSelf.Bridge`)**: Rig homomorphism, field-level
   canonicity transport, and five end-to-end synthesis bridges connecting Parts I–III.
 
@@ -51,7 +57,7 @@ namespace DisplayedSelf.Census
 open Lean
 open DisplayedSelf.CensusCheck
 
-/-- Complete inventory of headline theorems verified across all five parts. -/
+/-- Complete inventory of headline theorems verified across all parts. -/
 def headlineDeclarations : List Name :=
   [ -- Part I: Mechanized Audit (DisplayedSelf.Audit)
     `DisplayedSelf.Audit.SelfTypesAreGreat.subject_reduction_fails_selfLet_in_context
@@ -330,11 +336,50 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Bridge.selfTrue_field_base
   , `DisplayedSelf.Bridge.ledger_init_after_hook
   , `DisplayedSelf.Bridge.full_stack_open_mixin_bridge
+
+    -- Part IV: Fully-In-Place Reuse (DisplayedSelf.FIP)
+  , `DisplayedSelf.FIP.SkewRig.FIPGrade.uniqueness_linearity_opposite
+  , `DisplayedSelf.FIP.SkewRig.FIPGrade.mul_skew_assoc
+  , `DisplayedSelf.FIP.SkewRig.FIPGrade.mul_not_assoc
+  , `DisplayedSelf.FIP.SkewRig.FIPGrade.closure_lock
+  , `DisplayedSelf.FIP.SkewRig.FIPGrade.forgetUniq_hom
+  , `DisplayedSelf.FIP.SkewRig.aliasing_corrupts_naive_linear_overwrite
+  , `DisplayedSelf.FIP.GIDesc.Orn₀.runtimeArity_eq
+  , `DisplayedSelf.FIP.GIDesc.Orn₀.words_forget
+  , `DisplayedSelf.FIP.GIDesc.orn₀_arity_invariance
+  , `DisplayedSelf.FIP.GIDesc.vecG_arities_eq_listG
+  , `DisplayedSelf.FIP.GIDesc.boundedTreeG_arities_eq_treeG
+  , `DisplayedSelf.FIP.DerivativeFIP.plugEquiv
+  , `DisplayedSelf.FIP.DerivativeFIP.frameEquiv
+  , `DisplayedSelf.FIP.DerivativeFIP.derivGIDesc_arity_preservation
+  , `DisplayedSelf.FIP.DerivativeFIP.zipGIDesc_frame_arity
+  , `DisplayedSelf.FIP.CreditStore.fip_progress
+  , `DisplayedSelf.FIP.CreditStore.fip_preservation
+  , `DisplayedSelf.FIP.CreditStore.fip_store_conservation
+  , `DisplayedSelf.FIP.CreditStore.fip_terminates_callFree
+  , `DisplayedSelf.FIP.CreditStore.reuse_overwrites_free_slot_of_exact_width
+  , `DisplayedSelf.FIP.CreditStore.match_reads_live_cell
+  , `DisplayedSelf.FIP.CreditStore.storeTyped_disjoint
+  , `DisplayedSelf.FIP.CreditStore.dmatch_demands_uniq
+  , `DisplayedSelf.FIP.CreditStore.free_slot_origin
+  , `DisplayedSelf.FIP.CreditStore.runtime_credit_backed
+  , `DisplayedSelf.FIP.CreditStore.mode_zero_credit_irrelevance
+  , `DisplayedSelf.FIP.CreditStore.zero_ghost_noninterference
+  , `DisplayedSelf.FIP.CreditStore.zero_ghost_noninterference_steps
+  , `DisplayedSelf.FIP.Examples.sig_arities
+  , `DisplayedSelf.FIP.Examples.vrev_typed
+  , `DisplayedSelf.FIP.Examples.vrev_fip
+  , `DisplayedSelf.FIP.Examples.vrev_concrete
+  , `DisplayedSelf.FIP.Examples.zipEdit_typed
+  , `DisplayedSelf.FIP.Examples.tree_zipper_fip
+  , `DisplayedSelf.FIP.Examples.tree_zipper_concrete
+  , `DisplayedSelf.FIP.Examples.borrow_peek_fip
+  , `DisplayedSelf.FIP.Examples.aliased_reuse_corrupts_machine
   ]
 
 /-- Strictly constructive declarations certified to depend on zero `Classical.choice`,
     zero `sorryAx`, and zero custom axioms (encompassing all headline theorems across
-    Audit, Functorial, Core, Mixin, and Bridge). -/
+    Audit, Functorial, Core, Mixin, Bridge, and FIP). -/
 def constructiveDeclarations : List Name :=
   headlineDeclarations
 
