@@ -387,6 +387,25 @@ private theorem ihZeroSub1 {Γ₁ Γ₂ : Ctx} {γ_a : Usage} {X A a t T : Term}
   rw [zero_subst_tail hlen_a] at h
   simpa [substCtx, zeroVec_append] using h
 
+private theorem ihZeroSub2 {Γ₁ Γ₂ : Ctx} {γ_a : Usage} {X Y A a t T : Term}
+    (hlen_a : γ_a.length = Γ₂.length) (ha₀ : HasZeroType Γ₂ a A)
+    (ih : ∀ (Δ₁ Δ₂ : Ctx) (δ₁ δ₂ δ_a : Usage) (q : Grade) (Dom v : Term),
+      Y :: X :: (Γ₁ ++ A :: Γ₂) = Δ₁ ++ Dom :: Δ₂ →
+      .zero :: .zero :: zeroVec (Γ₁ ++ A :: Γ₂).length = δ₁ ++ q :: δ₂ →
+      δ₁.length = Δ₁.length →
+      δ_a.length = Δ₂.length →
+      HasZeroType Δ₂ v Dom →
+      (q ≠ .zero → HasQTypeM .one Δ₂ δ_a v Dom) →
+      HasQTypeM .zero (substCtx v Δ₁ ++ Δ₂) (δ₁ ++ addVec δ₂ (scaleVec q δ_a))
+        (substAt Δ₁.length v t) (substAt Δ₁.length v T)) :
+    HasQTypeM .zero (substAt (Γ₁.length + 1) a Y :: substAt Γ₁.length a X :: substCtx a Γ₁ ++ Γ₂)
+      (.zero :: .zero :: zeroVec (substCtx a Γ₁ ++ Γ₂).length)
+      (substAt (Γ₁.length + 2) a t) (substAt (Γ₁.length + 2) a T) := by
+  have h := ih (Y :: X :: Γ₁) Γ₂ (.zero :: .zero :: zeroVec Γ₁.length) (zeroVec Γ₂.length) γ_a .zero A a rfl
+    (by simp [zeroVec_append, zeroVec]) (by simp) hlen_a ha₀ (fun h => absurd rfl h)
+  rw [zero_subst_tail hlen_a] at h
+  simpa [substCtx, zeroVec_append] using h
+
 /-! ## QTT Substitution Theorem (`hasQTypeM_subst_aux`) -/
 
 theorem hasQTypeM_subst_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t B : Term}
@@ -478,9 +497,6 @@ theorem hasQTypeM_subst_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t B : Term}
   | univ l =>
     intro Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a _ _; subst hΓ
     rw [zeroVec_subst_eq Γ₁ Γ₂ A a hγ hlen₁ hlen_a]; exact HasQTypeM.univ l
-  | cumul _ ih =>
-    intro Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ ha₁
-    exact HasQTypeM.cumul (ih Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ ha₁)
   | pi _ _ ihA ihB =>
     intro Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ _; subst hΓ
     rw [zeroVec_subst_eq Γ₁ Γ₂ A a hγ hlen₁ hlen_a]
@@ -819,6 +835,109 @@ theorem hasQTypeM_subst_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t B : Term}
     exact HasQTypeM.indBox
       (by simp [hσ₁, addVec_length (hσ₂.trans (hlen_a.symm.trans (scaleVec_length _ _).symm)), hσ₂])
       (ihZeroSub1 hlen_a ha₀ ihM) hst' hs'
+  | nuBox =>
+    intro Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a _ _; subst hΓ
+    rw [zeroVec_subst_eq Γ₁ Γ₂ A a hγ hlen₁ hlen_a]; exact HasQTypeM.nuBox
+  | @unfoldNu σ' _ γ_c _ P S _ _ _ hlen_c _ _ hs ihS ihc ihs =>
+    intro Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ ha₁; subst hΓ
+    obtain ⟨σ₁, q_s, σ₂, rfl, hσ₁, hσ₂⟩ := splitSubstAt hlen_c
+    obtain ⟨ν₁, q_n, ν₂, rfl, hν₁, hν₂⟩ := splitSubstAt (hasQTypeM_length hs)
+    let p := Grade.mul σ'.toGrade .omega
+    have happ : addVec (scaleVec p (σ₁ ++ q_s :: σ₂)) (ν₁ ++ q_n :: ν₂) =
+        addVec (scaleVec p σ₁) ν₁ ++
+          Grade.add (Grade.mul p q_s) q_n :: addVec (scaleVec p σ₂) ν₂ := by
+      rw [scaleVec_append, addVec_append (by simp [hσ₁, hν₁])]; rfl
+    obtain ⟨rfl, htail⟩ := append_inj_exact
+      ((addVec_length (by simp [hσ₁, hν₁])).trans ((scaleVec_length _ _).trans (hσ₁.trans hlen₁.symm)))
+      (happ.symm.trans hγ)
+    simp only [List.cons.injEq] at htail; rcases htail with ⟨rfl, rfl⟩
+    have hc' := ihc Γ₁ Γ₂ (scaleVec p σ₁) (scaleVec p σ₂) γ_a (Grade.mul p q_s) A a rfl
+      (scaleVec_append p σ₁ (q_s :: σ₂)) (by simp [hσ₁]) hlen_a ha₀
+      (fun hnz => ha₁ (fun hz => hnz (Grade.add_eq_zero_iff.mp hz).1))
+    have hc_vec : scaleVec p σ₁ ++ addVec (scaleVec p σ₂) (scaleVec (Grade.mul p q_s) γ_a) =
+        scaleVec p (σ₁ ++ addVec σ₂ (scaleVec q_s γ_a)) := by
+      rw [← scaleVec_mul p q_s γ_a,
+        ← scaleVec_addVec p (hσ₂.trans (hlen_a.symm.trans (scaleVec_length q_s γ_a).symm)),
+        ← scaleVec_append]
+    rw [hc_vec] at hc'
+    dsimp only [substAt, psubst] at hc'
+    rw [substAt_liftSub, substAt_def, substAt_rename_one] at hc'
+    have hpi : substAt Γ₁.length a (interpPoly P S) = interpPoly P (substAt Γ₁.length a S) :=
+      psubst_interpPoly (substAtSub Γ₁.length a) P S
+    rw [hpi] at hc'
+    have hs' := ihs Γ₁ Γ₂ ν₁ ν₂ γ_a q_n A a rfl rfl hν₁ hlen_a ha₀
+      (fun hnz => ha₁ (fun hz => hnz (Grade.add_eq_zero_iff.mp hz).2))
+    have hcomb : addVec (scaleVec p (σ₁ ++ addVec σ₂ (scaleVec q_s γ_a)))
+        (ν₁ ++ addVec ν₂ (scaleVec q_n γ_a)) =
+        addVec (scaleVec p σ₁) ν₁ ++
+          addVec (addVec (scaleVec p σ₂) ν₂) (scaleVec (Grade.add (Grade.mul p q_s) q_n) γ_a) := by
+      rw [scaleVec_append, addVec_append (by simp [hσ₁, hν₁]),
+        usage_subst_comb_left p q_s q_n (hσ₂.trans hlen_a.symm) (hν₂.trans hlen_a.symm)]
+    rw [← hcomb]
+    exact HasQTypeM.unfoldNu
+      (by simp [hσ₁, addVec_length (hσ₂.trans (hlen_a.symm.trans (scaleVec_length _ _).symm)), hσ₂])
+      (ihZeroSub0 hlen_a ha₀ ihS) hc' hs'
+  | @outNu _ _ _ P _ _ iht =>
+    intro Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ ha₁
+    have ht' := iht Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ ha₁
+    have hpoly : substAt Γ₁.length a (interpPoly P (.nuBox P)) = interpPoly P (.nuBox P) := by
+      simp [substAt, psubst_interpPoly, psubst]
+    rw [hpoly]
+    exact HasQTypeM.outNu ht'
+  | ibox hwf _ ihidx =>
+    intro Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ _; subst hΓ
+    rw [zeroVec_subst_eq Γ₁ Γ₂ A a hγ hlen₁ hlen_a]
+    exact HasQTypeM.ibox hwf (ihZeroSub0 hlen_a ha₀ ihidx)
+  | @iroll _ _ _ I D idx _ hwf _ _ ihidx iha =>
+    intro Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ ha₁; subst hΓ
+    have ha' := iha Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a rfl hγ hlen₁ hlen_a ha₀ ha₁
+    have hipi : substAt Γ₁.length a (interpIPoly I D D [idx]) =
+        interpIPoly I D D [substAt Γ₁.length a idx] := by
+      dsimp only [substAt]; rw [psubst_interpIPoly]; rfl
+    rw [hipi] at ha'
+    exact HasQTypeM.iroll hwf (ihZeroSub0 hlen_a ha₀ ihidx) ha'
+  | @indIBox σ' _ γ_s _ I D M _ idx _ _ hlen_s hwf _ _ _ hs ihM ihst ihidx ihs =>
+    intro Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ ha₁; subst hΓ
+    obtain ⟨σ₁, q_s, σ₂, rfl, hσ₁, hσ₂⟩ := splitSubstAt hlen_s
+    obtain ⟨ν₁, q_n, ν₂, rfl, hν₁, hν₂⟩ := splitSubstAt (hasQTypeM_length hs)
+    let p := Grade.mul σ'.toGrade .omega
+    have happ : addVec (scaleVec p (σ₁ ++ q_s :: σ₂)) (ν₁ ++ q_n :: ν₂) =
+        addVec (scaleVec p σ₁) ν₁ ++
+          Grade.add (Grade.mul p q_s) q_n :: addVec (scaleVec p σ₂) ν₂ := by
+      rw [scaleVec_append, addVec_append (by simp [hσ₁, hν₁])]; rfl
+    obtain ⟨rfl, htail⟩ := append_inj_exact
+      ((addVec_length (by simp [hσ₁, hν₁])).trans ((scaleVec_length _ _).trans (hσ₁.trans hlen₁.symm)))
+      (happ.symm.trans hγ)
+    simp only [List.cons.injEq] at htail; rcases htail with ⟨rfl, rfl⟩
+    have hM' := ihZeroSub2 hlen_a ha₀ ihM
+    have h0 : substAt (Γ₁.length + 1) a (.ibox I D (.var 0)) = .ibox I D (.var 0) := by
+      simp [substAt, psubst, substAtSub]
+    rw [h0] at hM'
+    have hst' := ihst Γ₁ Γ₂ (scaleVec p σ₁) (scaleVec p σ₂) γ_a (Grade.mul p q_s) A a rfl
+      (scaleVec_append p σ₁ (q_s :: σ₂)) (by simp [hσ₁]) hlen_a ha₀
+      (fun hnz => ha₁ (fun hz => hnz (Grade.add_eq_zero_iff.mp hz).1))
+    have hst_vec : scaleVec p σ₁ ++ addVec (scaleVec p σ₂) (scaleVec (Grade.mul p q_s) γ_a) =
+        scaleVec p (σ₁ ++ addVec σ₂ (scaleVec q_s γ_a)) := by
+      rw [← scaleVec_mul p q_s γ_a,
+        ← scaleVec_addVec p (hσ₂.trans (hlen_a.symm.trans (scaleVec_length q_s γ_a).symm)),
+        ← scaleVec_append]
+    rw [hst_vec] at hst'
+    dsimp only [substAt] at hst'
+    rw [psubst_indIBoxStepTy, substAt_liftSub2, substAt_def] at hst'
+    have hs' := ihs Γ₁ Γ₂ ν₁ ν₂ γ_a q_n A a rfl rfl hν₁ hlen_a ha₀
+      (fun hnz => ha₁ (fun hz => hnz (Grade.add_eq_zero_iff.mp hz).2))
+    have hcomb : addVec (scaleVec p (σ₁ ++ addVec σ₂ (scaleVec q_s γ_a)))
+        (ν₁ ++ addVec ν₂ (scaleVec q_n γ_a)) =
+        addVec (scaleVec p σ₁) ν₁ ++
+          addVec (addVec (scaleVec p σ₂) ν₂) (scaleVec (Grade.add (Grade.mul p q_s) q_n) γ_a) := by
+      rw [scaleVec_append, addVec_append (by simp [hσ₁, hν₁]),
+        usage_subst_comb_left p q_s q_n (hσ₂.trans hlen_a.symm) (hν₂.trans hlen_a.symm)]
+    rw [← hcomb, substAt_subst2_comm]
+    dsimp only [substAt, psubst]
+    simp only [substAt_liftSub2, substAt_def]
+    exact HasQTypeM.indIBox
+      (by simp [hσ₁, addVec_length (hσ₂.trans (hlen_a.symm.trans (scaleVec_length _ _).symm)), hσ₂])
+      hwf hM' hst' (ihZeroSub0 hlen_a ha₀ ihidx) hs'
   | isect _ _ ihA ihB =>
     intro Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ _; subst hΓ
     rw [zeroVec_subst_eq Γ₁ Γ₂ A a hγ hlen₁ hlen_a]
@@ -833,7 +952,7 @@ theorem hasQTypeM_subst_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t B : Term}
     simp only [substAt_liftSub, substAt_def]
     exact HasQTypeM.isectIntro (ihZeroSub0 hlen_a ha₀ ihA) (ihZeroSub1 hlen_a ha₀ ihB)
       (ihw Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a rfl rfl hlen₁ hlen_a ha₀ ha₁) ihp'
-      (by simp only [substAt, erase_psubst, her])
+      (by simp only [substAt, erase_psubst]; exact RConv.rPsubst_right her)
   | isectBase _ ihm =>
     intro Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ ha₁
     exact HasQTypeM.isectBase (ihm Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ ha₁)
@@ -944,10 +1063,10 @@ theorem hasQTypeM_subst_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t B : Term}
           hlen_a ha₀ (fun hnz => ha₁ (fun hz => by subst hz; exact hnz (Grade.subGrade_zero_inv hq)))
         exact HasQTypeM.subUsage hres
           (subUsage_append hsub₁ (addVec_mono hsub₂ (scaleVec_mono hq (subUsage_refl γ_a))))
-  | conv _ _ hconv iht ihB =>
+  | subType _ _ hsub iht ihB =>
     intro Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a hΓ hγ hlen₁ hlen_a ha₀ ha₁; subst hΓ
-    exact HasQTypeM.conv (iht Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a rfl hγ hlen₁ hlen_a ha₀ ha₁)
-      (ihZeroSub0 hlen_a ha₀ ihB) (Conv.psubst_right hconv)
+    exact HasQTypeM.subType (iht Γ₁ Γ₂ γ₁ γ₂ γ_a q_x A a rfl hγ hlen₁ hlen_a ha₀ ha₁)
+      (ihZeroSub0 hlen_a ha₀ ihB) (SubType.psubst_right hsub)
 
 /-- **QTT Runtime Substitution Theorem**:
 If `Γ, x :^q A ; γ₁, q ⊢^1 t : B` and `Γ ; γ₂ ⊢^(ofGrade q) a : A`, then
@@ -982,6 +1101,20 @@ theorem qtt_type_subst_zero {σ : Mode} {Γ : Ctx} {γ₂ : Usage} {A B a : Term
     (ha : HasQTypeM σ Γ γ₂ a A) :
     HasZeroType Γ (subst0 a B) (.univ l) :=
   qtt_subst0_zero hB (demote_to_zero ha)
+
+/-- Two-binder zero-mode type substitution (`0 • Γ, x :^0 A, y :^0 B ⊢^0 M : U_l` ⟹
+`0 • Γ ⊢^0 M[x := a, y := b] : U_l`). -/
+theorem qtt_type_subst2_zero {σ₁ σ₂ : Mode} {Γ : Ctx} {γ₁ γ₂ : Usage} {A B M a b : Term} {l : Nat}
+    (hM : HasZeroType (B :: A :: Γ) M (.univ l))
+    (ha : HasQTypeM σ₁ Γ γ₁ a A)
+    (hb : HasQTypeM σ₂ Γ γ₂ b (subst0 a B)) :
+    HasZeroType Γ (subst2 a b M) (.univ l) := by
+  have h1 := hasQTypeM_subst_aux hM [B] Γ [.zero] (zeroVec Γ.length) (zeroVec Γ.length) .zero A a
+    rfl rfl rfl (zeroVec_length _) (demote_to_zero ha) (fun h => absurd rfl h)
+  simp only [substCtx, List.cons_append, List.nil_append, List.length_cons, List.length_nil,
+    substAt_zero, zero_subst_tail (zeroVec_length _)] at h1
+  have h2 := qtt_subst0_zero h1 (demote_to_zero hb)
+  rwa [subst0_substAt1_eq_subst2] at h2
 
 /-! ## QTT Type Regularity (`qtt_type_regularity`), `interpPoly_wf`, and `allPoly_wf` -/
 
@@ -1192,6 +1325,502 @@ theorem indBoxStepTy_wf {Γ : Ctx} {P : PolyDesc} {l : Nat} {M : Term}
     qtt_type_subst_zero hM₂ (HasQTypeM.roll hv1)
   simpa [uMax] using HasQTypeM.pi hFP (HasQTypeM.pi hAll hRet)
 
+/-! ## Indexed Polynomial Functor Well-Formedness (`interpIPoly_wf_level`, `allIPoly_wf`, `indIBoxStepTy_wf`) -/
+
+/-- Well-typedness of a `0`-graded index environment `env` against polynomial index types `envTy`. -/
+def EnvTyped (Γ : Ctx) (envTy : List PolyDesc) (env : List Term) : Prop :=
+  ∀ k P, lookupCtx envTy k = some P → HasZeroType Γ ((lookupCtx env k).getD .star) (.box P)
+
+theorem EnvTyped.singleton {Γ : Ctx} {I : PolyDesc} {idx : Term}
+    (hidx : HasZeroType Γ idx (.box I)) : EnvTyped Γ [I] [idx] := by
+  intro k P hlk
+  cases k with
+  | zero =>
+    simp only [lookupCtx, Option.some.injEq] at hlk
+    subst hlk; exact hidx
+  | succ k => cases hlk
+
+theorem EnvTyped.cons {Γ : Ctx} {P : PolyDesc} {t : Term} {envTy : List PolyDesc} {env : List Term}
+    (ht : HasZeroType Γ t (.box P)) (henv : EnvTyped Γ envTy env) :
+    EnvTyped Γ (P :: envTy) (t :: env) := by
+  intro k Q hlk
+  cases k with
+  | zero =>
+    simp only [lookupCtx, Option.some.injEq] at hlk
+    subst hlk; exact ht
+  | succ k => exact henv k Q hlk
+
+theorem EnvTyped.weaken0 {Γ : Ctx} {W : Term} {envTy : List PolyDesc} {env : List Term}
+    (henv : EnvTyped Γ envTy env) :
+    EnvTyped (W :: Γ) envTy (shiftEnv 1 env) := by
+  intro k P hlk
+  have h := hasQTypeM_weaken0 (W := W) (henv k P hlk)
+  simp only [shiftEnv, lookupCtx_map]
+  cases hlk_e : lookupCtx env k with
+  | none =>
+    rw [hlk_e] at h; exact h
+  | some t =>
+    rw [hlk_e] at h; exact h
+
+theorem EnvTyped.weaken_prefix {Γ : Ctx} (Δ : Ctx) {envTy : List PolyDesc} {env : List Term}
+    (henv : EnvTyped Γ envTy env) :
+    EnvTyped (Δ ++ Γ) envTy (shiftEnv Δ.length env) := by
+  intro k P hlk
+  have h := hasQTypeM_weaken_prefix Δ (henv k P hlk)
+  simp only [shiftEnv, lookupCtx_map]
+  cases hlk_e : lookupCtx env k with
+  | none =>
+    rw [hlk_e] at h
+    simpa [HasZeroType, zeroVec_append, rename] using h
+  | some t =>
+    rw [hlk_e] at h
+    simpa [HasZeroType, zeroVec_append, rename] using h
+
+theorem checkPoly_sound {Γ : Ctx} {envTy : List PolyDesc} {env : List Term}
+    (henv : EnvTyped Γ envTy env) (e : PolyValExpr) :
+    (∀ P Q, checkPolyLayer envTy P Q e = true →
+      HasZeroType Γ (evalPolyValExpr env P e) (interpPoly Q (.box P))) ∧
+    (∀ P, checkPolyBox envTy P e = true →
+      HasZeroType Γ (evalPolyValExpr env P e) (.box P)) := by
+  induction e with
+  | ivar k =>
+    constructor
+    · intro P Q hc
+      cases Q with
+      | recVar =>
+        simp only [checkPolyLayer, checkPolyBox, decide_eq_true_eq] at hc
+        exact henv k P hc
+      | void | unit | sum _ _ | prod _ _ => simp [checkPolyLayer] at hc
+    · intro P hc
+      simp only [checkPolyBox, decide_eq_true_eq] at hc
+      exact henv k P hc
+  | star =>
+    constructor
+    · intro P Q hc
+      cases Q with
+      | unit => exact HasQTypeM.star
+      | void | recVar | sum _ _ | prod _ _ => simp [checkPolyLayer, checkPolyBox] at hc
+    · intro P hc; simp [checkPolyBox] at hc
+  | inl P₁ P₂ e ih =>
+    constructor
+    · intro P Q hc
+      cases Q with
+      | sum Q₁ Q₂ =>
+        simp only [checkPolyLayer, Bool.and_eq_true, decide_eq_true_eq] at hc
+        rcases hc with ⟨⟨rfl, rfl⟩, he⟩
+        exact HasQTypeM.inl (interpPoly_wf_level P₁ HasQTypeM.box)
+          (interpPoly_wf_level P₂ HasQTypeM.box) (ih.1 P P₁ he)
+      | void | unit | recVar | prod _ _ => simp [checkPolyLayer, checkPolyBox] at hc
+    · intro P hc; simp [checkPolyBox] at hc
+  | inr P₁ P₂ e ih =>
+    constructor
+    · intro P Q hc
+      cases Q with
+      | sum Q₁ Q₂ =>
+        simp only [checkPolyLayer, Bool.and_eq_true, decide_eq_true_eq] at hc
+        rcases hc with ⟨⟨rfl, rfl⟩, he⟩
+        exact HasQTypeM.inr (interpPoly_wf_level P₁ HasQTypeM.box)
+          (interpPoly_wf_level P₂ HasQTypeM.box) (ih.1 P P₂ he)
+      | void | unit | recVar | prod _ _ => simp [checkPolyLayer, checkPolyBox] at hc
+    · intro P hc; simp [checkPolyBox] at hc
+  | pair P₁ P₂ e₁ e₂ ih₁ ih₂ =>
+    constructor
+    · intro P Q hc
+      cases Q with
+      | prod Q₁ Q₂ =>
+        simp only [checkPolyLayer, Bool.and_eq_true, decide_eq_true_eq] at hc
+        rcases hc with ⟨⟨⟨rfl, rfl⟩, h₁⟩, h₂⟩
+        have hA₁ := interpPoly_wf_level P₁ (Γ := Γ) (HasQTypeM.box (P := P))
+        have hA₂ := interpPoly_wf_level P₂ (Γ := Γ) (HasQTypeM.box (P := P))
+        have hB : HasZeroType (interpPoly P₁ (.box P) :: Γ)
+            (rename (· + 1) (interpPoly P₂ (.box P))) (.univ 0) := hasQTypeM_weaken0 hA₂
+        have hb : HasZeroType Γ (evalPolyValExpr env P e₂)
+            (subst0 (evalPolyValExpr env P e₁) (rename (· + 1) (interpPoly P₂ (.box P)))) := by
+          rw [subst0_rename_one]; exact ih₂.1 P P₂ h₂
+        have hp := HasQTypeM.pair (σ := .zero) (q := .one) hA₁ hB (ih₁.1 P P₁ h₁) hb
+        simpa [HasZeroType, Mode.toGrade, Grade.mul, addVec_zeroVec, evalPolyValExpr, interpPoly] using hp
+      | void | unit | recVar | sum _ _ => simp [checkPolyLayer, checkPolyBox] at hc
+    · intro P hc; simp [checkPolyBox] at hc
+  | roll P' e ih =>
+    constructor
+    · intro P Q hc
+      cases Q with
+      | recVar =>
+        simp only [checkPolyLayer, checkPolyBox, Bool.and_eq_true, decide_eq_true_eq] at hc
+        rcases hc with ⟨rfl, he⟩
+        exact HasQTypeM.roll (ih.1 P' P' he)
+      | void | unit | sum _ _ | prod _ _ => simp [checkPolyLayer] at hc
+    · intro P hc
+      simp only [checkPolyBox, Bool.and_eq_true, decide_eq_true_eq] at hc
+      rcases hc with ⟨rfl, he⟩
+      exact HasQTypeM.roll (ih.1 P' P' he)
+
+theorem checkPolyBox_sound {Γ : Ctx} {envTy : List PolyDesc} {env : List Term} {P : PolyDesc}
+    {e : PolyValExpr} (henv : EnvTyped Γ envTy env) (hc : checkPolyBox envTy P e = true) :
+    HasZeroType Γ (evalPolyValExpr env P e) (.box P) :=
+  (checkPoly_sound henv e).2 P hc
+
+theorem interpIPoly_wf_level {Γ : Ctx} {I : PolyDesc} {D_root D : IPolyDesc}
+    {envTy : List PolyDesc} {env : List Term}
+    (hwf_root : wfIPolyDesc I [I] D_root = true)
+    (hwf : wfIPolyDesc I envTy D = true)
+    (henv : EnvTyped Γ envTy env) :
+    HasZeroType Γ (interpIPoly I D_root D env) (.univ 0) := by
+  induction D generalizing Γ envTy env with
+  | void => exact HasQTypeM.emptyTy
+  | unit => exact HasQTypeM.unitTy
+  | constBox Q => exact HasQTypeM.box
+  | recVar idx =>
+    exact HasQTypeM.ibox hwf_root (checkPolyBox_sound henv hwf)
+  | existsIdx P_k D ih =>
+    have hv0 : HasZeroType (.box P_k :: Γ) (.var 0) (.box P_k) :=
+      HasZeroType.varAt rfl rfl HasQTypeM.box
+    have hB := ih hwf (EnvTyped.cons hv0 (EnvTyped.weaken0 henv))
+    simpa [interpIPoly, uMax] using HasQTypeM.sigma (q := .zero) HasQTypeM.box hB
+  | guardEq lhs rhs D ih =>
+    simp only [wfIPolyDesc, Bool.and_eq_true] at hwf
+    rcases hwf with ⟨⟨hl, hr⟩, hD⟩
+    have hEq : HasZeroType Γ
+        (.eqTy (.box I) (evalPolyValExpr env I lhs) (evalPolyValExpr env I rhs)) (.univ 0) :=
+      HasQTypeM.eqTy HasQTypeM.box (checkPolyBox_sound henv hl) (checkPolyBox_sound henv hr)
+    have hB := ih hD (EnvTyped.weaken0 (W := .eqTy (.box I) (evalPolyValExpr env I lhs) (evalPolyValExpr env I rhs)) henv)
+    simpa [interpIPoly, uMax] using HasQTypeM.sigma (q := .zero) hEq hB
+  | sum D₁ D₂ ih₁ ih₂ =>
+    simp only [wfIPolyDesc, Bool.and_eq_true] at hwf
+    simpa [interpIPoly, uMax] using HasQTypeM.sumTy (ih₁ hwf.1 henv) (ih₂ hwf.2 henv)
+  | prod D₁ D₂ ih₁ ih₂ =>
+    simp only [wfIPolyDesc, Bool.and_eq_true] at hwf
+    simpa [interpIPoly, uMax] using
+      HasQTypeM.sigma (q := .one) (ih₁ hwf.1 henv) (hasQTypeM_weaken0 (ih₂ hwf.2 henv))
+
+theorem allIPoly_wf {Γ : Ctx} {I : PolyDesc} {D_root D : IPolyDesc}
+    {envTy : List PolyDesc} {env : List Term} {M v : Term} {l : Nat}
+    (hwf_root : wfIPolyDesc I [I] D_root = true)
+    (hwf : wfIPolyDesc I envTy D = true)
+    (henv : EnvTyped Γ envTy env)
+    (hM : HasZeroType (.ibox I D_root (.var 0) :: .box I :: Γ) M (.univ l))
+    (hv : HasZeroType Γ v (interpIPoly I D_root D env)) :
+    HasZeroType Γ (allIPoly I D_root D env M v) (.univ l) := by
+  induction D generalizing Γ envTy env M v with
+  | void => exact HasQTypeM.cumul_zero l HasQTypeM.emptyTy
+  | unit =>
+    have hEq : HasZeroType Γ (.eqTy .unitTy .star v) (.univ 0) :=
+      HasQTypeM.eqTy HasQTypeM.unitTy HasQTypeM.star hv
+    have hSig : HasZeroType Γ (.sigma .zero (.eqTy .unitTy .star v) .unitTy) (.univ 0) := by
+      simpa [uMax] using HasQTypeM.sigma hEq HasQTypeM.unitTy
+    exact HasQTypeM.cumul_zero l hSig
+  | constBox Q =>
+    have hx0 : HasZeroType (.box Q :: Γ) (.var 0) (.box Q) :=
+      HasZeroType.varAt rfl rfl HasQTypeM.box
+    have hv1 : HasZeroType (.box Q :: Γ) (rename (· + 1) v) (.box Q) :=
+      hasQTypeM_weaken0 hv
+    have hEq : HasZeroType (.box Q :: Γ) (.eqTy (.box Q) (.var 0) (rename (· + 1) v)) (.univ 0) :=
+      HasQTypeM.eqTy HasQTypeM.box hx0 hv1
+    have hSig : HasZeroType (.box Q :: Γ)
+        (.sigma .zero (.eqTy (.box Q) (.var 0) (rename (· + 1) v)) (.box Q)) (.univ 0) := by
+      simpa [HasZeroType, uMax] using HasQTypeM.sigma hEq HasQTypeM.box
+    have hIs : HasZeroType Γ (allIPoly I D_root (.constBox Q) env M v) (.univ 0) := by
+      simpa [allIPoly, uMax] using HasQTypeM.isect HasQTypeM.box hSig
+    exact HasQTypeM.cumul_zero l hIs
+  | recVar idx =>
+    have hi : HasZeroType Γ (evalPolyValExpr env I idx) (.box I) :=
+      checkPolyBox_sound henv hwf
+    have hv' : HasZeroType Γ v (subst0 (evalPolyValExpr env I idx) (.ibox I D_root (.var 0))) := hv
+    exact qtt_type_subst2_zero hM hi hv'
+  | existsIdx P_k D ih =>
+    dsimp only [allIPoly]
+    let B_ty := interpIPoly I D_root D (.var 0 :: shiftEnv 1 env)
+    let Sig := Term.sigma .zero (.box P_k) B_ty
+    have hB : HasZeroType (.box P_k :: Γ) B_ty (.univ 0) :=
+      interpIPoly_wf_level hwf_root hwf
+        (EnvTyped.cons (HasZeroType.varAt rfl rfl HasQTypeM.box) (EnvTyped.weaken0 henv))
+    have hSig : HasZeroType Γ Sig (.univ 0) := by
+      simpa [Sig, uMax] using HasQTypeM.sigma HasQTypeM.box hB
+    let Γ₂ := B_ty :: .box P_k :: Γ
+    have hSig₂ : HasZeroType Γ₂ (rename (· + 2) Sig) (.univ 0) :=
+      hasQTypeM_weaken_prefix [B_ty, .box P_k] hSig
+    have hv₂ : HasZeroType Γ₂ (rename (· + 2) v) (rename (· + 2) Sig) :=
+      hasQTypeM_weaken_prefix [B_ty, .box P_k] hv
+    have hB_cod : HasZeroType (.box P_k :: Γ₂) (rename (liftRen (· + 2)) B_ty) (.univ 0) := by
+      simpa [HasZeroType, Γ₂, rename, zeroVec] using
+        hasQTypeM_weaken_under1_prefix [B_ty, .box P_k] hB
+    have hx1 : HasZeroType Γ₂ (.var 1) (.box P_k) :=
+      HasZeroType.varAt rfl rfl HasQTypeM.box
+    have hB_sub : subst0 (.var 1) (rename (liftRen (· + 2)) B_ty) = rename (· + 1) B_ty := by
+      rw [subst0, psubst_rename, rename_eq_psubst]
+      exact psubst_ext B_ty (fun | 0 => rfl | _ + 1 => rfl)
+    have hB₁ : HasZeroType Γ₂ (rename (· + 1) B_ty) (.univ 0) := hasQTypeM_weaken0 hB
+    have hx0 : HasZeroType Γ₂ (.var 0) (subst0 (.var 1) (rename (liftRen (· + 2)) B_ty)) := by
+      rw [hB_sub]; exact HasZeroType.varAt rfl rfl hB₁
+    have hPair : HasZeroType Γ₂
+        (.pair .zero (.box P_k) (rename (liftRen (· + 2)) B_ty) (.var 1) (.var 0))
+        (rename (· + 2) Sig) := by
+      have hp := HasQTypeM.pair (σ := .zero) (q := .zero) HasQTypeM.box hB_cod hx1 hx0
+      simpa [HasZeroType, Mode.toGrade, Grade.mul, addVec_zeroVec, Sig, rename] using hp
+    let EqP := Term.eqTy (rename (· + 2) Sig)
+      (.pair .zero (.box P_k) (rename (liftRen (· + 2)) B_ty) (.var 1) (.var 0))
+      (rename (· + 2) v)
+    have hEqP : HasZeroType Γ₂ EqP (.univ 0) := HasQTypeM.eqTy hSig₂ hPair hv₂
+    let Γ₃ := EqP :: Γ₂
+    have hM₃ : HasZeroType (.ibox I D_root (.var 0) :: .box I :: Γ₃)
+        (rename (liftRen (liftRen (· + 3))) M) (.univ l) := by
+      simpa [HasZeroType, Γ₃, Γ₂, rename, liftRen, zeroVec] using
+        hasQTypeM_weaken_under2_prefix [EqP, B_ty, .box P_k] hM
+    have hx2 : HasZeroType Γ₃ (.var 2) (.box P_k) :=
+      HasZeroType.varAt rfl rfl HasQTypeM.box
+    have henv₃ : EnvTyped Γ₃ (P_k :: envTy) (.var 2 :: shiftEnv 3 env) :=
+      EnvTyped.cons hx2 (EnvTyped.weaken_prefix [EqP, B_ty, .box P_k] henv)
+    have hB₃ : HasZeroType Γ₃ (rename (· + 2) B_ty) (.univ 0) :=
+      hasQTypeM_weaken_prefix [EqP, B_ty] hB
+    have hB₃_eq : rename (· + 2) B_ty = interpIPoly I D_root D (.var 2 :: shiftEnv 3 env) := by
+      dsimp only [B_ty]; rw [rename_interpIPoly]; simp only [List.map_cons, rename, shiftEnv, List.map_map]
+      congr 1; congr 1
+      apply List.map_congr_left; intro t _; dsimp only [Function.comp_def]; rw [rename_rename]
+    have hx1_3 : HasZeroType Γ₃ (.var 1) (interpIPoly I D_root D (.var 2 :: shiftEnv 3 env)) :=
+      HasZeroType.varAt rfl hB₃_eq (hB₃_eq ▸ hB₃)
+    have hAll := ih hwf henv₃ hM₃ hx1_3
+    simpa [uMax] using HasQTypeM.sigma HasQTypeM.box (HasQTypeM.sigma hB (HasQTypeM.sigma hEqP hAll))
+  | guardEq lhs rhs D ih =>
+    simp only [wfIPolyDesc, Bool.and_eq_true] at hwf
+    rcases hwf with ⟨⟨hl, hr⟩, hD⟩
+    dsimp only [allIPoly]
+    let Eq_ty := Term.eqTy (.box I) (evalPolyValExpr env I lhs) (evalPolyValExpr env I rhs)
+    let B_ty := interpIPoly I D_root D (shiftEnv 1 env)
+    let Sig := Term.sigma .zero Eq_ty B_ty
+    have hEq_ty : HasZeroType Γ Eq_ty (.univ 0) :=
+      HasQTypeM.eqTy HasQTypeM.box (checkPolyBox_sound henv hl) (checkPolyBox_sound henv hr)
+    have hB : HasZeroType (Eq_ty :: Γ) B_ty (.univ 0) :=
+      interpIPoly_wf_level hwf_root hD (EnvTyped.weaken0 henv)
+    have hSig : HasZeroType Γ Sig (.univ 0) := by
+      simpa [Sig, uMax] using HasQTypeM.sigma hEq_ty hB
+    let Γ₂ := B_ty :: Eq_ty :: Γ
+    have hSig₂ : HasZeroType Γ₂ (rename (· + 2) Sig) (.univ 0) :=
+      hasQTypeM_weaken_prefix [B_ty, Eq_ty] hSig
+    have hv₂ : HasZeroType Γ₂ (rename (· + 2) v) (rename (· + 2) Sig) :=
+      hasQTypeM_weaken_prefix [B_ty, Eq_ty] hv
+    have hEq_ty₂ : HasZeroType Γ₂ (rename (· + 2) Eq_ty) (.univ 0) :=
+      hasQTypeM_weaken_prefix [B_ty, Eq_ty] hEq_ty
+    have hB_cod : HasZeroType (rename (· + 2) Eq_ty :: Γ₂) (rename (liftRen (· + 2)) B_ty) (.univ 0) := by
+      simpa [HasZeroType, Γ₂, zeroVec, rename] using
+        hasQTypeM_weaken_under1_prefix [B_ty, Eq_ty] hB
+    have hx1 : HasZeroType Γ₂ (.var 1) (rename (· + 2) Eq_ty) :=
+      HasZeroType.varAt rfl rfl hEq_ty₂
+    have hB_sub : subst0 (.var 1) (rename (liftRen (· + 2)) B_ty) = rename (· + 1) B_ty := by
+      rw [subst0, psubst_rename, rename_eq_psubst]
+      exact psubst_ext B_ty (fun | 0 => rfl | _ + 1 => rfl)
+    have hB₁ : HasZeroType Γ₂ (rename (· + 1) B_ty) (.univ 0) := hasQTypeM_weaken0 hB
+    have hx0 : HasZeroType Γ₂ (.var 0) (subst0 (.var 1) (rename (liftRen (· + 2)) B_ty)) := by
+      rw [hB_sub]; exact HasZeroType.varAt rfl rfl hB₁
+    have hPair : HasZeroType Γ₂
+        (.pair .zero (rename (· + 2) Eq_ty) (rename (liftRen (· + 2)) B_ty) (.var 1) (.var 0))
+        (rename (· + 2) Sig) := by
+      have hp := HasQTypeM.pair (σ := .zero) (q := .zero) hEq_ty₂ hB_cod hx1 hx0
+      simpa [HasZeroType, Mode.toGrade, Grade.mul, addVec_zeroVec, Sig, rename] using hp
+    let EqP := Term.eqTy (rename (· + 2) Sig)
+      (.pair .zero (rename (· + 2) Eq_ty) (rename (liftRen (· + 2)) B_ty) (.var 1) (.var 0))
+      (rename (· + 2) v)
+    have hEqP : HasZeroType Γ₂ EqP (.univ 0) := HasQTypeM.eqTy hSig₂ hPair hv₂
+    let Γ₃ := EqP :: Γ₂
+    have hM₃ : HasZeroType (.ibox I D_root (.var 0) :: .box I :: Γ₃)
+        (rename (liftRen (liftRen (· + 3))) M) (.univ l) := by
+      simpa [HasZeroType, Γ₃, Γ₂, rename, liftRen, zeroVec] using
+        hasQTypeM_weaken_under2_prefix [EqP, B_ty, Eq_ty] hM
+    have henv₃ : EnvTyped Γ₃ envTy (shiftEnv 3 env) :=
+      EnvTyped.weaken_prefix [EqP, B_ty, Eq_ty] henv
+    have hB₃ : HasZeroType Γ₃ (rename (· + 2) B_ty) (.univ 0) :=
+      hasQTypeM_weaken_prefix [EqP, B_ty] hB
+    have hB₃_eq : rename (· + 2) B_ty = interpIPoly I D_root D (shiftEnv 3 env) := by
+      dsimp only [B_ty]; rw [rename_interpIPoly]; simp only [shiftEnv, List.map_map]
+      congr 1; apply List.map_congr_left; intro t _; dsimp only [Function.comp_def]; rw [rename_rename]
+    have hx1_3 : HasZeroType Γ₃ (.var 1) (interpIPoly I D_root D (shiftEnv 3 env)) :=
+      HasZeroType.varAt rfl hB₃_eq (hB₃_eq ▸ hB₃)
+    have hAll := ih hD henv₃ hM₃ hx1_3
+    simpa [uMax] using HasQTypeM.sigma hEq_ty (HasQTypeM.sigma hB (HasQTypeM.sigma hEqP hAll))
+  | sum D₁ D₂ ih₁ ih₂ =>
+    simp only [wfIPolyDesc, Bool.and_eq_true] at hwf
+    rcases hwf with ⟨hwf₁, hwf₂⟩
+    dsimp only [allIPoly]
+    let A₁ := interpIPoly I D_root D₁ env
+    let A₂ := interpIPoly I D_root D₂ env
+    let S := Term.sumTy A₁ A₂
+    have hA₁ : HasZeroType Γ A₁ (.univ 0) := interpIPoly_wf_level hwf_root hwf₁ henv
+    have hA₂ : HasZeroType Γ A₂ (.univ 0) := interpIPoly_wf_level hwf_root hwf₂ henv
+    have hS : HasZeroType Γ S (.univ 0) := by simpa [S, uMax] using HasQTypeM.sumTy hA₁ hA₂
+    -- Left summand
+    have hS₁L := hasQTypeM_weaken0 (W := A₁) hS
+    have hA₁₁L := hasQTypeM_weaken0 (W := A₁) hA₁
+    have hA₂₁L := hasQTypeM_weaken0 (W := A₁) hA₂
+    have hv₁L := hasQTypeM_weaken0 (W := A₁) hv
+    have hx0L : HasZeroType (A₁ :: Γ) (.var 0) (rename (· + 1) A₁) :=
+      HasZeroType.varAt rfl rfl hA₁₁L
+    let EqL := Term.eqTy (rename (· + 1) S)
+      (.inl (rename (· + 1) A₁) (rename (· + 1) A₂) (.var 0)) (rename (· + 1) v)
+    have hEqL : HasZeroType (A₁ :: Γ) EqL (.univ 0) :=
+      HasQTypeM.eqTy hS₁L (HasQTypeM.inl hA₁₁L hA₂₁L hx0L) hv₁L
+    have hM₂L : HasZeroType (.ibox I D_root (.var 0) :: .box I :: EqL :: A₁ :: Γ)
+        (rename (liftRen (liftRen (· + 2))) M) (.univ l) := by
+      simpa [HasZeroType, rename, liftRen, zeroVec] using
+        hasQTypeM_weaken_under2_prefix [EqL, A₁] hM
+    have hA₁₂L : HasZeroType (EqL :: A₁ :: Γ) (rename (· + 2) A₁) (.univ 0) :=
+      hasQTypeM_weaken_prefix [EqL, A₁] hA₁
+    have hA₁₂L_eq : rename (· + 2) A₁ = interpIPoly I D_root D₁ (shiftEnv 2 env) := by
+      dsimp only [A₁, shiftEnv]; rw [rename_interpIPoly]
+    have hx1L : HasZeroType (EqL :: A₁ :: Γ) (.var 1) (interpIPoly I D_root D₁ (shiftEnv 2 env)) :=
+      HasZeroType.varAt rfl hA₁₂L_eq (hA₁₂L_eq ▸ hA₁₂L)
+    have hAllL := ih₁ hwf₁ (EnvTyped.weaken_prefix [EqL, A₁] henv) hM₂L hx1L
+    have hLeft : HasZeroType Γ (.sigma .zero A₁ (.sigma .zero EqL
+        (allIPoly I D_root D₁ (shiftEnv 2 env) (rename (liftRen (liftRen (· + 2))) M) (.var 1))))
+        (.univ l) := by
+      simpa [uMax] using HasQTypeM.sigma hA₁ (HasQTypeM.sigma hEqL hAllL)
+    -- Right summand
+    have hS₁R := hasQTypeM_weaken0 (W := A₂) hS
+    have hA₁₁R := hasQTypeM_weaken0 (W := A₂) hA₁
+    have hA₂₁R := hasQTypeM_weaken0 (W := A₂) hA₂
+    have hv₁R := hasQTypeM_weaken0 (W := A₂) hv
+    have hx0R : HasZeroType (A₂ :: Γ) (.var 0) (rename (· + 1) A₂) :=
+      HasZeroType.varAt rfl rfl hA₂₁R
+    let EqR := Term.eqTy (rename (· + 1) S)
+      (.inr (rename (· + 1) A₁) (rename (· + 1) A₂) (.var 0)) (rename (· + 1) v)
+    have hEqR : HasZeroType (A₂ :: Γ) EqR (.univ 0) :=
+      HasQTypeM.eqTy hS₁R (HasQTypeM.inr hA₁₁R hA₂₁R hx0R) hv₁R
+    have hM₂R : HasZeroType (.ibox I D_root (.var 0) :: .box I :: EqR :: A₂ :: Γ)
+        (rename (liftRen (liftRen (· + 2))) M) (.univ l) := by
+      simpa [HasZeroType, rename, liftRen, zeroVec] using
+        hasQTypeM_weaken_under2_prefix [EqR, A₂] hM
+    have hA₂₂R : HasZeroType (EqR :: A₂ :: Γ) (rename (· + 2) A₂) (.univ 0) :=
+      hasQTypeM_weaken_prefix [EqR, A₂] hA₂
+    have hA₂₂R_eq : rename (· + 2) A₂ = interpIPoly I D_root D₂ (shiftEnv 2 env) := by
+      dsimp only [A₂, shiftEnv]; rw [rename_interpIPoly]
+    have hx1R : HasZeroType (EqR :: A₂ :: Γ) (.var 1) (interpIPoly I D_root D₂ (shiftEnv 2 env)) :=
+      HasZeroType.varAt rfl hA₂₂R_eq (hA₂₂R_eq ▸ hA₂₂R)
+    have hAllR := ih₂ hwf₂ (EnvTyped.weaken_prefix [EqR, A₂] henv) hM₂R hx1R
+    have hRight : HasZeroType Γ (.sigma .zero A₂ (.sigma .zero EqR
+        (allIPoly I D_root D₂ (shiftEnv 2 env) (rename (liftRen (liftRen (· + 2))) M) (.var 1))))
+        (.univ l) := by
+      simpa [uMax] using HasQTypeM.sigma hA₂ (HasQTypeM.sigma hEqR hAllR)
+    simpa [uMax] using HasQTypeM.sumTy hLeft hRight
+  | prod D₁ D₂ ih₁ ih₂ =>
+    simp only [wfIPolyDesc, Bool.and_eq_true] at hwf
+    rcases hwf with ⟨hwf₁, hwf₂⟩
+    dsimp only [allIPoly]
+    let A₁ := interpIPoly I D_root D₁ env
+    let A₂ := interpIPoly I D_root D₂ env
+    let Pr := Term.sigma .one A₁ (rename (· + 1) A₂)
+    have hA₁ : HasZeroType Γ A₁ (.univ 0) := interpIPoly_wf_level hwf_root hwf₁ henv
+    have hA₂ : HasZeroType Γ A₂ (.univ 0) := interpIPoly_wf_level hwf_root hwf₂ henv
+    have hA₂₁ : HasZeroType (A₁ :: Γ) (rename (· + 1) A₂) (.univ 0) := hasQTypeM_weaken0 hA₂
+    have hPr : HasZeroType Γ Pr (.univ 0) := by simpa [Pr, uMax] using HasQTypeM.sigma hA₁ hA₂₁
+    let Γ₂ := rename (· + 1) A₂ :: A₁ :: Γ
+    have hPr₂ : HasZeroType Γ₂ (rename (· + 2) Pr) (.univ 0) :=
+      hasQTypeM_weaken_prefix [rename (· + 1) A₂, A₁] hPr
+    have hv₂ : HasZeroType Γ₂ (rename (· + 2) v) (rename (· + 2) Pr) :=
+      hasQTypeM_weaken_prefix [rename (· + 1) A₂, A₁] hv
+    have hA₁₂ : HasZeroType Γ₂ (rename (· + 2) A₁) (.univ 0) :=
+      hasQTypeM_weaken_prefix [rename (· + 1) A₂, A₁] hA₁
+    have hA₂₂ : HasZeroType Γ₂ (rename (· + 2) A₂) (.univ 0) :=
+      hasQTypeM_weaken_prefix [rename (· + 1) A₂, A₁] hA₂
+    have hA₂_cod : HasZeroType (rename (· + 2) A₁ :: Γ₂)
+        (rename (liftRen (· + 2)) (rename (· + 1) A₂)) (.univ 0) := by
+      have h := hasQTypeM_weaken0 (W := rename (· + 2) A₁) hA₂₂
+      have heq : rename (· + 1) (rename (· + 2) A₂) =
+          rename (liftRen (· + 2)) (rename (· + 1) A₂) := by
+        rw [rename_rename, rename_rename]
+        exact rename_ext A₂ (fun i => by simp [liftRen])
+      rwa [heq] at h
+    have hx1 : HasZeroType Γ₂ (.var 1) (rename (· + 2) A₁) :=
+      HasZeroType.varAt rfl rfl hA₁₂
+    have hx0 : HasZeroType Γ₂ (.var 0)
+        (subst0 (.var 1) (rename (liftRen (· + 2)) (rename (· + 1) A₂))) := by
+      have hsub : subst0 (.var 1) (rename (liftRen (· + 2)) (rename (· + 1) A₂)) =
+          rename (· + 1) (rename (· + 1) A₂) := by
+        rw [rename_rename, rename_rename, subst0, psubst_rename, rename_eq_psubst]
+        exact psubst_ext A₂ (fun i => by simp [liftRen, consSub, varSub])
+      rw [hsub]
+      exact HasZeroType.varAt rfl rfl (by rw [rename_rename]; exact hA₂₂)
+    have hPair : HasZeroType Γ₂
+        (.pair .one (rename (· + 2) A₁) (rename (liftRen (· + 2)) (rename (· + 1) A₂))
+          (.var 1) (.var 0)) (rename (· + 2) Pr) := by
+      have hp := HasQTypeM.pair (σ := .zero) (q := .one) hA₁₂ hA₂_cod hx1 hx0
+      simpa [HasZeroType, Mode.toGrade, Grade.mul, addVec_zeroVec, Pr, rename] using hp
+    let EqP := Term.eqTy (rename (· + 2) Pr)
+      (.pair .one (rename (· + 2) A₁) (rename (liftRen (· + 2)) (rename (· + 1) A₂))
+        (.var 1) (.var 0))
+      (rename (· + 2) v)
+    have hEqP : HasZeroType Γ₂ EqP (.univ 0) := HasQTypeM.eqTy hPr₂ hPair hv₂
+    let Γ₃ := EqP :: Γ₂
+    have hM₃ : HasZeroType (.ibox I D_root (.var 0) :: .box I :: Γ₃)
+        (rename (liftRen (liftRen (· + 3))) M) (.univ l) := by
+      simpa [HasZeroType, Γ₃, Γ₂, rename, liftRen, zeroVec] using
+        hasQTypeM_weaken_under2_prefix [EqP, rename (· + 1) A₂, A₁] hM
+    have henv₃ : EnvTyped Γ₃ envTy (shiftEnv 3 env) :=
+      EnvTyped.weaken_prefix [EqP, rename (· + 1) A₂, A₁] henv
+    have hA₁₃ : HasZeroType Γ₃ (rename (· + 3) A₁) (.univ 0) :=
+      hasQTypeM_weaken_prefix [EqP, rename (· + 1) A₂, A₁] hA₁
+    have hA₂₃ : HasZeroType Γ₃ (rename (· + 3) A₂) (.univ 0) :=
+      hasQTypeM_weaken_prefix [EqP, rename (· + 1) A₂, A₁] hA₂
+    have hA₁₃_eq : rename (· + 3) A₁ = interpIPoly I D_root D₁ (shiftEnv 3 env) := by
+      dsimp only [A₁, shiftEnv]; rw [rename_interpIPoly]
+    have hA₂₃_eq : rename (· + 2) (rename (· + 1) A₂) = interpIPoly I D_root D₂ (shiftEnv 3 env) := by
+      rw [rename_rename]; dsimp only [A₂, shiftEnv]; rw [rename_interpIPoly]
+    have hx2 : HasZeroType Γ₃ (.var 2) (interpIPoly I D_root D₁ (shiftEnv 3 env)) :=
+      HasZeroType.varAt rfl hA₁₃_eq (hA₁₃_eq ▸ hA₁₃)
+    have hx1_3 : HasZeroType Γ₃ (.var 1) (interpIPoly I D_root D₂ (shiftEnv 3 env)) :=
+      HasZeroType.varAt rfl hA₂₃_eq (by rw [← hA₂₃_eq, rename_rename]; exact hA₂₃)
+    have hAll₁ := ih₁ hwf₁ henv₃ hM₃ hx2
+    have hAll₂ := ih₂ hwf₂ henv₃ hM₃ hx1_3
+    have hInner : HasZeroType Γ₃
+        (.sigma .one (allIPoly I D_root D₁ (shiftEnv 3 env) (rename (liftRen (liftRen (· + 3))) M) (.var 2))
+          (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 3 env) (rename (liftRen (liftRen (· + 3))) M) (.var 1))))
+        (.univ l) := by
+      simpa [uMax] using HasQTypeM.sigma hAll₁ (hasQTypeM_weaken0 hAll₂)
+    simpa [uMax] using HasQTypeM.sigma hA₁ (HasQTypeM.sigma hA₂₁ (HasQTypeM.sigma hEqP hInner))
+
+theorem indIBoxStepTy_wf {Γ : Ctx} {I : PolyDesc} {D : IPolyDesc} {l : Nat} {M : Term}
+    (hwf : wfIPolyDesc I [I] D = true)
+    (hM : HasZeroType (.ibox I D (.var 0) :: .box I :: Γ) M (.univ l)) :
+    HasZeroType Γ (indIBoxStepTy I D M) (.univ l) := by
+  dsimp only [indIBoxStepTy]
+  let Γ₁ := Term.box I :: Γ
+  have hi0 : HasZeroType Γ₁ (.var 0) (.box I) := HasZeroType.varAt rfl rfl HasQTypeM.box
+  have hFD : HasZeroType Γ₁ (interpIPoly I D D [.var 0]) (.univ 0) :=
+    interpIPoly_wf_level hwf hwf (EnvTyped.singleton hi0)
+  let FD := interpIPoly I D D [.var 0]
+  let Γ₂ := FD :: Γ₁
+  have hi1 : HasZeroType Γ₂ (.var 1) (.box I) := HasZeroType.varAt rfl rfl HasQTypeM.box
+  have hFD₁ : HasZeroType Γ₂ (rename (· + 1) FD) (.univ 0) := hasQTypeM_weaken0 hFD
+  have hFD₁_eq : rename (· + 1) FD = interpIPoly I D D [.var 1] := by
+    dsimp only [FD]; rw [rename_interpIPoly]; rfl
+  have hv0 : HasZeroType Γ₂ (.var 0) (interpIPoly I D D [.var 1]) :=
+    HasZeroType.varAt rfl hFD₁_eq (hFD₁_eq ▸ hFD₁)
+  have hM₂ : HasZeroType (.ibox I D (.var 0) :: .box I :: Γ₂)
+      (rename (liftRen (liftRen (· + 2))) M) (.univ l) := by
+    simpa [HasZeroType, Γ₂, Γ₁, rename, liftRen, zeroVec] using
+      hasQTypeM_weaken_under2_prefix [FD, .box I] hM
+  have hAll : HasZeroType Γ₂
+      (allIPoly I D D [.var 1] (rename (liftRen (liftRen (· + 2))) M) (.var 0)) (.univ l) :=
+    allIPoly_wf hwf hwf (EnvTyped.singleton hi1) hM₂ hv0
+  let All := allIPoly I D D [.var 1] (rename (liftRen (liftRen (· + 2))) M) (.var 0)
+  let Γ₃ := All :: Γ₂
+  have hi2 : HasZeroType Γ₃ (.var 2) (.box I) := HasZeroType.varAt rfl rfl HasQTypeM.box
+  have hFD₂ : HasZeroType Γ₃ (rename (· + 2) FD) (.univ 0) :=
+    hasQTypeM_weaken_prefix [All, FD] hFD
+  have hFD₂_eq : rename (· + 2) FD = interpIPoly I D D [.var 2] := by
+    dsimp only [FD]; rw [rename_interpIPoly]; rfl
+  have hv1 : HasZeroType Γ₃ (.var 1) (interpIPoly I D D [.var 2]) :=
+    HasZeroType.varAt rfl hFD₂_eq (hFD₂_eq ▸ hFD₂)
+  have hM₃ : HasZeroType (.ibox I D (.var 0) :: .box I :: Γ₃)
+      (rename (liftRen (liftRen (· + 3))) M) (.univ l) := by
+    simpa [HasZeroType, Γ₃, Γ₂, Γ₁, rename, liftRen, zeroVec] using
+      hasQTypeM_weaken_under2_prefix [All, FD, .box I] hM
+  have hRoll : HasZeroType Γ₃ (.iroll I D (.var 2) (.var 1))
+      (subst0 (.var 2) (.ibox I D (.var 0))) :=
+    HasQTypeM.iroll hwf hi2 hv1
+  have hRet : HasZeroType Γ₃
+      (subst2 (.var 2) (.iroll I D (.var 2) (.var 1)) (rename (liftRen (liftRen (· + 3))) M))
+      (.univ l) :=
+    qtt_type_subst2_zero hM₃ hi2 hRoll
+  simpa [uMax] using HasQTypeM.pi HasQTypeM.box (HasQTypeM.pi hFD (HasQTypeM.pi hAll hRet))
+
 /-- **QTT Type Regularity (`qtt_type_regularity`)**:
 Every well-typed judgement `Γ ; γ ⊢^σ t : A` has a valid type `A` formed at **zero**
 runtime grade (`∃ l : Nat, 0 • Γ ⊢^0 A : U_l`). -/
@@ -1200,9 +1829,8 @@ theorem qtt_type_regularity {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
   induction ht with
   | var _ hA => exact ⟨_, hA⟩
   | univ l => exact validType_univ _ (l + 1)
-  | cumul _ => exact validType_univ _ _
   | pi _ _ | sigma _ _ | eqTy _ _ _ | emptyTy | unitTy
-  | sumTy _ _ | box | isect _ _ | compTy _ => exact validType_univ _ _
+  | sumTy _ _ | box | nuBox | ibox _ _ | isect _ _ | compTy _ => exact validType_univ _ _
   | lam hA hB _ => exact ⟨_, HasQTypeM.pi hA hB⟩
   | app _ ha ihf _ =>
     obtain ⟨_, hPi⟩ := ihf
@@ -1220,6 +1848,10 @@ theorem qtt_type_regularity {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
   | caseSum _ _ _ hC hs _ _ => exact ⟨_, qtt_type_subst_zero hC hs⟩
   | roll _ => exact ⟨0, HasQTypeM.box⟩
   | indBox _ hM _ hs => exact ⟨_, qtt_type_subst_zero hM hs⟩
+  | unfoldNu _ _ _ _ => exact ⟨0, HasQTypeM.nuBox⟩
+  | @outNu _ _ _ P _ _ => exact ⟨0, interpPoly_wf_level P HasQTypeM.nuBox⟩
+  | iroll hwf hidx _ => exact ⟨0, HasQTypeM.ibox hwf hidx⟩
+  | indIBox _ _ hM _ hidx hs => exact ⟨_, qtt_type_subst2_zero hM hidx hs⟩
   | isectIntro hA hB _ _ _ => exact ⟨_, HasQTypeM.isect hA hB⟩
   | isectBase _ ihm =>
     obtain ⟨_, hIs⟩ := ihm
@@ -1233,7 +1865,7 @@ theorem qtt_type_regularity {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
   | bindComp _ _ hB _ _ => exact ⟨_, HasQTypeM.compTy hB⟩
   | fixComp _ hA _ => exact ⟨_, HasQTypeM.compTy hA⟩
   | subUsage _ _ ih => exact ih
-  | conv _ hB _ _ _ => exact ⟨_, hB⟩
+  | subType _ hB _ _ _ => exact ⟨_, hB⟩
 
 /-- Concrete witness closing the `DisplayedSelf.Audit.GradedMLTT` bug. -/
 theorem zero_grade_double_occurrence_regular :

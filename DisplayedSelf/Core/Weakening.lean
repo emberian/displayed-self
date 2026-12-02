@@ -277,6 +277,29 @@ private theorem ihZeroWk1 {Γ₁ Γ₂ : Ctx} {W X t T : Term}
   rw [hz] at h
   exact h
 
+private theorem ihZeroWk2 {Γ₁ Γ₂ : Ctx} {W X Y t T : Term}
+    (ih : ∀ (Δ₁ Δ₂ : Ctx) (δ₁ δ₂ : Usage) (V : Term),
+      Y :: X :: (Γ₁ ++ Γ₂) = Δ₁ ++ Δ₂ →
+      .zero :: .zero :: zeroVec (Γ₁ ++ Γ₂).length = δ₁ ++ δ₂ →
+      δ₁.length = Δ₁.length →
+      HasQTypeM .zero (shiftCtx Δ₁ ++ V :: Δ₂) (δ₁ ++ .zero :: δ₂)
+        (shiftAt Δ₁.length t) (shiftAt Δ₁.length T)) :
+    HasQTypeM .zero (shiftAt (Γ₁.length + 1) Y :: shiftAt Γ₁.length X :: shiftCtx Γ₁ ++ W :: Γ₂)
+      (.zero :: .zero :: zeroVec (shiftCtx Γ₁ ++ W :: Γ₂).length)
+      (shiftAt (Γ₁.length + 2) t) (shiftAt (Γ₁.length + 2) T) := by
+  have h := ih (Y :: X :: Γ₁) Γ₂ (.zero :: .zero :: zeroVec Γ₁.length) (zeroVec Γ₂.length) W rfl
+    (by simp [zeroVec_append]) (by simp)
+  have hz : (.zero :: .zero :: zeroVec Γ₁.length) ++ .zero :: zeroVec Γ₂.length =
+      .zero :: .zero :: zeroVec (shiftCtx Γ₁ ++ W :: Γ₂).length := by simp [zeroVec_append, zeroVec]
+  rw [hz] at h
+  exact h
+
+theorem shiftAt_subst2_comm (c : Nat) (a b t : Term) :
+    shiftAt c (subst2 a b t) = subst2 (shiftAt c a) (shiftAt c b) (shiftAt (c + 2) t) := by
+  dsimp only [shiftAt]
+  rw [rename_subst2_comm, shiftAt_liftRen2]
+  rfl
+
 /-! ## Weakening Theorem (`hasQTypeM_weaken_aux`) -/
 
 theorem hasQTypeM_weaken_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
@@ -326,9 +349,6 @@ theorem hasQTypeM_weaken_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
   | univ l =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
     rw [zeroVec_weaken_eq Γ₁ Γ₂ W hγ hlen₁]; exact HasQTypeM.univ l
-  | cumul _ ih =>
-    intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁
-    exact HasQTypeM.cumul (ih Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁)
   | pi _ _ ihA ihB =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
     rw [zeroVec_weaken_eq Γ₁ Γ₂ W hγ hlen₁]
@@ -547,6 +567,86 @@ theorem hasQTypeM_weaken_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
     dsimp only [shiftAt, rename]
     simp only [shiftAt_liftRen, shiftAt_def]
     exact HasQTypeM.indBox (by simp [hσ₁, hσ₂]) (ihZeroWk1 ihM) hst' (ihs Γ₁ Γ₂ ν₁ ν₂ W rfl rfl hν₁)
+  | nuBox =>
+    intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
+    rw [zeroVec_weaken_eq Γ₁ Γ₂ W hγ hlen₁]; exact HasQTypeM.nuBox
+  | @unfoldNu σ' _ γ_c _ P S coalg seed _ hlen_c _ _ hs ihS ihc ihs =>
+    intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
+    obtain ⟨σ₁, σ₂, rfl, hσ₁, hσ₂⟩ := splitUsageAt (hlen_c.trans (List.length_append ..))
+    obtain ⟨ν₁, ν₂, rfl, hν₁, _⟩ := splitUsageAt (hasQTypeM_length hs |>.trans (List.length_append ..))
+    let p := Grade.mul σ'.toGrade .omega
+    have happ : addVec (scaleVec p (σ₁ ++ σ₂)) (ν₁ ++ ν₂) =
+        addVec (scaleVec p σ₁) ν₁ ++ addVec (scaleVec p σ₂) ν₂ := by
+      rw [scaleVec_append, addVec_append (by simp [hσ₁, hν₁])]
+    obtain ⟨rfl, rfl⟩ := append_inj_exact
+      ((addVec_length (by simp [hσ₁, hν₁])).trans ((scaleVec_length _ _).trans (hσ₁.trans hlen₁.symm)))
+      (happ.symm.trans hγ)
+    have hc' := ihc Γ₁ Γ₂ (scaleVec p σ₁) (scaleVec p σ₂) W rfl
+      (scaleVec_append p σ₁ σ₂) (by simp [hσ₁])
+    have hc_vec : scaleVec p σ₁ ++ .zero :: scaleVec p σ₂ = scaleVec p (σ₁ ++ .zero :: σ₂) := by
+      simp [scaleVec_append, scaleVec]
+    rw [hc_vec] at hc'
+    dsimp only [shiftAt, rename] at hc'
+    rw [shiftAt_liftRen, shiftAt_def, shiftAt_rename_one] at hc'
+    have hpi : shiftAt Γ₁.length (interpPoly P S) = interpPoly P (shiftAt Γ₁.length S) :=
+      rename_interpPoly (shiftRen Γ₁.length) P S
+    rw [hpi] at hc'
+    have hvec : addVec (scaleVec p σ₁) ν₁ ++ .zero :: addVec (scaleVec p σ₂) ν₂ =
+        addVec (scaleVec p (σ₁ ++ .zero :: σ₂)) (ν₁ ++ .zero :: ν₂) := by
+      rw [scaleVec_append, addVec_append (by simp [hσ₁, hν₁])]
+      simp [scaleVec, addVec]
+    rw [hvec]
+    exact HasQTypeM.unfoldNu (by simp [hσ₁, hσ₂]) (ihZeroWk0 ihS) hc' (ihs Γ₁ Γ₂ ν₁ ν₂ W rfl rfl hν₁)
+  | @outNu _ _ _ P _ _ iht =>
+    intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁
+    have ht' := iht Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁
+    have hpoly : shiftAt Γ₁.length (interpPoly P (.nuBox P)) = interpPoly P (.nuBox P) := by
+      simp [shiftAt, rename_interpPoly, rename]
+    rw [hpoly]
+    exact HasQTypeM.outNu ht'
+  | ibox hwf _ ihidx =>
+    intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
+    rw [zeroVec_weaken_eq Γ₁ Γ₂ W hγ hlen₁]
+    exact HasQTypeM.ibox hwf (ihZeroWk0 ihidx)
+  | @iroll _ _ _ I D idx _ hwf _ _ ihidx iha =>
+    intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
+    have ha' := iha Γ₁ Γ₂ γ₁ γ₂ W rfl hγ hlen₁
+    have hipi : shiftAt Γ₁.length (interpIPoly I D D [idx]) =
+        interpIPoly I D D [shiftAt Γ₁.length idx] := by
+      dsimp only [shiftAt]; rw [rename_interpIPoly]; rfl
+    rw [hipi] at ha'
+    exact HasQTypeM.iroll hwf (ihZeroWk0 ihidx) ha'
+  | @indIBox σ' _ γ_s _ I D M step idx scrut _ hlen_s hwf _ _ _ hs ihM ihst ihidx ihs =>
+    intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
+    obtain ⟨σ₁, σ₂, rfl, hσ₁, hσ₂⟩ := splitUsageAt (hlen_s.trans (List.length_append ..))
+    obtain ⟨ν₁, ν₂, rfl, hν₁, _⟩ := splitUsageAt (hasQTypeM_length hs |>.trans (List.length_append ..))
+    let p := Grade.mul σ'.toGrade .omega
+    have happ : addVec (scaleVec p (σ₁ ++ σ₂)) (ν₁ ++ ν₂) =
+        addVec (scaleVec p σ₁) ν₁ ++ addVec (scaleVec p σ₂) ν₂ := by
+      rw [scaleVec_append, addVec_append (by simp [hσ₁, hν₁])]
+    obtain ⟨rfl, rfl⟩ := append_inj_exact
+      ((addVec_length (by simp [hσ₁, hν₁])).trans ((scaleVec_length _ _).trans (hσ₁.trans hlen₁.symm)))
+      (happ.symm.trans hγ)
+    have hM' := ihZeroWk2 (W := W) ihM
+    have h0 : shiftAt (Γ₁.length + 1) (.ibox I D (.var 0)) = .ibox I D (.var 0) := by
+      simp [shiftAt, rename, shiftRen]
+    rw [h0] at hM'
+    have hst' := ihst Γ₁ Γ₂ (scaleVec p σ₁) (scaleVec p σ₂) W rfl
+      (scaleVec_append p σ₁ σ₂) (by simp [hσ₁])
+    have hst_vec : scaleVec p σ₁ ++ .zero :: scaleVec p σ₂ = scaleVec p (σ₁ ++ .zero :: σ₂) := by
+      simp [scaleVec_append, scaleVec]
+    rw [hst_vec] at hst'
+    dsimp only [shiftAt] at hst'
+    rw [rename_indIBoxStepTy, shiftAt_liftRen2, shiftAt_def] at hst'
+    have hvec : addVec (scaleVec p σ₁) ν₁ ++ .zero :: addVec (scaleVec p σ₂) ν₂ =
+        addVec (scaleVec p (σ₁ ++ .zero :: σ₂)) (ν₁ ++ .zero :: ν₂) := by
+      rw [scaleVec_append, addVec_append (by simp [hσ₁, hν₁])]
+      simp [scaleVec, addVec]
+    rw [hvec, shiftAt_subst2_comm]
+    dsimp only [shiftAt, rename]
+    simp only [shiftAt_liftRen2, shiftAt_def]
+    exact HasQTypeM.indIBox (by simp [hσ₁, hσ₂]) hwf hM' hst' (ihZeroWk0 ihidx)
+      (ihs Γ₁ Γ₂ ν₁ ν₂ W rfl rfl hν₁)
   | isect _ _ ihA ihB =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
     rw [zeroVec_weaken_eq Γ₁ Γ₂ W hγ hlen₁]
@@ -561,7 +661,7 @@ theorem hasQTypeM_weaken_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
     simp only [shiftAt_liftRen, shiftAt_def]
     exact HasQTypeM.isectIntro (ihZeroWk0 ihA) (ihZeroWk1 ihB)
       (ihw Γ₁ Γ₂ γ₁ γ₂ W rfl rfl hlen₁) ihp'
-      (by simp only [shiftAt, erase_rename, her])
+      (by simp only [shiftAt, erase_rename]; exact RConv.rRename _ her)
   | isectBase _ ihm =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁
     exact HasQTypeM.isectBase (ihm Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁)
@@ -631,9 +731,9 @@ theorem hasQTypeM_weaken_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
     exact HasQTypeM.subUsage
       (ih Γ₁ Γ₂ β₁ β₂ W hΓ rfl ((subUsage_length hsub₁).trans hlen₁))
       (subUsage_append hsub₁ (SubUsage.cons Grade.SubGrade.zero_refl hsub₂))
-  | conv _ _ hconv iht ihB =>
+  | subType _ _ hsub iht ihB =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
-    exact HasQTypeM.conv (iht Γ₁ Γ₂ γ₁ γ₂ W rfl hγ hlen₁) (ihZeroWk0 ihB) (Conv.rename _ hconv)
+    exact HasQTypeM.subType (iht Γ₁ Γ₂ γ₁ γ₂ W rfl hγ hlen₁) (ihZeroWk0 ihB) (SubType.rename _ hsub)
 
 /-- Single weakening at the front of `Γ` with grade `0`. -/
 theorem hasQTypeM_weaken0 {σ : Mode} {Γ : Ctx} {γ : Usage} {W t A : Term}
@@ -710,6 +810,58 @@ theorem hasQTypeM_weaken_under1_prefix {σ : Mode} {Γ : Ctx} {γ : Usage} {q : 
         rename (liftRen (· + (W :: Δ).length)) A :=
       rename_ext A (fun | 0 => rfl | i + 1 => by simp [liftRen, Nat.add_assoc])
     rw [hX, ht_eq, hA_eq] at hw
+    exact hw
+
+/-- Weakening under two binders: inserts `W` at index `2` (just below `Y :: X`). -/
+theorem hasQTypeM_weaken_under2 {σ : Mode} {Γ : Ctx} {γ : Usage} {q₁ q₂ : Grade} {X Y W t A : Term}
+    (ht : HasQTypeM σ (Y :: X :: Γ) (q₂ :: q₁ :: γ) t A) :
+    HasQTypeM σ (rename (liftRen (· + 1)) Y :: rename (· + 1) X :: W :: Γ) (q₂ :: q₁ :: .zero :: γ)
+      (rename (liftRen (liftRen (· + 1))) t) (rename (liftRen (liftRen (· + 1))) A) := by
+  have h := hasQTypeM_weaken_aux ht [Y, X] Γ [q₂, q₁] γ W rfl rfl rfl
+  simp only [shiftCtx, List.cons_append, List.nil_append, List.length_cons, List.length_nil] at h
+  have hX : shiftAt 0 X = rename (· + 1) X := rename_ext X (fun _ => rfl)
+  have hY : shiftAt 1 Y = rename (liftRen (· + 1)) Y := rename_ext Y (fun | 0 => rfl | _ + 1 => rfl)
+  have ht_eq : shiftAt 2 t = rename (liftRen (liftRen (· + 1))) t :=
+    rename_ext t (fun | 0 => rfl | 1 => rfl | _ + 2 => rfl)
+  have hA_eq : shiftAt 2 A = rename (liftRen (liftRen (· + 1))) A :=
+    rename_ext A (fun | 0 => rfl | 1 => rfl | _ + 2 => rfl)
+  rw [hX, hY, ht_eq, hA_eq] at h
+  exact h
+
+/-- Iterated weakening under two binders: inserts erased context `Δ` below `Y :: X`. -/
+theorem hasQTypeM_weaken_under2_prefix {σ : Mode} {Γ : Ctx} {γ : Usage} {q₁ q₂ : Grade}
+    {X Y t A : Term} (Δ : Ctx) (ht : HasQTypeM σ (Y :: X :: Γ) (q₂ :: q₁ :: γ) t A) :
+    HasQTypeM σ (rename (liftRen (· + Δ.length)) Y :: rename (· + Δ.length) X :: Δ ++ Γ)
+      (q₂ :: q₁ :: (zeroVec Δ.length ++ γ))
+      (rename (liftRen (liftRen (· + Δ.length))) t)
+      (rename (liftRen (liftRen (· + Δ.length))) A) := by
+  induction Δ with
+  | nil =>
+    simp only [List.nil_append, List.length_nil, zeroVec]
+    have hX : rename (· + 0) X = X := rename_id X
+    have hY : rename (liftRen (· + 0)) Y = Y :=
+      (rename_ext (ξ₂ := fun i => i) Y (fun | 0 => rfl | _ + 1 => rfl)).trans (rename_id Y)
+    have ht_id : rename (liftRen (liftRen (· + 0))) t = t :=
+      (rename_ext (ξ₂ := fun i => i) t (fun | 0 => rfl | 1 => rfl | _ + 2 => rfl)).trans (rename_id t)
+    have hA_id : rename (liftRen (liftRen (· + 0))) A = A :=
+      (rename_ext (ξ₂ := fun i => i) A (fun | 0 => rfl | 1 => rfl | _ + 2 => rfl)).trans (rename_id A)
+    rw [hX, hY, ht_id, hA_id]
+    exact ht
+  | cons W Δ ih =>
+    have hw := hasQTypeM_weaken_under2 (W := W) ih
+    rw [rename_rename, rename_rename, rename_rename, rename_rename] at hw
+    have hX : rename (fun i => i + Δ.length + 1) X = rename (· + (W :: Δ).length) X :=
+      rename_ext X (fun i => by simp [Nat.add_assoc])
+    have hY : rename (fun i => liftRen (· + 1) (liftRen (· + Δ.length) i)) Y =
+        rename (liftRen (· + (W :: Δ).length)) Y :=
+      rename_ext Y (fun | 0 => rfl | i + 1 => by simp [liftRen, Nat.add_assoc])
+    have ht_eq : rename (fun i => liftRen (liftRen (· + 1)) (liftRen (liftRen (· + Δ.length)) i)) t =
+        rename (liftRen (liftRen (· + (W :: Δ).length))) t :=
+      rename_ext t (fun | 0 => rfl | 1 => rfl | i + 2 => by simp [liftRen, Nat.add_assoc])
+    have hA_eq : rename (fun i => liftRen (liftRen (· + 1)) (liftRen (liftRen (· + Δ.length)) i)) A =
+        rename (liftRen (liftRen (· + (W :: Δ).length))) A :=
+      rename_ext A (fun | 0 => rfl | 1 => rfl | i + 2 => by simp [liftRen, Nat.add_assoc])
+    rw [hX, hY, ht_eq, hA_eq] at hw
     exact hw
 
 end DisplayedSelf.Core

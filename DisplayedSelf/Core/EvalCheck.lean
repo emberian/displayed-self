@@ -61,6 +61,23 @@ inductive PureStep : Term → Term → Prop where
           (liftAllPoly P (.box P) M
             (.lam .one (.box P)
               (.indBox P (rename (liftRen (· + 1)) M) (rename (· + 1) step) (.var 0))) v))
+  | outNuScrut {P : PolyDesc} {t t' : Term} :
+      PureStep t t' → PureStep (.outNu P t) (.outNu P t')
+  | outNuBeta {P : PolyDesc} {S coalg seed : Term} :
+      PureStep (.outNu P (.unfoldNu P S coalg seed))
+        (mapPoly P S (.nuBox P)
+          (.lam .one S (.unfoldNu P (rename (· + 1) S) (rename (· + 1) coalg) (.var 0)))
+          (.app .one coalg seed))
+  | indIBoxScrut {I : PolyDesc} {D : IPolyDesc} {M step idx s s' : Term} :
+      PureStep s s' → PureStep (.indIBox I D M step idx s) (.indIBox I D M step idx s')
+  | indIBoxBeta {I : PolyDesc} {D : IPolyDesc} {M step idx idx' v : Term} :
+      PureStep (.indIBox I D M step idx (.iroll I D idx' v))
+        (.app .one (.app .zero (.app .zero step idx') v)
+          (liftAllIPoly I D D [idx'] M
+            (.lam .zero (.box I)
+              (.lam .one (.ibox I D (.var 0))
+                (.indIBox I D (rename (liftRen (liftRen (· + 2))) M)
+                  (rename (· + 2) step) (.var 1) (.var 0)))) v))
   | isectBaseCong {m m' : Term} :
       PureStep m m' → PureStep (.isectBase m) (.isectBase m')
   | isectBaseBeta {A B w p : Term} :
@@ -84,11 +101,27 @@ inductive PureSteps : Term → Term → Prop where
 /-- Substitution transports an evaluation step, including evaluation in an open eliminator. -/
 theorem PureStep.psubst {t u : Term} (h : PureStep t u) (θ : Nat → Term) :
     PureStep (Core.psubst θ t) (Core.psubst θ u) := by
-  induction h <;> simp only [Core.psubst, psubst_subst0_comm, psubst_subst2_comm, psubst_liftAllPoly]
+  induction h <;>
+    simp only [Core.psubst, psubst_subst0_comm, psubst_subst2_comm,
+      psubst_liftAllPoly, psubst_mapPoly, psubst_liftAllIPoly, List.map_cons, List.map_nil]
   case indBoxBeta P M step v =>
     rw [show Core.psubst (liftSub θ) (rename (· + 1) step) = _ from liftSubN_add 1 θ step,
       show Core.psubst (liftSub (liftSub θ)) (rename (liftRen (· + 1)) M) = _ from liftSubN_lift_add 1 θ M]
     exact .indBoxBeta
+  case outNuBeta P S coalg seed =>
+    rw [show Core.psubst (liftSub θ) (rename (· + 1) S) = _ from liftSubN_add 1 θ S,
+      show Core.psubst (liftSub θ) (rename (· + 1) coalg) = _ from liftSubN_add 1 θ coalg]
+    exact .outNuBeta
+  case indIBoxBeta I D M step idx idx' v =>
+    have hst : Core.psubst (liftSub (liftSub θ)) (rename (· + 2) step) =
+        rename (· + 2) (Core.psubst θ step) := by
+      have := liftSubN_add 2 θ step; simpa [liftSubN] using this
+    have hM : Core.psubst (liftSub (liftSub (liftSub (liftSub θ)))) (rename (liftRen (liftRen (· + 2))) M) =
+        rename (liftRen (liftRen (· + 2))) (Core.psubst (liftSub (liftSub θ)) M) := by
+      have := liftSubN_lift2_add 2 θ M; simpa [liftSubN] using this
+    have hv1 : liftSub (liftSub θ) 1 = .var 1 := rfl
+    rw [hst, hM, hv1]
+    exact .indIBoxBeta
   all_goals solve | constructor | constructor <;> assumption
 
 /-- Every evaluation of an open term remains valid at arbitrary actual arguments. -/
@@ -123,6 +156,10 @@ theorem pureStep_to_step {t u : Term} (h : PureStep t u) : Step t u := by
   | caseSumInr => exact Step.caseSumInr
   | indBoxScrut _ ih => exact Step.indBoxScrut ih
   | indBoxBeta => exact Step.indBoxBeta
+  | outNuScrut _ ih => exact Step.outNuScrut ih
+  | outNuBeta => exact Step.outNuBeta
+  | indIBoxScrut _ ih => exact Step.indIBoxScrut ih
+  | indIBoxBeta => exact Step.indIBoxBeta
   | isectBaseCong _ ih => exact Step.isectBaseCong ih
   | isectBaseBeta => exact Step.isectBaseBeta
   | isectFiberCong _ ih => exact Step.isectFiberCong ih
@@ -156,6 +193,10 @@ theorem pureStep_to_parRed {t u : Term} (h : PureStep t u) : ParRed t u := by
   | caseSumInr => exact ParRed.caseSumInr (ParRed.refl _) (ParRed.refl _)
   | indBoxScrut _ ih => exact ParRed.indBoxCong (ParRed.refl _) (ParRed.refl _) ih
   | indBoxBeta => exact ParRed.indBoxBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+  | outNuScrut _ ih => exact ParRed.outNuCong ih
+  | outNuBeta => exact ParRed.outNuBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+  | indIBoxScrut _ ih => exact ParRed.indIBoxCong (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) ih
+  | indIBoxBeta => exact ParRed.indIBoxBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
   | isectBaseCong _ ih => exact ParRed.isectBaseCong ih
   | isectBaseBeta => exact ParRed.isectBaseBeta (ParRed.refl _)
   | isectFiberCong _ ih => exact ParRed.isectFiberCong ih
@@ -204,6 +245,18 @@ theorem PureSteps.indBoxScrut {P : PolyDesc} {M step s s' : Term} (h : PureSteps
   induction h with
   | refl _ => exact PureSteps.refl _
   | step hs _ ih => exact PureSteps.step (PureStep.indBoxScrut hs) ih
+
+theorem PureSteps.outNuScrut {P : PolyDesc} {t t' : Term} (h : PureSteps t t') :
+    PureSteps (.outNu P t) (.outNu P t') := by
+  induction h with
+  | refl _ => exact PureSteps.refl _
+  | step hs _ ih => exact PureSteps.step (PureStep.outNuScrut hs) ih
+
+theorem PureSteps.indIBoxScrut {I : PolyDesc} {D : IPolyDesc} {M step idx s s' : Term} (h : PureSteps s s') :
+    PureSteps (.indIBox I D M step idx s) (.indIBox I D M step idx s') := by
+  induction h with
+  | refl _ => exact PureSteps.refl _
+  | step hs _ ih => exact PureSteps.step (PureStep.indIBoxScrut hs) ih
 
 theorem PureSteps.isectBaseCong {m m' : Term} (h : PureSteps m m') :
     PureSteps (.isectBase m) (.isectBase m') := by
@@ -266,6 +319,27 @@ def stepOptAux (allowFix : Bool) : Term → Option Term
                   (.indBox P (rename (liftRen (· + 1)) M) (rename (· + 1) step) (.var 0))) v))
           else none
       | _ => (stepOptAux allowFix s).map (fun s' => .indBox P M step s')
+  | .outNu P t =>
+      match t with
+      | .unfoldNu P' S coalg seed =>
+          if P' = P then
+            some (mapPoly P S (.nuBox P)
+              (.lam .one S (.unfoldNu P (rename (· + 1) S) (rename (· + 1) coalg) (.var 0)))
+              (.app .one coalg seed))
+          else none
+      | _ => (stepOptAux allowFix t).map (Term.outNu P)
+  | .indIBox I D M step idx s =>
+      match s with
+      | .iroll I' D' idx' v =>
+          if I' = I ∧ D' = D then
+            some (.app .one (.app .zero (.app .zero step idx') v)
+              (liftAllIPoly I D D [idx'] M
+                (.lam .zero (.box I)
+                  (.lam .one (.ibox I D (.var 0))
+                    (.indIBox I D (rename (liftRen (liftRen (· + 2))) M)
+                      (rename (· + 2) step) (.var 1) (.var 0)))) v))
+          else none
+      | _ => (stepOptAux allowFix s).map (fun s' => .indIBox I D M step idx s')
   | .isectBase m =>
       match m with
       | .isectIntro _ _ w _ => some w
@@ -353,6 +427,27 @@ private theorem stepOptAux_sound (allowFix : Bool) {t res : Term}
     · obtain ⟨s', hs', rfl⟩ := of_optMap h
       have ih := ihs hs'
       cases allowFix <;> first | exact PureStep.indBoxScrut ih | exact Step.indBoxScrut ih
+  | outNu P t iht =>
+    unfold stepOptAux at h
+    split at h
+    · split at h
+      · next hP => subst hP; cases h; cases allowFix <;> first | exact PureStep.outNuBeta | exact Step.outNuBeta
+      · cases h
+    · obtain ⟨t', ht', rfl⟩ := of_optMap h
+      have ih := iht ht'
+      cases allowFix <;> first | exact PureStep.outNuScrut ih | exact Step.outNuScrut ih
+  | indIBox I D M step idx s _ _ _ ihs =>
+    unfold stepOptAux at h
+    split at h
+    · split at h
+      · next hID =>
+        obtain ⟨rfl, rfl⟩ := hID
+        cases h
+        cases allowFix <;> first | exact PureStep.indIBoxBeta | exact Step.indIBoxBeta
+      · cases h
+    · obtain ⟨s', hs', rfl⟩ := of_optMap h
+      have ih := ihs hs'
+      cases allowFix <;> first | exact PureStep.indIBoxScrut ih | exact Step.indIBoxScrut ih
   | isectBase m ihm =>
     unfold stepOptAux at h
     split at h
@@ -394,7 +489,7 @@ theorem stepOpt_sound {t res : Term} (h : stepOpt t = some res) : Step t res :=
 
 private theorem stepOptAux_enabled {b : Bool} {t u : Term} (h : StepRel b t u) : (stepOptAux b t).isSome := by
   cases b <;> induction h <;> unfold stepOptAux
-  all_goals try first | rfl | simp only [ite_true, Option.isSome_some]
+  all_goals try first | rfl | simp only [and_self, ite_true, Option.isSome_some]
   all_goals try split
   all_goals first
     | rfl
@@ -495,6 +590,18 @@ def rStepOpt : RTerm → Option RTerm
       | some s' => some (.rIndBox P step s')
       | none    =>
           some (.rApp step (rLiftAllPoly P (.rLam (.rIndBox P (rRename (· + 1) step) (.rVar 0))) s))
+  | .rOutNu P t =>
+      match t with
+      | .rUnfoldNu P' coalg seed =>
+          if P' = P then
+            some (rMapPoly P (.rLam (.rUnfoldNu P (rRename (· + 1) coalg) (.rVar 0))) (.rApp coalg seed))
+          else none
+      | _ => (rStepOpt t).map (RTerm.rOutNu P)
+  | .rIndIBox D step s =>
+      match rStepOpt s with
+      | some s' => some (.rIndIBox D step s')
+      | none    =>
+          some (.rApp step (rLiftAllIPoly D (.rLam (.rIndIBox D (rRename (· + 1) step) (.rVar 0))) s))
   | .rRet e => (rStepOpt e).map RTerm.rRet
   | .rBind m k =>
       match m with
@@ -536,6 +643,18 @@ theorem rStepOpt_sound {r₁ res : RTerm} (h : rStepOpt r₁ = some res) : RStep
     cases hs : rStepOpt s with
     | some s' => rw [hs] at h; cases h; exact RStep.indBoxScrut (ihs hs)
     | none => rw [hs] at h; cases h; exact RStep.indBoxBeta
+  | rOutNu P t iht =>
+    unfold rStepOpt at h
+    split at h
+    · split at h
+      · next hP => subst hP; cases h; exact RStep.outNuBeta
+      · cases h
+    · obtain ⟨t', ht', rfl⟩ := of_optMap h; exact RStep.outNuScrut (iht ht')
+  | rIndIBox D step s _ ihs =>
+    unfold rStepOpt at h
+    cases hs : rStepOpt s with
+    | some s' => rw [hs] at h; cases h; exact RStep.indIBoxScrut (ihs hs)
+    | none => rw [hs] at h; cases h; exact RStep.indIBoxBeta
   | rRet e ihe =>
     unfold rStepOpt at h
     obtain ⟨e', he', rfl⟩ := of_optMap h; exact RStep.retCong (ihe he')
@@ -584,6 +703,23 @@ theorem conv_of_cdIter {j k : Nat} {t u : Term} (h : cdIter j t = cdIter k u) :
     Conv t u :=
   Conv.trans (parSteps_to_conv (parSteps_cdIter j t))
     (h ▸ Conv.symm (parSteps_to_conv (parSteps_cdIter k u)))
+
+/-- Iterated pure complete development on `RTerm` (`k` rounds of `rCompleteDev`). -/
+def rCdIter : Nat → RTerm → RTerm
+  | 0, r     => r
+  | k + 1, r => rCdIter k (rCompleteDev r)
+
+theorem rParSteps_rCdIter (k : Nat) (r : RTerm) : RParSteps r (rCdIter k r) := by
+  induction k generalizing r with
+  | zero => exact RParSteps.refl r
+  | succ k ih => exact RParSteps.step (rParRed_triangle (RParRed.refl r)) (ih (rCompleteDev r))
+
+/-- **Pure Erased Conversion Reflection (`rConv_of_rCdIter`)**:
+If `rCdIter j r₁ = rCdIter k r₂` (discharged by `rfl` on concrete erased terms), then `RConv r₁ r₂`. -/
+theorem rConv_of_rCdIter {j k : Nat} {r₁ r₂ : RTerm} (h : rCdIter j r₁ = rCdIter k r₂) :
+    RConv r₁ r₂ :=
+  RConv.trans (rParSteps_to_rConv (rParSteps_rCdIter j r₁))
+    (h ▸ RConv.symm (rParSteps_to_rConv (rParSteps_rCdIter k r₂)))
 
 /-! ## Derived Non-Dependent Polynomial Catamorphism (`forgetAllPoly`, `foldBox`) -/
 

@@ -29,6 +29,89 @@ open DisplayedSelf.Functorial.Dilemma (PolyDesc polyUnit polyBool polyNat polyLi
 def uMax (l₁ l₂ : Nat) : Nat :=
   Nat.max l₁ l₂
 
+/-- Total context lookup by de Bruijn index. -/
+def lookupCtx {α : Type} : List α → Nat → Option α
+  | [], _          => none
+  | x :: _, 0      => some x
+  | _ :: xs, i + 1 => lookupCtx xs i
+
+/-! ## Closed Indexed Polynomial Descriptions (`PolyValExpr`, `IPolyDesc`) -/
+
+/-- Closed index-value expression over a de Bruijn telescope of `0`-graded `box P` index binders. -/
+inductive PolyValExpr where
+  | ivar (k : Nat)
+  | star
+  | inl (P₁ P₂ : PolyDesc) (e : PolyValExpr)
+  | inr (P₁ P₂ : PolyDesc) (e : PolyValExpr)
+  | pair (P₁ P₂ : PolyDesc) (e₁ e₂ : PolyValExpr)
+  | roll (P : PolyDesc) (e : PolyValExpr)
+  deriving DecidableEq, Repr, Inhabited
+
+mutual
+/-- Decidable well-formedness check for `PolyValExpr` at a polynomial layer. -/
+def checkPolyLayer (env : List PolyDesc) (P : PolyDesc) : PolyDesc → PolyValExpr → Bool
+  | .void, _ => false
+  | .unit, .star => true
+  | .unit, _ => false
+  | .recVar, e => checkPolyBox env P e
+  | .sum Q₁ Q₂, .inl P₁ P₂ e =>
+      decide (P₁ = Q₁ ∧ P₂ = Q₂) && checkPolyLayer env P Q₁ e
+  | .sum Q₁ Q₂, .inr P₁ P₂ e =>
+      decide (P₁ = Q₁ ∧ P₂ = Q₂) && checkPolyLayer env P Q₂ e
+  | .sum _ _, _ => false
+  | .prod Q₁ Q₂, .pair P₁ P₂ e₁ e₂ =>
+      decide (P₁ = Q₁ ∧ P₂ = Q₂) && checkPolyLayer env P Q₁ e₁ && checkPolyLayer env P Q₂ e₂
+  | .prod _ _, _ => false
+
+/-- Decidable well-formedness check for `PolyValExpr` at a boxed polynomial type `box P`. -/
+def checkPolyBox (env : List PolyDesc) (P : PolyDesc) : PolyValExpr → Bool
+  | .ivar k => decide (lookupCtx env k = some P)
+  | .roll P' e => decide (P' = P) && checkPolyLayer env P P e
+  | _ => false
+end
+
+/-- Forded indexed strictly positive polynomial description over index type `box I`.
+At the top level, `ivar 0` denotes the target index `i : box I`; `existsIdx P_k D` pushes
+a `0`-graded existential index binder `k :^0 box P_k` onto the index environment. -/
+inductive IPolyDesc where
+  | void
+  | unit
+  | constBox (Q : PolyDesc)
+  | recVar (idx : PolyValExpr)
+  | existsIdx (P_k : PolyDesc) (D : IPolyDesc)
+  | guardEq (lhs rhs : PolyValExpr) (D : IPolyDesc)
+  | sum (D₁ D₂ : IPolyDesc)
+  | prod (D₁ D₂ : IPolyDesc)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Decidable well-formedness of an indexed polynomial description `D` under index environment `env`. -/
+def wfIPolyDesc (I : PolyDesc) (env : List PolyDesc) : IPolyDesc → Bool
+  | .void => true
+  | .unit => true
+  | .constBox _ => true
+  | .recVar idx => checkPolyBox env I idx
+  | .existsIdx P_k D => wfIPolyDesc I (P_k :: env) D
+  | .guardEq lhs rhs D => checkPolyBox env I lhs && checkPolyBox env I rhs && wfIPolyDesc I env D
+  | .sum D₁ D₂ => wfIPolyDesc I env D₁ && wfIPolyDesc I env D₂
+  | .prod D₁ D₂ => wfIPolyDesc I env D₁ && wfIPolyDesc I env D₂
+
+/-- Index expressions for `0` and `succ e` in `box polyNat`. -/
+def zeroExpr : PolyValExpr := .roll polyNat (.inl .unit .recVar .star)
+def succExpr (e : PolyValExpr) : PolyValExpr := .roll polyNat (.inr .unit .recVar e)
+
+/-- Forded indexed polynomial description of `Fin n` over `polyNat`. -/
+def finIPoly : IPolyDesc :=
+  .sum
+    (.existsIdx polyNat (.guardEq (succExpr (.ivar 0)) (.ivar 1) .unit))
+    (.existsIdx polyNat (.guardEq (succExpr (.ivar 0)) (.ivar 1) (.recVar (.ivar 0))))
+
+/-- Forded indexed polynomial description of `Vec (box Q) n` over `polyNat`. -/
+def vecIPoly (Q : PolyDesc) : IPolyDesc :=
+  .sum
+    (.guardEq zeroExpr (.ivar 0) .unit)
+    (.existsIdx polyNat (.guardEq (succExpr (.ivar 0)) (.ivar 1)
+      (.prod (.constBox Q) (.recVar (.ivar 0)))))
+
 /-- Core expressions of unified `λ_GDS` (de Bruijn indexed). -/
 inductive Term where
   /-- De Bruijn variable `ix`. -/
@@ -78,9 +161,21 @@ inductive Term where
   /-- Dependent displayed-algebra induction `indBox P M step scrut : M[scrut]`
   (`scrut` consumed at linear grade `1`). -/
   | indBox (P : PolyDesc) (M step scrut : Term)
+  /-- Strictly positive polynomial greatest fixed point `nuBox P : U₀` (`ν X. F_P(X)`). -/
+  | nuBox (P : PolyDesc)
+  /-- Linear-seed coiteration `unfoldNu P S coalg seed : nuBox P`. -/
+  | unfoldNu (P : PolyDesc) (S coalg seed : Term)
+  /-- One-layer observation `outNu P t : interpPoly P (nuBox P)`. -/
+  | outNu (P : PolyDesc) (t : Term)
+  /-- Indexed strictly positive polynomial initial algebra `ibox I D idx : U₀`. -/
+  | ibox (I : PolyDesc) (D : IPolyDesc) (idx : Term)
+  /-- Indexed initial-algebra constructor `iroll I D idx arg : ibox I D idx`. -/
+  | iroll (I : PolyDesc) (D : IPolyDesc) (idx arg : Term)
+  /-- Dependent indexed displayed-algebra induction `indIBox I D M step idx scrut : M[idx, scrut]`. -/
+  | indIBox (I : PolyDesc) (D : IPolyDesc) (M step idx scrut : Term)
   /-- Kopylov–Stump dependent intersection `ι (x : A), B(x)`. -/
   | isect (A B : Term)
-  /-- Dependent intersection introduction `[w | p] : ι (x : A), B(x)` (`erase w = erase p`). -/
+  /-- Dependent intersection introduction `[w | p] : ι (x : A), B(x)` (`RConv (erase w) (erase p)`). -/
   | isectIntro (A B w p : Term)
   /-- First (base) projection `m.base : A` from `m : ι (x : A), B(x)`. -/
   | isectBase (m : Term)
@@ -98,12 +193,6 @@ inductive Term where
 
 /-- Typing context mapping de Bruijn indices (`0` = innermost) to unshifted types. -/
 abbrev Ctx := List Term
-
-/-- Total context lookup by de Bruijn index. -/
-def lookupCtx {α : Type} : List α → Nat → Option α
-  | [], _          => none
-  | x :: _, 0      => some x
-  | _ :: xs, i + 1 => lookupCtx xs i
 
 /-- Syntactic boolean test for whether de Bruijn index `k` occurs free in `t`. -/
 def freeIn (k : Nat) : Term → Bool
@@ -131,6 +220,12 @@ def freeIn (k : Nat) : Term → Bool
   | .box _                     => false
   | .roll _ arg                => freeIn k arg
   | .indBox _ M step scrut     => freeIn (k + 1) M || freeIn k step || freeIn k scrut
+  | .nuBox _                   => false
+  | .unfoldNu _ S coalg seed   => freeIn k S || freeIn k coalg || freeIn k seed
+  | .outNu _ t                 => freeIn k t
+  | .ibox _ _ idx              => freeIn k idx
+  | .iroll _ _ idx arg         => freeIn k idx || freeIn k arg
+  | .indIBox _ _ M step idx s  => freeIn (k + 2) M || freeIn k step || freeIn k idx || freeIn k s
   | .isect A B                 => freeIn k A || freeIn (k + 1) B
   | .isectIntro A B w p        => freeIn k A || freeIn (k + 1) B || freeIn k w || freeIn k p
   | .isectBase m               => freeIn k m
@@ -182,6 +277,14 @@ def rename (ξ : Nat → Nat) : Term → Term
   | .roll P arg                => .roll P (rename ξ arg)
   | .indBox P M step scrut     =>
       .indBox P (rename (liftRen ξ) M) (rename ξ step) (rename ξ scrut)
+  | .nuBox P                   => .nuBox P
+  | .unfoldNu P S coalg seed   =>
+      .unfoldNu P (rename ξ S) (rename ξ coalg) (rename ξ seed)
+  | .outNu P t                 => .outNu P (rename ξ t)
+  | .ibox I D idx              => .ibox I D (rename ξ idx)
+  | .iroll I D idx arg         => .iroll I D (rename ξ idx) (rename ξ arg)
+  | .indIBox I D M step idx s  =>
+      .indIBox I D (rename (liftRen (liftRen ξ)) M) (rename ξ step) (rename ξ idx) (rename ξ s)
   | .isect A B                 => .isect (rename ξ A) (rename (liftRen ξ) B)
   | .isectIntro A B w p        => .isectIntro (rename ξ A) (rename (liftRen ξ) B) (rename ξ w) (rename ξ p)
   | .isectBase m               => .isectBase (rename ξ m)
@@ -234,6 +337,14 @@ def psubst (σ : Nat → Term) : Term → Term
   | .roll P arg                => .roll P (psubst σ arg)
   | .indBox P M step scrut     =>
       .indBox P (psubst (liftSub σ) M) (psubst σ step) (psubst σ scrut)
+  | .nuBox P                   => .nuBox P
+  | .unfoldNu P S coalg seed   =>
+      .unfoldNu P (psubst σ S) (psubst σ coalg) (psubst σ seed)
+  | .outNu P t                 => .outNu P (psubst σ t)
+  | .ibox I D idx              => .ibox I D (psubst σ idx)
+  | .iroll I D idx arg         => .iroll I D (psubst σ idx) (psubst σ arg)
+  | .indIBox I D M step idx s  =>
+      .indIBox I D (psubst (liftSub (liftSub σ)) M) (psubst σ step) (psubst σ idx) (psubst σ s)
   | .isect A B                 => .isect (psubst σ A) (psubst (liftSub σ) B)
   | .isectIntro A B w p        => .isectIntro (psubst σ A) (psubst (liftSub σ) B) (psubst σ w) (psubst σ p)
   | .isectBase m               => .isectBase (psubst σ m)
@@ -421,6 +532,286 @@ def indBoxStepTy (P : PolyDesc) (M : Term) : Term :=
     (.pi .one (allPoly P (.box P) (rename (liftRen (· + 1)) M) (.var 0))
       (subst0 (.roll P (.var 1)) (rename (liftRen (· + 2)) M)))
 
+/-- Non-dependent linear functorial map `mapPoly P X Y f v : interpPoly P Y`
+applying `f : X ⊸ Y` across every recursive position of `v : interpPoly P X`. -/
+def mapPoly : PolyDesc → (X Y f v : Term) → Term
+  | .void,       _, _, _, v => v
+  | .unit,       _, _, _, v => v
+  | .recVar,     _, _, f, v => .app .one f v
+  | .sum P₁ P₂,  X, Y, f, v =>
+      let X₁ := rename (· + 1) X
+      let Y₁ := rename (· + 1) Y
+      .caseSum .one (interpPoly (.sum P₁ P₂) Y₁) (interpPoly P₁ X) (interpPoly P₂ X) v
+        (.inl (interpPoly P₁ Y₁) (interpPoly P₂ Y₁)
+          (mapPoly P₁ X₁ Y₁ (rename (· + 1) f) (.var 0)))
+        (.inr (interpPoly P₁ Y₁) (interpPoly P₂ Y₁)
+          (mapPoly P₂ X₁ Y₁ (rename (· + 1) f) (.var 0)))
+  | .prod P₁ P₂, X, Y, f, v =>
+      let X₂ := rename (· + 2) X
+      let Y₂ := rename (· + 2) Y
+      .letPair .one .one (interpPoly (.prod P₁ P₂) (rename (· + 1) Y)) v
+        (.pair .one (interpPoly P₁ Y₂) (rename (· + 1) (interpPoly P₂ Y₂))
+          (mapPoly P₁ X₂ Y₂ (rename (· + 2) f) (.var 1))
+          (mapPoly P₂ X₂ Y₂ (rename (· + 2) f) (.var 0)))
+
+/-! ## Indexed Polynomial Functor Interpretation, Displayed Lifting, & Motives -/
+
+/-- Shifts every term in a `0`-graded index environment up by `k` de Bruijn binders. -/
+def shiftEnv (k : Nat) (env : List Term) : List Term :=
+  env.map (rename (· + k))
+
+/-- Evaluates a closed `PolyValExpr` inside ambient `box P` under index environment `env`. -/
+def evalPolyValExpr (env : List Term) (P : PolyDesc) : PolyValExpr → Term
+  | .ivar k => (lookupCtx env k).getD .star
+  | .star => .star
+  | .inl P₁ P₂ e => .inl (interpPoly P₁ (.box P)) (interpPoly P₂ (.box P)) (evalPolyValExpr env P e)
+  | .inr P₁ P₂ e => .inr (interpPoly P₁ (.box P)) (interpPoly P₂ (.box P)) (evalPolyValExpr env P e)
+  | .pair P₁ P₂ e₁ e₂ =>
+      .pair .one (interpPoly P₁ (.box P)) (rename (· + 1) (interpPoly P₂ (.box P)))
+        (evalPolyValExpr env P e₁) (evalPolyValExpr env P e₂)
+  | .roll P' e => .roll P' (evalPolyValExpr env P' e)
+
+/-- Interprets an indexed polynomial layer `D` over fixed-point family `ibox I D_root`
+under index environment `env`. -/
+def interpIPoly (I : PolyDesc) (D_root : IPolyDesc) : IPolyDesc → List Term → Term
+  | .void, _ => .empty
+  | .unit, _ => .unitTy
+  | .constBox Q, _ => .box Q
+  | .recVar idx, env => .ibox I D_root (evalPolyValExpr env I idx)
+  | .existsIdx P_k D, env =>
+      .sigma .zero (.box P_k) (interpIPoly I D_root D (.var 0 :: shiftEnv 1 env))
+  | .guardEq lhs rhs D, env =>
+      .sigma .zero (.eqTy (.box I) (evalPolyValExpr env I lhs) (evalPolyValExpr env I rhs))
+        (interpIPoly I D_root D (shiftEnv 1 env))
+  | .sum D₁ D₂, env => .sumTy (interpIPoly I D_root D₁ env) (interpIPoly I D_root D₂ env)
+  | .prod D₁ D₂, env =>
+      .sigma .one (interpIPoly I D_root D₁ env) (rename (· + 1) (interpIPoly I D_root D₂ env))
+
+/-- Syntactic indexed displayed-algebra predicate lifting `allIPoly I D_root D env M v`,
+where `M` is a motive in `[ibox I D_root (.var 0), box I] ++ Γ` (index `1` = `i`, index `0` = `x`). -/
+def allIPoly (I : PolyDesc) (D_root : IPolyDesc) : IPolyDesc → List Term → (M v : Term) → Term
+  | .void, _, _, _ => .empty
+  | .unit, _, _, v => .sigma .zero (.eqTy .unitTy .star v) .unitTy
+  | .constBox Q, _, _, v =>
+      .isect (.box Q) (.sigma .zero (.eqTy (.box Q) (.var 0) (rename (· + 1) v)) (.box Q))
+  | .recVar idx, env, M, v => subst2 (evalPolyValExpr env I idx) v M
+  | .existsIdx P_k D, env, M, v =>
+      let B_ty := interpIPoly I D_root D (.var 0 :: shiftEnv 1 env)
+      let Sig := Term.sigma .zero (.box P_k) B_ty
+      let M₃ := rename (liftRen (liftRen (· + 3))) M
+      .sigma .zero (.box P_k)
+        (.sigma .zero B_ty
+          (.sigma .zero
+            (.eqTy (rename (· + 2) Sig)
+              (.pair .zero (.box P_k) (rename (liftRen (· + 2)) B_ty) (.var 1) (.var 0))
+              (rename (· + 2) v))
+            (allIPoly I D_root D (.var 2 :: shiftEnv 3 env) M₃ (.var 1))))
+  | .guardEq lhs rhs D, env, M, v =>
+      let Eq_ty := Term.eqTy (.box I) (evalPolyValExpr env I lhs) (evalPolyValExpr env I rhs)
+      let B_ty := interpIPoly I D_root D (shiftEnv 1 env)
+      let Sig := Term.sigma .zero Eq_ty B_ty
+      let M₃ := rename (liftRen (liftRen (· + 3))) M
+      .sigma .zero Eq_ty
+        (.sigma .zero B_ty
+          (.sigma .zero
+            (.eqTy (rename (· + 2) Sig)
+              (.pair .zero (rename (· + 2) Eq_ty) (rename (liftRen (· + 2)) B_ty) (.var 1) (.var 0))
+              (rename (· + 2) v))
+            (allIPoly I D_root D (shiftEnv 3 env) M₃ (.var 1))))
+  | .sum D₁ D₂, env, M, v =>
+      let A₁ := interpIPoly I D_root D₁ env
+      let A₂ := interpIPoly I D_root D₂ env
+      let S := Term.sumTy A₁ A₂
+      let M₂ := rename (liftRen (liftRen (· + 2))) M
+      .sumTy
+        (.sigma .zero A₁
+          (.sigma .zero
+            (.eqTy (rename (· + 1) S)
+              (.inl (rename (· + 1) A₁) (rename (· + 1) A₂) (.var 0))
+              (rename (· + 1) v))
+            (allIPoly I D_root D₁ (shiftEnv 2 env) M₂ (.var 1))))
+        (.sigma .zero A₂
+          (.sigma .zero
+            (.eqTy (rename (· + 1) S)
+              (.inr (rename (· + 1) A₁) (rename (· + 1) A₂) (.var 0))
+              (rename (· + 1) v))
+            (allIPoly I D_root D₂ (shiftEnv 2 env) M₂ (.var 1))))
+  | .prod D₁ D₂, env, M, v =>
+      let A₁ := interpIPoly I D_root D₁ env
+      let A₂ := interpIPoly I D_root D₂ env
+      let Pr := Term.sigma .one A₁ (rename (· + 1) A₂)
+      let M₃ := rename (liftRen (liftRen (· + 3))) M
+      .sigma .zero A₁
+        (.sigma .zero (rename (· + 1) A₂)
+          (.sigma .zero
+            (.eqTy (rename (· + 2) Pr)
+              (.pair .one (rename (· + 2) A₁) (rename (liftRen (· + 2)) (rename (· + 1) A₂))
+                (.var 1) (.var 0))
+              (rename (· + 2) v))
+            (.sigma .one
+              (allIPoly I D_root D₁ (shiftEnv 3 env) M₃ (.var 2))
+              (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 3 env) M₃ (.var 1))))))
+
+/-- Dependent indexed lifting action `liftAllIPoly I D_root D env M f v : allIPoly I D_root D env M v`,
+applying `f : Π (i :^0 box I), Π (x :^1 ibox I D_root i), M` across all recursive positions linearly. -/
+def liftAllIPoly (I : PolyDesc) (D_root : IPolyDesc) : IPolyDesc → List Term → (M f v : Term) → Term
+  | .void, _, _, _, v => v
+  | .unit, env, M, _, v =>
+      .unitElim
+        (allIPoly I D_root .unit (shiftEnv 1 env) (rename (liftRen (liftRen (· + 1))) M) (.var 0))
+        v
+        (.pair .zero (.eqTy .unitTy .star .star) .unitTy (.refl .star) .star)
+  | .constBox Q, _, _, _, v =>
+      .isectIntro (.box Q)
+        (.sigma .zero (.eqTy (.box Q) (.var 0) (rename (· + 1) v)) (.box Q))
+        v
+        (.pair .zero (.eqTy (.box Q) v v) (.box Q) (.refl v) v)
+  | .recVar idx, env, _, f, v =>
+      .app .one (.app .zero f (evalPolyValExpr env I idx)) v
+  | .existsIdx P_k D, env, M, f, v =>
+      let M₁ := rename (liftRen (liftRen (· + 1))) M
+      let M₂ := rename (liftRen (liftRen (· + 2))) M
+      let env₂ := shiftEnv 2 env
+      let B_ty₂ := interpIPoly I D_root D (.var 0 :: shiftEnv 1 env₂)
+      let Sig₂ := Term.sigma .zero (.box P_k) B_ty₂
+      let vP := Term.pair .zero (.box P_k) B_ty₂ (.var 1) (.var 0)
+      let Cod1 :=
+        Term.sigma .zero B_ty₂
+          (.sigma .zero
+            (.eqTy (rename (· + 2) Sig₂)
+              (.pair .zero (.box P_k) (rename (liftRen (· + 2)) B_ty₂) (.var 1) (.var 0))
+              (rename (· + 2) vP))
+            (allIPoly I D_root D (.var 2 :: shiftEnv 3 env₂) (rename (liftRen (liftRen (· + 3))) M₂) (.var 1)))
+      let Cod2 :=
+        Term.sigma .zero
+          (.eqTy (rename (· + 1) Sig₂)
+            (.pair .zero (.box P_k) (rename (liftRen (· + 1)) B_ty₂) (.var 2) (.var 0))
+            (rename (· + 1) vP))
+          (allIPoly I D_root D (.var 3 :: shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1))
+      let Cod3 :=
+        allIPoly I D_root D (.var 2 :: shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1)
+      .letPair .zero .one
+        (allIPoly I D_root (.existsIdx P_k D) (shiftEnv 1 env) M₁ (.var 0)) v
+        (.pair .zero (.box P_k) Cod1 (.var 1)
+          (.pair .zero (interpIPoly I D_root D (.var 1 :: env₂)) Cod2 (.var 0)
+            (.pair .zero (.eqTy Sig₂ vP vP) Cod3 (.refl vP)
+              (liftAllIPoly I D_root D (.var 1 :: env₂) M₂ (rename (· + 2) f) (.var 0)))))
+  | .guardEq lhs rhs D, env, M, f, v =>
+      let M₁ := rename (liftRen (liftRen (· + 1))) M
+      let M₂ := rename (liftRen (liftRen (· + 2))) M
+      let env₂ := shiftEnv 2 env
+      let Eq_ty₂ := Term.eqTy (.box I) (evalPolyValExpr env₂ I lhs) (evalPolyValExpr env₂ I rhs)
+      let B_ty₂ := interpIPoly I D_root D (shiftEnv 1 env₂)
+      let Sig₂ := Term.sigma .zero Eq_ty₂ B_ty₂
+      let vP := Term.pair .zero Eq_ty₂ B_ty₂ (.var 1) (.var 0)
+      let Cod1 :=
+        Term.sigma .zero B_ty₂
+          (.sigma .zero
+            (.eqTy (rename (· + 2) Sig₂)
+              (.pair .zero (rename (· + 2) Eq_ty₂) (rename (liftRen (· + 2)) B_ty₂) (.var 1) (.var 0))
+              (rename (· + 2) vP))
+            (allIPoly I D_root D (shiftEnv 3 env₂) (rename (liftRen (liftRen (· + 3))) M₂) (.var 1)))
+      let Cod2 :=
+        Term.sigma .zero
+          (.eqTy (rename (· + 1) Sig₂)
+            (.pair .zero (rename (· + 1) Eq_ty₂) (rename (liftRen (· + 1)) B_ty₂) (.var 2) (.var 0))
+            (rename (· + 1) vP))
+          (allIPoly I D_root D (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1))
+      let Cod3 :=
+        allIPoly I D_root D (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1)
+      .letPair .zero .one
+        (allIPoly I D_root (.guardEq lhs rhs D) (shiftEnv 1 env) M₁ (.var 0)) v
+        (.pair .zero Eq_ty₂ Cod1 (.var 1)
+          (.pair .zero (interpIPoly I D_root D env₂) Cod2 (.var 0)
+            (.pair .zero (.eqTy Sig₂ vP vP) Cod3 (.refl vP)
+              (liftAllIPoly I D_root D env₂ M₂ (rename (· + 2) f) (.var 0)))))
+  | .sum D₁ D₂, env, M, f, v =>
+      let A₁  := interpIPoly I D_root D₁ env
+      let A₂  := interpIPoly I D_root D₂ env
+      let env₁ := shiftEnv 1 env
+      let M₁  := rename (liftRen (liftRen (· + 1))) M
+      let A₁₁ := interpIPoly I D_root D₁ env₁
+      let A₂₁ := interpIPoly I D_root D₂ env₁
+      let S₁  := Term.sumTy A₁₁ A₂₁
+      let vL  := Term.inl A₁₁ A₂₁ (.var 0)
+      let vR  := Term.inr A₁₁ A₂₁ (.var 0)
+      let L_cod (tgt : Term) :=
+        Term.sigma .zero
+          (.eqTy (rename (· + 1) S₁)
+            (.inl (rename (· + 1) A₁₁) (rename (· + 1) A₂₁) (.var 0))
+            (rename (· + 1) tgt))
+          (allIPoly I D_root D₁ (shiftEnv 2 env₁) (rename (liftRen (liftRen (· + 2))) M₁) (.var 1))
+      let R_cod (tgt : Term) :=
+        Term.sigma .zero
+          (.eqTy (rename (· + 1) S₁)
+            (.inr (rename (· + 1) A₁₁) (rename (· + 1) A₂₁) (.var 0))
+            (rename (· + 1) tgt))
+          (allIPoly I D_root D₂ (shiftEnv 2 env₁) (rename (liftRen (liftRen (· + 2))) M₁) (.var 1))
+      .caseSum .one
+        (allIPoly I D_root (.sum D₁ D₂) env₁ M₁ (.var 0)) A₁ A₂ v
+        (.inl (.sigma .zero A₁₁ (L_cod vL)) (.sigma .zero A₂₁ (R_cod vL))
+          (.pair .zero A₁₁ (L_cod vL) (.var 0)
+            (.pair .zero (.eqTy S₁ vL vL)
+              (allIPoly I D_root D₁ (shiftEnv 1 env₁) (rename (liftRen (liftRen (· + 1))) M₁) (.var 1))
+              (.refl vL)
+              (liftAllIPoly I D_root D₁ env₁ M₁ (rename (· + 1) f) (.var 0)))))
+        (.inr (.sigma .zero A₁₁ (L_cod vR)) (.sigma .zero A₂₁ (R_cod vR))
+          (.pair .zero A₂₁ (R_cod vR) (.var 0)
+            (.pair .zero (.eqTy S₁ vR vR)
+              (allIPoly I D_root D₂ (shiftEnv 1 env₁) (rename (liftRen (liftRen (· + 1))) M₁) (.var 1))
+              (.refl vR)
+              (liftAllIPoly I D_root D₂ env₁ M₁ (rename (· + 1) f) (.var 0)))))
+  | .prod D₁ D₂, env, M, f, v =>
+      let env₁ := shiftEnv 1 env
+      let M₁  := rename (liftRen (liftRen (· + 1))) M
+      let env₂ := shiftEnv 2 env
+      let M₂  := rename (liftRen (liftRen (· + 2))) M
+      let A₁₂ := interpIPoly I D_root D₁ env₂
+      let A₂₂ := interpIPoly I D_root D₂ env₂
+      let Pr₂ := Term.sigma .one A₁₂ (rename (· + 1) A₂₂)
+      let vP  := Term.pair .one A₁₂ (rename (· + 1) A₂₂) (.var 1) (.var 0)
+      let Cod1 :=
+        Term.sigma .zero (rename (· + 1) A₂₂)
+          (.sigma .zero
+            (.eqTy (rename (· + 2) Pr₂)
+              (.pair .one (rename (· + 2) A₁₂) (rename (liftRen (· + 2)) (rename (· + 1) A₂₂))
+                (.var 1) (.var 0))
+              (rename (· + 2) vP))
+            (.sigma .one
+              (allIPoly I D_root D₁ (shiftEnv 3 env₂) (rename (liftRen (liftRen (· + 3))) M₂) (.var 2))
+              (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 3 env₂) (rename (liftRen (liftRen (· + 3))) M₂) (.var 1)))))
+      let Cod2 :=
+        Term.sigma .zero
+          (.eqTy (rename (· + 1) Pr₂)
+            (.pair .one (rename (· + 1) A₁₂) (rename (liftRen (· + 1)) (rename (· + 1) A₂₂))
+              (.var 2) (.var 0))
+            (rename (· + 1) vP))
+          (.sigma .one
+            (allIPoly I D_root D₁ (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 3))
+            (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1))))
+      let Cod3 :=
+        Term.sigma .one
+          (allIPoly I D_root D₁ (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 2))
+          (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1)))
+      .letPair .one .one
+        (allIPoly I D_root (.prod D₁ D₂) env₁ M₁ (.var 0)) v
+        (.pair .zero A₁₂ Cod1 (.var 1)
+          (.pair .zero A₂₂ Cod2 (.var 0)
+            (.pair .zero (.eqTy Pr₂ vP vP) Cod3 (.refl vP)
+              (.pair .one
+                (allIPoly I D_root D₁ env₂ M₂ (.var 1))
+                (rename (· + 1) (allIPoly I D_root D₂ env₂ M₂ (.var 0)))
+                (liftAllIPoly I D_root D₁ env₂ M₂ (rename (· + 2) f) (.var 1))
+                (liftAllIPoly I D_root D₂ env₂ M₂ (rename (· + 2) f) (.var 0))))))
+
+/-- Indexed displayed-algebra induction step type for `indIBox I D M`:
+`Π (i :^0 box I), Π (v :^0 interpIPoly I D D [i]), Π (ih :^1 allIPoly I D D [i] M↑2 v), M[i, iroll I D i v]`. -/
+def indIBoxStepTy (I : PolyDesc) (D : IPolyDesc) (M : Term) : Term :=
+  .pi .zero (.box I)
+    (.pi .zero (interpIPoly I D D [.var 0])
+      (.pi .one (allIPoly I D D [.var 1] (rename (liftRen (liftRen (· + 2))) M) (.var 0))
+        (subst2 (.var 2) (.iroll I D (.var 2) (.var 1)) (rename (liftRen (liftRen (· + 3))) M))))
+
 /-- Motive of `letPair` specialized to `pair q A B (var 1) (var 0)` in `B :: A :: Γ`. -/
 def pairMotive (q : Grade) (A B C : Term) : Term :=
   let p := Term.pair q (rename (· + 2) A) (rename (liftRen (· + 2)) B) (.var 1) (.var 0)
@@ -577,6 +968,13 @@ def scopedBelow (n : Nat) : Term → Bool
   | .box _                    => true
   | .roll _ arg               => scopedBelow n arg
   | .indBox _ M step scrut    => scopedBelow (n + 1) M && scopedBelow n step && scopedBelow n scrut
+  | .nuBox _                  => true
+  | .unfoldNu _ S coalg seed  => scopedBelow n S && scopedBelow n coalg && scopedBelow n seed
+  | .outNu _ t                => scopedBelow n t
+  | .ibox _ _ idx             => scopedBelow n idx
+  | .iroll _ _ idx arg        => scopedBelow n idx && scopedBelow n arg
+  | .indIBox _ _ M st idx s   =>
+      scopedBelow (n + 2) M && scopedBelow n st && scopedBelow n idx && scopedBelow n s
   | .isect A B                => scopedBelow n A && scopedBelow (n + 1) B
   | .isectIntro A B w p       =>
       scopedBelow n A && scopedBelow (n + 1) B && scopedBelow n w && scopedBelow n p
@@ -612,12 +1010,12 @@ theorem lt_of_freeIn_of_scopedBelow {n i : Nat} {t : Term}
     simp only [scopedBelow, freeIn, decide_eq_true_eq] at hsc hfree
     subst hfree
     exact hsc
-  | univ _ | empty | unitTy | star | box _ =>
+  | univ _ | empty | unitTy | star | box _ | nuBox _ =>
     split_bool_hyps hsc hfree
-  | refl _ ihm | roll _ _ ihm | isectBase _ ihm | isectFiber _ ihm
-  | comp _ ihm | ret _ ihm =>
+  | refl _ ihm | roll _ _ ihm | outNu _ _ ihm | ibox _ _ _ ihm
+  | isectBase _ ihm | isectFiber _ ihm | comp _ ihm | ret _ ihm =>
     exact ihm hsc hfree
-  | app _ _ _ ih1 ih2 | absurd _ _ ih1 ih2 | sumTy _ _ ih1 ih2 =>
+  | app _ _ _ ih1 ih2 | absurd _ _ ih1 ih2 | sumTy _ _ ih1 ih2 | iroll _ _ _ _ ih1 ih2 =>
     split_bool_hyps hsc hfree
     · exact ih1 ‹_› hfree
     · exact ih2 ‹_› hfree
@@ -626,7 +1024,8 @@ theorem lt_of_freeIn_of_scopedBelow {n i : Nat} {t : Term}
     split_bool_hyps hsc hfree
     · exact ihA ‹_› hfree
     · exact Nat.lt_of_succ_lt_succ (ihB ‹_› hfree)
-  | eqTy _ _ _ ih1 ih2 ih3 | inl _ _ _ ih1 ih2 ih3 | inr _ _ _ ih1 ih2 ih3 =>
+  | eqTy _ _ _ ih1 ih2 ih3 | inl _ _ _ ih1 ih2 ih3 | inr _ _ _ ih1 ih2 ih3
+  | unfoldNu _ _ _ _ ih1 ih2 ih3 =>
     split_bool_hyps hsc hfree
     · exact ih1 ‹_› hfree
     · exact ih2 ‹_› hfree
@@ -636,6 +1035,12 @@ theorem lt_of_freeIn_of_scopedBelow {n i : Nat} {t : Term}
     · exact Nat.lt_of_succ_lt_succ (ihC ‹_› hfree)
     · exact ihu ‹_› hfree
     · exact ihb ‹_› hfree
+  | indIBox _ _ _ _ _ _ ihM ihst ihidx ihs =>
+    split_bool_hyps hsc hfree
+    · exact Nat.lt_of_succ_lt_succ (Nat.lt_of_succ_lt_succ (ihM ‹_› hfree))
+    · exact ihst ‹_› hfree
+    · exact ihidx ‹_› hfree
+    · exact ihs ‹_› hfree
   | letPair _ _ _ _ _ ihC ihs ihb =>
     split_bool_hyps hsc hfree
     · exact Nat.lt_of_succ_lt_succ (ihC ‹_› hfree)
@@ -679,19 +1084,23 @@ theorem psubst_agree_of_freeIn {σ₁ σ₂ : Nat → Term} (t : Term)
         (hbody j (by simpa [Nat.add_assoc, Nat.add_comm 1 d] using hfi))
   induction t generalizing σ₁ σ₂ with
   | var i => exact h i (by simp [freeIn])
-  | univ _ | empty | unitTy | star | box _ => rfl
-  | refl _ ihm | roll _ _ ihm | isectBase _ ihm | isectFiber _ ihm
-  | comp _ ihm | ret _ ihm =>
+  | univ _ | empty | unitTy | star | box _ | nuBox _ => rfl
+  | refl _ ihm | roll _ _ ihm | outNu _ _ ihm | ibox _ _ _ ihm
+  | isectBase _ ihm | isectFiber _ ihm | comp _ ihm | ret _ ihm =>
     simp [psubst, ihm h]
-  | app _ _ _ ih1 ih2 | absurd _ _ ih1 ih2 | sumTy _ _ ih1 ih2 =>
+  | app _ _ _ ih1 ih2 | absurd _ _ ih1 ih2 | sumTy _ _ ih1 ih2 | iroll _ _ _ _ ih1 ih2 =>
     simp [psubst, ih1 (freeIn_sub h), ih2 (freeIn_sub h)]
   | pi _ _ _ ihA ihB | lam _ _ _ ihA ihB | sigma _ _ _ ihA ihB | isect _ _ ihA ihB
   | bindComp _ _ _ ihA ihB | fixComp _ _ ihA ihB =>
     simp [psubst, ihA (freeIn_sub h), ihB (hlift (d := 0) (freeIn_sub h))]
-  | eqTy _ _ _ ih1 ih2 ih3 | inl _ _ _ ih1 ih2 ih3 | inr _ _ _ ih1 ih2 ih3 =>
+  | eqTy _ _ _ ih1 ih2 ih3 | inl _ _ _ ih1 ih2 ih3 | inr _ _ _ ih1 ih2 ih3
+  | unfoldNu _ _ _ _ ih1 ih2 ih3 =>
     simp [psubst, ih1 (freeIn_sub h), ih2 (freeIn_sub h), ih3 (freeIn_sub h)]
   | unitElim _ _ _ ihC ihu ihb | indBox _ _ _ _ ihC ihu ihb =>
     simp [psubst, ihC (hlift (d := 0) (freeIn_sub h)), ihu (freeIn_sub h), ihb (freeIn_sub h)]
+  | indIBox _ _ _ _ _ _ ihM ihst ihidx ihs =>
+    simp [psubst, ihM (hlift (d := 0) (hlift (d := 1) (freeIn_sub h))),
+      ihst (freeIn_sub h), ihidx (freeIn_sub h), ihs (freeIn_sub h)]
   | letPair _ _ _ _ _ ihC ihs ihb =>
     simp [psubst, ihC (hlift (d := 0) (freeIn_sub h)), ihs (freeIn_sub h),
       ihb (hlift (d := 0) (hlift (d := 1) (freeIn_sub h)))]
@@ -1101,6 +1510,360 @@ theorem psubst_indBoxStepTy (σ : Nat → Term) (P : PolyDesc) (M : Term) :
   dsimp only [indBoxStepTy]
   simp only [psubst, psubst_interpPoly, psubst_allPoly, psubst_subst0_comm, liftSub, rename, hM1, hM2]
 
+theorem liftRenN_lift2_add (d : Nat) (ξ : Nat → Nat) (t : Term) :
+    rename (liftRen (liftRen (liftRenN d ξ))) (rename (liftRen (liftRen (· + d))) t) =
+      rename (liftRen (liftRen (· + d))) (rename (liftRen (liftRen ξ)) t) := by
+  rw [rename_rename, rename_rename]
+  apply rename_ext; intro i
+  cases i with
+  | zero => rfl
+  | succ i =>
+    cases i with
+    | zero => rfl
+    | succ i =>
+      have h0 : liftRenN d ξ (i + d) = ξ i + d := by
+        have := congrArg (fun u => match u with | .var k => k | _ => 0) (liftRenN_add d ξ (.var i))
+        simpa [rename] using this
+      simp [liftRen, h0]
+
+theorem liftSubN_lift2_add (d : Nat) (σ : Nat → Term) (t : Term) :
+    psubst (liftSub (liftSub (liftSubN d σ))) (rename (liftRen (liftRen (· + d))) t) =
+      rename (liftRen (liftRen (· + d))) (psubst (liftSub (liftSub σ)) t) := by
+  rw [psubst_rename, rename_psubst]
+  apply psubst_ext; intro i
+  cases i with
+  | zero => rfl
+  | succ i =>
+    cases i with
+    | zero => rfl
+    | succ i =>
+      have h0 : liftSubN d σ (i + d) = rename (· + d) (σ i) := by
+        have := liftSubN_add d σ (.var i)
+        simpa [rename, psubst] using this
+      simp only [liftRen, liftSub, h0, rename_rename]
+
+theorem rename_subst2_comm (ξ : Nat → Nat) (a b body : Term) :
+    rename ξ (subst2 a b body) =
+      subst2 (rename ξ a) (rename ξ b) (rename (liftRen (liftRen ξ)) body) := by
+  subst_comm i
+  match i with
+  | 0 | 1 => rfl
+  | j + 2 => rfl
+
+theorem rename_mapPoly (ξ : Nat → Nat) (P : PolyDesc) (X Y f v : Term) :
+    rename ξ (mapPoly P X Y f v) =
+      mapPoly P (rename ξ X) (rename ξ Y) (rename ξ f) (rename ξ v) := by
+  induction P generalizing ξ X Y f v with
+  | void | unit => rfl
+  | recVar => rfl
+  | sum P₁ P₂ ih₁ ih₂ =>
+    have hr1 : ∀ (η : Nat → Nat) (t : Term),
+        rename (liftRen η) (rename (· + 1) t) = rename (· + 1) (rename η t) := fun η t => by
+      have := liftRenN_add 1 η t; simpa [liftRenN] using this
+    simp only [mapPoly, rename, liftRen, rename_interpPoly, hr1, ih₁, ih₂]
+  | prod P₁ P₂ ih₁ ih₂ =>
+    have hr1 : ∀ (η : Nat → Nat) (t : Term),
+        rename (liftRen η) (rename (· + 1) t) = rename (· + 1) (rename η t) := fun η t => by
+      have := liftRenN_add 1 η t; simpa [liftRenN] using this
+    have hr2 : ∀ (η : Nat → Nat) (t : Term),
+        rename (liftRen (liftRen η)) (rename (· + 2) t) = rename (· + 2) (rename η t) := fun η t => by
+      have := liftRenN_add 2 η t; simpa [liftRenN] using this
+    simp only [mapPoly, rename, liftRen, rename_interpPoly, hr1, hr2, ih₁, ih₂]
+
+theorem psubst_mapPoly (σ : Nat → Term) (P : PolyDesc) (X Y f v : Term) :
+    psubst σ (mapPoly P X Y f v) =
+      mapPoly P (psubst σ X) (psubst σ Y) (psubst σ f) (psubst σ v) := by
+  induction P generalizing σ X Y f v with
+  | void | unit => rfl
+  | recVar => rfl
+  | sum P₁ P₂ ih₁ ih₂ =>
+    have hs1 : ∀ (τ : Nat → Term) (t : Term),
+        psubst (liftSub τ) (rename (· + 1) t) = rename (· + 1) (psubst τ t) := fun τ t => by
+      have := liftSubN_add 1 τ t; simpa [liftSubN] using this
+    simp only [mapPoly, psubst, liftSub, psubst_interpPoly, hs1, ih₁, ih₂]
+  | prod P₁ P₂ ih₁ ih₂ =>
+    have hs1 : ∀ (τ : Nat → Term) (t : Term),
+        psubst (liftSub τ) (rename (· + 1) t) = rename (· + 1) (psubst τ t) := fun τ t => by
+      have := liftSubN_add 1 τ t; simpa [liftSubN] using this
+    have hs2 : ∀ (τ : Nat → Term) (t : Term),
+        psubst (liftSub (liftSub τ)) (rename (· + 2) t) = rename (· + 2) (psubst τ t) := fun τ t => by
+      have := liftSubN_add 2 τ t; simpa [liftSubN] using this
+    simp only [mapPoly, psubst, liftSub, rename, psubst_interpPoly, hs1, hs2, ih₁, ih₂]
+
+theorem shiftEnv_map_rename (d : Nat) (ξ : Nat → Nat) (env : List Term) :
+    (shiftEnv d env).map (rename (liftRenN d ξ)) = shiftEnv d (env.map (rename ξ)) := by
+  simp only [shiftEnv, List.map_map]
+  apply List.map_congr_left
+  intro t _
+  exact liftRenN_add d ξ t
+
+theorem shiftEnv_map_psubst (d : Nat) (σ : Nat → Term) (env : List Term) :
+    (shiftEnv d env).map (psubst (liftSubN d σ)) = shiftEnv d (env.map (psubst σ)) := by
+  simp only [shiftEnv, List.map_map]
+  apply List.map_congr_left
+  intro t _
+  exact liftSubN_add d σ t
+
+theorem lookupCtx_map {α β : Type} (f : α → β) :
+    ∀ (xs : List α) (k : Nat), lookupCtx (xs.map f) k = (lookupCtx xs k).map f
+  | [], _ => rfl
+  | _ :: _, 0 => rfl
+  | _ :: xs, k + 1 => lookupCtx_map f xs k
+
+theorem rename_evalPolyValExpr (ξ : Nat → Nat) (env : List Term) (P : PolyDesc) (e : PolyValExpr) :
+    rename ξ (evalPolyValExpr env P e) = evalPolyValExpr (env.map (rename ξ)) P e := by
+  induction e generalizing P with
+  | ivar k =>
+    simp only [evalPolyValExpr, lookupCtx_map]
+    cases lookupCtx env k <;> rfl
+  | star => rfl
+  | inl P₁ P₂ e ih =>
+    simp only [evalPolyValExpr, rename, rename_interpPoly, ih]
+  | inr P₁ P₂ e ih =>
+    simp only [evalPolyValExpr, rename, rename_interpPoly, ih]
+  | pair P₁ P₂ e₁ e₂ ih₁ ih₂ =>
+    simp only [evalPolyValExpr, rename, rename_interpPoly, ih₁, ih₂]
+  | roll P' e ih =>
+    simp only [evalPolyValExpr, rename, ih]
+
+theorem psubst_evalPolyValExpr (σ : Nat → Term) (env : List Term) (P : PolyDesc) (e : PolyValExpr) :
+    psubst σ (evalPolyValExpr env P e) = evalPolyValExpr (env.map (psubst σ)) P e := by
+  induction e generalizing P with
+  | ivar k =>
+    simp only [evalPolyValExpr, lookupCtx_map]
+    cases lookupCtx env k <;> rfl
+  | star => rfl
+  | inl P₁ P₂ e ih =>
+    simp only [evalPolyValExpr, psubst, psubst_interpPoly, ih]
+  | inr P₁ P₂ e ih =>
+    simp only [evalPolyValExpr, psubst, psubst_interpPoly, ih]
+  | pair P₁ P₂ e₁ e₂ ih₁ ih₂ =>
+    simp only [evalPolyValExpr, psubst, psubst_interpPoly, ih₁, ih₂]
+    congr 1
+    rw [psubst_rename]
+    dsimp only [liftSub]
+    rw [← rename_psubst, psubst_interpPoly]
+    rfl
+  | roll P' e ih =>
+    simp only [evalPolyValExpr, psubst, ih]
+
+theorem rename_interpIPoly (ξ : Nat → Nat) (I : PolyDesc) (D_root D : IPolyDesc) (env : List Term) :
+    rename ξ (interpIPoly I D_root D env) = interpIPoly I D_root D (env.map (rename ξ)) := by
+  induction D generalizing ξ env with
+  | void | unit | constBox _ => rfl
+  | recVar idx =>
+    simp only [interpIPoly, rename, rename_evalPolyValExpr]
+  | existsIdx P_k D ih =>
+    have h1 := shiftEnv_map_rename 1 ξ env
+    simp only [liftRenN] at h1
+    simp only [interpIPoly, rename, ih, List.map_cons, liftRen, h1]
+  | guardEq lhs rhs D ih =>
+    have h1 := shiftEnv_map_rename 1 ξ env
+    simp only [liftRenN] at h1
+    simp only [interpIPoly, rename, rename_evalPolyValExpr, ih, h1]
+  | sum D₁ D₂ ih₁ ih₂ =>
+    simp only [interpIPoly, rename, ih₁, ih₂]
+  | prod D₁ D₂ ih₁ ih₂ =>
+    simp only [interpIPoly, rename, ih₁]
+    congr 1
+    have h1 := liftRenN_add 1 ξ (interpIPoly I D_root D₂ env)
+    simp only [liftRenN] at h1
+    rw [h1, ih₂]
+
+theorem psubst_interpIPoly (σ : Nat → Term) (I : PolyDesc) (D_root D : IPolyDesc) (env : List Term) :
+    psubst σ (interpIPoly I D_root D env) = interpIPoly I D_root D (env.map (psubst σ)) := by
+  induction D generalizing σ env with
+  | void | unit | constBox _ => rfl
+  | recVar idx =>
+    simp only [interpIPoly, psubst, psubst_evalPolyValExpr]
+  | existsIdx P_k D ih =>
+    have h1 := shiftEnv_map_psubst 1 σ env
+    simp only [liftSubN] at h1
+    simp only [interpIPoly, psubst, ih, List.map_cons, liftSub, h1]
+  | guardEq lhs rhs D ih =>
+    have h1 := shiftEnv_map_psubst 1 σ env
+    simp only [liftSubN] at h1
+    simp only [interpIPoly, psubst, psubst_evalPolyValExpr, ih, h1]
+  | sum D₁ D₂ ih₁ ih₂ =>
+    simp only [interpIPoly, psubst, ih₁, ih₂]
+  | prod D₁ D₂ ih₁ ih₂ =>
+    simp only [interpIPoly, psubst, ih₁]
+    congr 1
+    have h1 := liftSubN_add 1 σ (interpIPoly I D_root D₂ env)
+    simp only [liftSubN] at h1
+    rw [h1, ih₂]
+
+theorem psubst_allIPoly (σ : Nat → Term) (I : PolyDesc) (D_root D : IPolyDesc) (env : List Term) (M v : Term) :
+    psubst σ (allIPoly I D_root D env M v) =
+      allIPoly I D_root D (env.map (psubst σ)) (psubst (liftSub (liftSub σ)) M) (psubst σ v) := by
+  induction D generalizing σ env M v with
+  | void => rfl
+  | unit => rfl
+  | constBox Q =>
+    have h1 := liftSubN_add 1 σ v
+    simp only [liftSubN] at h1
+    simp only [allIPoly, psubst, liftSub, h1]
+  | recVar idx =>
+    simp only [allIPoly, psubst_subst2_comm, psubst_evalPolyValExpr]
+  | existsIdx P_k D ih =>
+    have h2 := fun t => liftSubN_add 2 σ t
+    have he1 := shiftEnv_map_psubst 1 σ env
+    have he3 := shiftEnv_map_psubst 3 σ env
+    have hM3 := liftSubN_lift2_add 3 σ M
+    have hlift2 : ∀ t,
+        psubst (liftSub (liftSub (liftSub σ))) (rename (liftRen (· + 2)) t) =
+        rename (liftRen (· + 2)) (psubst (liftSub σ) t) := fun t => by
+      have := liftSubN_lift_add 2 σ t; simpa [liftSubN] using this
+    simp only [liftSubN] at h2 he1 he3 hM3
+    simp only [allIPoly, psubst, liftSub, rename, psubst_interpIPoly, ih,
+      List.map_cons, h2, he1, he3, hM3, hlift2]
+  | guardEq lhs rhs D ih =>
+    have h2 := fun t => liftSubN_add 2 σ t
+    have he1 := shiftEnv_map_psubst 1 σ env
+    have he3 := shiftEnv_map_psubst 3 σ env
+    have hM3 := liftSubN_lift2_add 3 σ M
+    have hlift2 : ∀ t,
+        psubst (liftSub (liftSub (liftSub σ))) (rename (liftRen (· + 2)) t) =
+        rename (liftRen (· + 2)) (psubst (liftSub σ) t) := fun t => by
+      have := liftSubN_lift_add 2 σ t; simpa [liftSubN] using this
+    simp only [liftSubN] at h2 he1 he3 hM3
+    simp only [allIPoly, psubst, liftSub, rename, psubst_evalPolyValExpr, psubst_interpIPoly, ih,
+      h2, he1, he3, hM3, hlift2]
+  | sum D₁ D₂ ih₁ ih₂ =>
+    have h1 := fun t => liftSubN_add 1 σ t
+    have he2 := shiftEnv_map_psubst 2 σ env
+    have hM2 := liftSubN_lift2_add 2 σ M
+    simp only [liftSubN] at h1 he2 hM2
+    simp only [allIPoly, psubst, liftSub, rename, psubst_interpIPoly, ih₁, ih₂, h1, he2, hM2]
+  | prod D₁ D₂ ih₁ ih₂ =>
+    have h1 := fun t => liftSubN_add 1 σ t
+    have h2 := fun t => liftSubN_add 2 σ t
+    have he3 := shiftEnv_map_psubst 3 σ env
+    have hM3 := liftSubN_lift2_add 3 σ M
+    have hpair : ∀ t,
+        psubst (liftSub (liftSub (liftSub σ))) (rename (liftRen (· + 2)) (rename (· + 1) t)) =
+        rename (liftRen (· + 2)) (rename (· + 1) (psubst σ t)) := by
+      intro t
+      rw [psubst_rename, psubst_rename, rename_rename, rename_psubst]
+      apply psubst_ext; intro i
+      dsimp only [liftRen, liftSub]; rw [rename_rename, rename_rename]
+    have hsig : ∀ t,
+        psubst (liftSub (liftSub (liftSub (liftSub σ)))) (rename (· + 1) t) =
+        rename (· + 1) (psubst (liftSub (liftSub (liftSub σ))) t) := fun t => by
+      have := liftSubN_add 1 (liftSub (liftSub (liftSub σ))) t
+      simpa [liftSubN] using this
+    simp only [liftSubN] at h1 h2 he3 hM3
+    dsimp only [allIPoly, psubst]
+    rw [hsig, ih₁, ih₂]
+    simp only [psubst, liftSub, rename, h1, h2, he3, hM3, hpair, psubst_interpIPoly]
+
+theorem rename_allIPoly (ξ : Nat → Nat) (I : PolyDesc) (D_root D : IPolyDesc) (env : List Term) (M v : Term) :
+    rename ξ (allIPoly I D_root D env M v) =
+      allIPoly I D_root D (env.map (rename ξ)) (rename (liftRen (liftRen ξ)) M) (rename ξ v) := by
+  rw [rename_eq_psubst, psubst_allIPoly, liftSub_of_ren, liftSub_of_ren,
+    ← rename_eq_psubst, ← rename_eq_psubst]
+  congr 1
+  apply List.map_congr_left
+  intro t _; exact (rename_eq_psubst ξ t).symm
+
+theorem psubst_liftAllIPoly (σ : Nat → Term) (I : PolyDesc) (D_root D : IPolyDesc)
+    (env : List Term) (M f v : Term) :
+    psubst σ (liftAllIPoly I D_root D env M f v) =
+      liftAllIPoly I D_root D (env.map (psubst σ))
+        (psubst (liftSub (liftSub σ)) M) (psubst σ f) (psubst σ v) := by
+  have hs1 : ∀ (τ : Nat → Term) (t : Term),
+      psubst (liftSub τ) (rename (· + 1) t) = rename (· + 1) (psubst τ t) := fun τ t => by
+    have := liftSubN_add 1 τ t; simpa [liftSubN] using this
+  have hs2 : ∀ (τ : Nat → Term) (t : Term),
+      psubst (liftSub (liftSub τ)) (rename (· + 2) t) = rename (· + 2) (psubst τ t) := fun τ t => by
+    have := liftSubN_add 2 τ t; simpa [liftSubN] using this
+  have hL1 : ∀ (τ : Nat → Term) (t : Term),
+      psubst (liftSub (liftSub τ)) (rename (liftRen (· + 1)) t) =
+      rename (liftRen (· + 1)) (psubst (liftSub τ) t) := fun τ t => by
+    have := liftSubN_lift_add 1 τ t; simpa [liftSubN] using this
+  have hL2 : ∀ (τ : Nat → Term) (t : Term),
+      psubst (liftSub (liftSub (liftSub τ))) (rename (liftRen (· + 2)) t) =
+      rename (liftRen (· + 2)) (psubst (liftSub τ) t) := fun τ t => by
+    have := liftSubN_lift_add 2 τ t; simpa [liftSubN] using this
+  have hM1 : ∀ (τ : Nat → Term) (t : Term),
+      psubst (liftSub (liftSub (liftSub τ))) (rename (liftRen (liftRen (· + 1))) t) =
+      rename (liftRen (liftRen (· + 1))) (psubst (liftSub (liftSub τ)) t) := fun τ t => by
+    have := liftSubN_lift2_add 1 τ t; simpa [liftSubN] using this
+  have hM2 : ∀ (τ : Nat → Term) (t : Term),
+      psubst (liftSub (liftSub (liftSub (liftSub τ)))) (rename (liftRen (liftRen (· + 2))) t) =
+      rename (liftRen (liftRen (· + 2))) (psubst (liftSub (liftSub τ)) t) := fun τ t => by
+    have := liftSubN_lift2_add 2 τ t; simpa [liftSubN] using this
+  have hM3 : ∀ (τ : Nat → Term) (t : Term),
+      psubst (liftSub (liftSub (liftSub (liftSub (liftSub τ))))) (rename (liftRen (liftRen (· + 3))) t) =
+      rename (liftRen (liftRen (· + 3))) (psubst (liftSub (liftSub τ)) t) := fun τ t => by
+    have := liftSubN_lift2_add 3 τ t; simpa [liftSubN] using this
+  have he1 : ∀ (τ : Nat → Term) (e : List Term),
+      (shiftEnv 1 e).map (psubst (liftSub τ)) = shiftEnv 1 (e.map (psubst τ)) := fun τ e => by
+    have := shiftEnv_map_psubst 1 τ e; simpa [liftSubN] using this
+  have he2 : ∀ (τ : Nat → Term) (e : List Term),
+      (shiftEnv 2 e).map (psubst (liftSub (liftSub τ))) = shiftEnv 2 (e.map (psubst τ)) := fun τ e => by
+    have := shiftEnv_map_psubst 2 τ e; simpa [liftSubN] using this
+  have he3 : ∀ (τ : Nat → Term) (e : List Term),
+      (shiftEnv 3 e).map (psubst (liftSub (liftSub (liftSub τ)))) = shiftEnv 3 (e.map (psubst τ)) := fun τ e => by
+    have := shiftEnv_map_psubst 3 τ e; simpa [liftSubN] using this
+  induction D generalizing σ env M f v with
+  | void => rfl
+  | unit =>
+    simp only [liftAllIPoly, psubst, liftSub, psubst_allIPoly, he1, hM1]
+  | constBox Q =>
+    simp only [liftAllIPoly, psubst, liftSub, hs1]
+  | recVar idx =>
+    simp only [liftAllIPoly, psubst, psubst_evalPolyValExpr]
+  | existsIdx P_k D ih =>
+    simp only [liftAllIPoly, psubst, liftSub, rename, psubst_allIPoly, psubst_interpIPoly,
+      List.map_cons, hs2, hL1, hL2, hM1, hM2, hM3, he1, he2, he3, ih]
+  | guardEq lhs rhs D ih =>
+    simp only [liftAllIPoly, psubst, liftSub, rename, psubst_allIPoly, psubst_interpIPoly,
+      psubst_evalPolyValExpr, hs1, hs2, hL1, hL2, hM1, hM2, hM3, he1, he2, he3, ih]
+  | sum D₁ D₂ ih₁ ih₂ =>
+    simp only [liftAllIPoly, psubst, liftSub, rename, psubst_allIPoly, psubst_interpIPoly,
+      hs1, hM1, hM2, he1, he2, ih₁, ih₂]
+  | prod D₁ D₂ ih₁ ih₂ =>
+    simp only [liftAllIPoly, psubst, liftSub, rename, psubst_allIPoly, psubst_interpIPoly,
+      hs1, hs2, hL1, hL2, hM1, hM2, hM3, he1, he2, he3, ih₁, ih₂]
+
+theorem rename_liftAllIPoly (ξ : Nat → Nat) (I : PolyDesc) (D_root D : IPolyDesc)
+    (env : List Term) (M f v : Term) :
+    rename ξ (liftAllIPoly I D_root D env M f v) =
+      liftAllIPoly I D_root D (env.map (rename ξ))
+        (rename (liftRen (liftRen ξ)) M) (rename ξ f) (rename ξ v) := by
+  rw [rename_eq_psubst, psubst_liftAllIPoly, liftSub_of_ren, liftSub_of_ren,
+    ← rename_eq_psubst, ← rename_eq_psubst, ← rename_eq_psubst]
+  congr 1
+  apply List.map_congr_left
+  intro t _; exact (rename_eq_psubst ξ t).symm
+
+theorem rename_indIBoxStepTy (ξ : Nat → Nat) (I : PolyDesc) (D : IPolyDesc) (M : Term) :
+    rename ξ (indIBoxStepTy I D M) =
+      indIBoxStepTy I D (rename (liftRen (liftRen ξ)) M) := by
+  have hM2 : rename (liftRen (liftRen (liftRen (liftRen ξ)))) (rename (liftRen (liftRen (· + 2))) M) =
+      rename (liftRen (liftRen (· + 2))) (rename (liftRen (liftRen ξ)) M) := by
+    have := liftRenN_lift2_add 2 ξ M; simpa [liftRenN] using this
+  have hM3 : rename (liftRen (liftRen (liftRen (liftRen (liftRen ξ))))) (rename (liftRen (liftRen (· + 3))) M) =
+      rename (liftRen (liftRen (· + 3))) (rename (liftRen (liftRen ξ)) M) := by
+    have := liftRenN_lift2_add 3 ξ M; simpa [liftRenN] using this
+  dsimp only [indIBoxStepTy]
+  simp only [rename, rename_interpIPoly, rename_allIPoly, rename_subst2_comm,
+    List.map_cons, List.map_nil, liftRen, hM2, hM3]
+
+theorem psubst_indIBoxStepTy (σ : Nat → Term) (I : PolyDesc) (D : IPolyDesc) (M : Term) :
+    psubst σ (indIBoxStepTy I D M) =
+      indIBoxStepTy I D (psubst (liftSub (liftSub σ)) M) := by
+  have hM2 : psubst (liftSub (liftSub (liftSub (liftSub σ)))) (rename (liftRen (liftRen (· + 2))) M) =
+      rename (liftRen (liftRen (· + 2))) (psubst (liftSub (liftSub σ)) M) := by
+    have := liftSubN_lift2_add 2 σ M; simpa [liftSubN] using this
+  have hM3 : psubst (liftSub (liftSub (liftSub (liftSub (liftSub σ))))) (rename (liftRen (liftRen (· + 3))) M) =
+      rename (liftRen (liftRen (· + 3))) (psubst (liftSub (liftSub σ)) M) := by
+    have := liftSubN_lift2_add 3 σ M; simpa [liftSubN] using this
+  dsimp only [indIBoxStepTy]
+  simp only [psubst, psubst_interpIPoly, psubst_allIPoly, psubst_subst2_comm,
+    List.map_cons, List.map_nil, liftSub, rename, hM2, hM3]
+
 theorem subst2_eq_iterated (a b t : Term) :
     subst2 a b t = subst0 a (psubst (consSub (rename (· + 1) b) (liftSub varSub)) t) := by
   subst_comm i
@@ -1277,6 +2040,9 @@ inductive RTerm where
   | rInr (b : RTerm)
   | rCaseSum (s l b : RTerm)
   | rIndBox (P : PolyDesc) (step scrut : RTerm)
+  | rUnfoldNu (P : PolyDesc) (coalg seed : RTerm)
+  | rOutNu (P : PolyDesc) (t : RTerm)
+  | rIndIBox (D : IPolyDesc) (step scrut : RTerm)
   | rRet (e : RTerm)
   | rBind (m k : RTerm)
   | rFix (body : RTerm)
@@ -1301,39 +2067,45 @@ def rNat : Nat → RTerm
 
 /-- Free-variable test on `RTerm`. -/
 def rFreeIn (k : Nat) : RTerm → Bool
-  | .rVar i              => decide (i = k)
-  | .rUnit               => false
-  | .rLetUnit u body     => rFreeIn k u || rFreeIn k body
-  | .rLam body           => rFreeIn (k + 1) body
-  | .rApp f a            => rFreeIn k f || rFreeIn k a
-  | .rPair a b           => rFreeIn k a || rFreeIn k b
-  | .rLetPair s body     => rFreeIn k s || rFreeIn (k + 2) body
-  | .rLet s body         => rFreeIn k s || rFreeIn (k + 1) body
-  | .rInl a              => rFreeIn k a
-  | .rInr b              => rFreeIn k b
-  | .rCaseSum s l b      => rFreeIn k s || rFreeIn (k + 1) l || rFreeIn (k + 1) b
-  | .rIndBox _ step s    => rFreeIn k step || rFreeIn k s
-  | .rRet e              => rFreeIn k e
-  | .rBind m body        => rFreeIn k m || rFreeIn (k + 1) body
-  | .rFix body           => rFreeIn (k + 1) body
+  | .rVar i                => decide (i = k)
+  | .rUnit                 => false
+  | .rLetUnit u body       => rFreeIn k u || rFreeIn k body
+  | .rLam body             => rFreeIn (k + 1) body
+  | .rApp f a              => rFreeIn k f || rFreeIn k a
+  | .rPair a b             => rFreeIn k a || rFreeIn k b
+  | .rLetPair s body       => rFreeIn k s || rFreeIn (k + 2) body
+  | .rLet s body           => rFreeIn k s || rFreeIn (k + 1) body
+  | .rInl a                => rFreeIn k a
+  | .rInr b                => rFreeIn k b
+  | .rCaseSum s l b        => rFreeIn k s || rFreeIn (k + 1) l || rFreeIn (k + 1) b
+  | .rIndBox _ step s      => rFreeIn k step || rFreeIn k s
+  | .rUnfoldNu _ coalg s   => rFreeIn k coalg || rFreeIn k s
+  | .rOutNu _ t            => rFreeIn k t
+  | .rIndIBox _ step s     => rFreeIn k step || rFreeIn k s
+  | .rRet e                => rFreeIn k e
+  | .rBind m body          => rFreeIn k m || rFreeIn (k + 1) body
+  | .rFix body             => rFreeIn (k + 1) body
 
 /-- Parallel variable renaming on `RTerm`. -/
 def rRename (ξ : Nat → Nat) : RTerm → RTerm
-  | .rVar i              => .rVar (ξ i)
-  | .rUnit               => .rUnit
-  | .rLetUnit u body     => .rLetUnit (rRename ξ u) (rRename ξ body)
-  | .rLam body           => .rLam (rRename (liftRen ξ) body)
-  | .rApp f a            => .rApp (rRename ξ f) (rRename ξ a)
-  | .rPair a b           => .rPair (rRename ξ a) (rRename ξ b)
-  | .rLetPair s body     => .rLetPair (rRename ξ s) (rRename (liftRen (liftRen ξ)) body)
-  | .rLet s body         => .rLet (rRename ξ s) (rRename (liftRen ξ) body)
-  | .rInl a              => .rInl (rRename ξ a)
-  | .rInr b              => .rInr (rRename ξ b)
-  | .rCaseSum s l b      => .rCaseSum (rRename ξ s) (rRename (liftRen ξ) l) (rRename (liftRen ξ) b)
-  | .rIndBox P step s    => .rIndBox P (rRename ξ step) (rRename ξ s)
-  | .rRet e              => .rRet (rRename ξ e)
-  | .rBind m body        => .rBind (rRename ξ m) (rRename (liftRen ξ) body)
-  | .rFix body           => .rFix (rRename (liftRen ξ) body)
+  | .rVar i                => .rVar (ξ i)
+  | .rUnit                 => .rUnit
+  | .rLetUnit u body       => .rLetUnit (rRename ξ u) (rRename ξ body)
+  | .rLam body             => .rLam (rRename (liftRen ξ) body)
+  | .rApp f a              => .rApp (rRename ξ f) (rRename ξ a)
+  | .rPair a b             => .rPair (rRename ξ a) (rRename ξ b)
+  | .rLetPair s body       => .rLetPair (rRename ξ s) (rRename (liftRen (liftRen ξ)) body)
+  | .rLet s body           => .rLet (rRename ξ s) (rRename (liftRen ξ) body)
+  | .rInl a                => .rInl (rRename ξ a)
+  | .rInr b                => .rInr (rRename ξ b)
+  | .rCaseSum s l b        => .rCaseSum (rRename ξ s) (rRename (liftRen ξ) l) (rRename (liftRen ξ) b)
+  | .rIndBox P step s      => .rIndBox P (rRename ξ step) (rRename ξ s)
+  | .rUnfoldNu P coalg s   => .rUnfoldNu P (rRename ξ coalg) (rRename ξ s)
+  | .rOutNu P t            => .rOutNu P (rRename ξ t)
+  | .rIndIBox D step s     => .rIndIBox D (rRename ξ step) (rRename ξ s)
+  | .rRet e                => .rRet (rRename ξ e)
+  | .rBind m body          => .rBind (rRename ξ m) (rRename (liftRen ξ) body)
+  | .rFix body             => .rFix (rRename (liftRen ξ) body)
 
 def rVarSub (i : Nat) : RTerm := .rVar i
 
@@ -1347,21 +2119,24 @@ def rLiftSub (σ : Nat → RTerm) : Nat → RTerm
 
 /-- Parallel substitution on `RTerm`. -/
 def rPsubst (σ : Nat → RTerm) : RTerm → RTerm
-  | .rVar i              => σ i
-  | .rUnit               => .rUnit
-  | .rLetUnit u body     => .rLetUnit (rPsubst σ u) (rPsubst σ body)
-  | .rLam body           => .rLam (rPsubst (rLiftSub σ) body)
-  | .rApp f a            => .rApp (rPsubst σ f) (rPsubst σ a)
-  | .rPair a b           => .rPair (rPsubst σ a) (rPsubst σ b)
-  | .rLetPair s body     => .rLetPair (rPsubst σ s) (rPsubst (rLiftSub (rLiftSub σ)) body)
-  | .rLet s body         => .rLet (rPsubst σ s) (rPsubst (rLiftSub σ) body)
-  | .rInl a              => .rInl (rPsubst σ a)
-  | .rInr b              => .rInr (rPsubst σ b)
-  | .rCaseSum s l b      => .rCaseSum (rPsubst σ s) (rPsubst (rLiftSub σ) l) (rPsubst (rLiftSub σ) b)
-  | .rIndBox P step s    => .rIndBox P (rPsubst σ step) (rPsubst σ s)
-  | .rRet e              => .rRet (rPsubst σ e)
-  | .rBind m body        => .rBind (rPsubst σ m) (rPsubst (rLiftSub σ) body)
-  | .rFix body           => .rFix (rPsubst (rLiftSub σ) body)
+  | .rVar i                => σ i
+  | .rUnit                 => .rUnit
+  | .rLetUnit u body       => .rLetUnit (rPsubst σ u) (rPsubst σ body)
+  | .rLam body             => .rLam (rPsubst (rLiftSub σ) body)
+  | .rApp f a              => .rApp (rPsubst σ f) (rPsubst σ a)
+  | .rPair a b             => .rPair (rPsubst σ a) (rPsubst σ b)
+  | .rLetPair s body       => .rLetPair (rPsubst σ s) (rPsubst (rLiftSub (rLiftSub σ)) body)
+  | .rLet s body           => .rLet (rPsubst σ s) (rPsubst (rLiftSub σ) body)
+  | .rInl a                => .rInl (rPsubst σ a)
+  | .rInr b                => .rInr (rPsubst σ b)
+  | .rCaseSum s l b        => .rCaseSum (rPsubst σ s) (rPsubst (rLiftSub σ) l) (rPsubst (rLiftSub σ) b)
+  | .rIndBox P step s      => .rIndBox P (rPsubst σ step) (rPsubst σ s)
+  | .rUnfoldNu P coalg s   => .rUnfoldNu P (rPsubst σ coalg) (rPsubst σ s)
+  | .rOutNu P t            => .rOutNu P (rPsubst σ t)
+  | .rIndIBox D step s     => .rIndIBox D (rPsubst σ step) (rPsubst σ s)
+  | .rRet e                => .rRet (rPsubst σ e)
+  | .rBind m body          => .rBind (rPsubst σ m) (rPsubst (rLiftSub σ) body)
+  | .rFix body             => .rFix (rPsubst (rLiftSub σ) body)
 
 def rSubst0 (u r : RTerm) : RTerm :=
   rPsubst (rConsSub u rVarSub) r
@@ -1389,13 +2164,47 @@ def rLiftAllPoly : PolyDesc → (f v : RTerm) → RTerm
           (rLiftAllPoly P₁ (rRename (· + 2) f) (.rVar 1))
           (rLiftAllPoly P₂ (rRename (· + 2) f) (.rVar 0)))
 
+/-- Untyped functorial map matching `erase (mapPoly P X Y f v)`. -/
+def rMapPoly : PolyDesc → (f v : RTerm) → RTerm
+  | .void,       _, v => v
+  | .unit,       _, v => v
+  | .recVar,     f, v => .rApp f v
+  | .sum P₁ P₂,  f, v =>
+      .rCaseSum v
+        (.rInl (rMapPoly P₁ (rRename (· + 1) f) (.rVar 0)))
+        (.rInr (rMapPoly P₂ (rRename (· + 1) f) (.rVar 0)))
+  | .prod P₁ P₂, f, v =>
+      .rLetPair v
+        (.rPair
+          (rMapPoly P₁ (rRename (· + 2) f) (.rVar 1))
+          (rMapPoly P₂ (rRename (· + 2) f) (.rVar 0)))
+
+/-- Untyped indexed lifting map matching `erase (liftAllIPoly I D_root D env M f v)`. -/
+def rLiftAllIPoly : IPolyDesc → (f v : RTerm) → RTerm
+  | .void,          _, v => v
+  | .unit,          _, v => .rLetUnit v .rUnit
+  | .constBox _,    _, v => v
+  | .recVar _,      f, v => .rApp f v
+  | .existsIdx _ D, f, v => .rLet v (rLiftAllIPoly D (rRename (· + 1) f) (.rVar 0))
+  | .guardEq _ _ D, f, v => .rLet v (rLiftAllIPoly D (rRename (· + 1) f) (.rVar 0))
+  | .sum D₁ D₂,     f, v =>
+      .rCaseSum v
+        (.rInl (rLiftAllIPoly D₁ (rRename (· + 1) f) (.rVar 0)))
+        (.rInr (rLiftAllIPoly D₂ (rRename (· + 1) f) (.rVar 0)))
+  | .prod D₁ D₂,    f, v =>
+      .rLetPair v
+        (.rPair
+          (rLiftAllIPoly D₁ (rRename (· + 2) f) (.rVar 1))
+          (rLiftAllIPoly D₂ (rRename (· + 2) f) (.rVar 0)))
+
 /-- Grade-directed erasure stripping types, `0`-graded abstractions/applications/pairs (unboxed),
-`eqElim` proofs, `roll` wrappers, and dependent intersection proofs/projections. -/
+`eqElim` proofs, `roll`/`iroll` wrappers, and dependent intersection proofs/projections. -/
 def erase : Term → RTerm
   | .var i                     => .rVar i
   | .univ _ | .pi _ _ _ | .sigma _ _ _
   | .eqTy _ _ _ | .refl _ | .empty | .unitTy | .star
-  | .sumTy _ _ | .box _ | .isect _ _ | .comp _ => .rUnit
+  | .sumTy _ _ | .box _ | .nuBox _ | .ibox _ _ _
+  | .isect _ _ | .comp _       => .rUnit
   | .lam .zero _ body          => rSubst0 .rUnit (erase body)
   | .lam _ _ body              => .rLam (erase body)
   | .app .zero f _             => erase f
@@ -1412,6 +2221,10 @@ def erase : Term → RTerm
   | .caseSum _ _ _ _ s l b     => .rCaseSum (erase s) (erase l) (erase b)
   | .roll _ arg                => erase arg
   | .indBox P _ step scrut     => .rIndBox P (erase step) (erase scrut)
+  | .unfoldNu P _ coalg seed   => .rUnfoldNu P (erase coalg) (erase seed)
+  | .outNu P t                 => .rOutNu P (erase t)
+  | .iroll _ _ _ arg           => erase arg
+  | .indIBox _ D _ step _ s    => .rIndIBox D (erase step) (erase s)
   | .isectIntro _ _ w _        => erase w
   | .isectBase m               => erase m
   | .isectFiber m              => erase m
@@ -1545,7 +2358,7 @@ theorem erase_rename (ξ : Nat → Nat) (t : Term) :
   induction t generalizing ξ with
   | var _ | univ _ | pi _ _ _ | sigma _ _ _
   | eqTy _ _ _ | refl _ | empty | unitTy | star
-  | sumTy _ _ | box _ | isect _ _ | comp _ => rfl
+  | sumTy _ _ | box _ | nuBox _ | ibox _ _ _ | isect _ _ | comp _ => rfl
   | lam q _ body _ ihb =>
     cases q with
     | zero =>
@@ -1567,6 +2380,10 @@ theorem erase_rename (ξ : Nat → Nat) (t : Term) :
   | caseSum _ _ _ _ _ _ _ _ _ _ ihs ihl ihb => simp [rename, erase, rRename, ihs, ihl, ihb]
   | roll _ _ iha => exact iha ξ
   | indBox _ _ _ _ _ ihstep ihs => simp [rename, erase, rRename, ihstep, ihs]
+  | unfoldNu _ _ _ _ _ ihc ihs => simp [rename, erase, rRename, ihc, ihs]
+  | outNu _ _ iht => simp [rename, erase, rRename, iht]
+  | iroll _ _ _ _ _ iha => exact iha ξ
+  | indIBox _ _ _ _ _ _ _ ihstep _ ihs => simp [rename, erase, rRename, ihstep, ihs]
   | isectIntro _ _ _ _ _ _ ihw _ => exact ihw ξ
   | isectBase _ ihm => exact ihm ξ
   | isectFiber _ ihm => exact ihm ξ
@@ -1586,7 +2403,7 @@ theorem erase_psubst (σ : Nat → Term) (t : Term) :
   induction t generalizing σ with
   | var _ | univ _ | pi _ _ _ | sigma _ _ _
   | eqTy _ _ _ | refl _ | empty | unitTy | star
-  | sumTy _ _ | box _ | isect _ _ | comp _ => rfl
+  | sumTy _ _ | box _ | nuBox _ | ibox _ _ _ | isect _ _ | comp _ => rfl
   | lam q _ body _ ihb =>
     cases q with
     | zero =>
@@ -1619,6 +2436,10 @@ theorem erase_psubst (σ : Nat → Term) (t : Term) :
     simp [psubst, erase, rPsubst, ihs, ihl, ihb, hlift]
   | roll _ _ iha => exact iha σ
   | indBox _ _ _ _ _ ihstep ihs => simp [psubst, erase, rPsubst, ihstep, ihs]
+  | unfoldNu _ _ _ _ _ ihc ihs => simp [psubst, erase, rPsubst, ihc, ihs]
+  | outNu _ _ iht => simp [psubst, erase, rPsubst, iht]
+  | iroll _ _ _ _ _ iha => exact iha σ
+  | indIBox _ _ _ _ _ _ _ ihstep _ ihs => simp [psubst, erase, rPsubst, ihstep, ihs]
   | isectIntro _ _ _ _ _ _ ihw _ => exact ihw σ
   | isectBase _ ihm => exact ihm σ
   | isectFiber _ ihm => exact ihm σ
@@ -1638,6 +2459,129 @@ theorem erase_subst2 (a b t : Term) :
   rw [erase_psubst]
   exact rPsubst_ext (erase t) (fun | 0 => rfl | 1 => rfl | _ + 2 => rfl)
 
+theorem rSubst0_rRename_one (u r : RTerm) :
+    rSubst0 u (rRename (· + 1) r) = r := by
+  simp only [rSubst0]
+  rw [rPsubst_rename]
+  exact (rPsubst_ext r (fun _ => rfl)).trans (rPsubst_varSub r)
+
+theorem rRename_rSubst0_comm (ξ : Nat → Nat) (u r : RTerm) :
+    rRename ξ (rSubst0 u r) = rSubst0 (rRename ξ u) (rRename (liftRen ξ) r) := by
+  simp only [rSubst0]
+  rw [rRename_psubst, rPsubst_rename]
+  apply rPsubst_ext; intro i
+  cases i <;> rfl
+
+theorem rRename_rSubst2_comm (ξ : Nat → Nat) (a b r : RTerm) :
+    rRename ξ (rSubst2 a b r) = rSubst2 (rRename ξ a) (rRename ξ b) (rRename (liftRen (liftRen ξ)) r) := by
+  simp only [rSubst2]
+  rw [rRename_psubst, rPsubst_rename]
+  apply rPsubst_ext; intro i
+  match i with
+  | 0 | 1 => rfl
+  | j + 2 => rfl
+
+theorem rPsubst_rSubst0_comm (σ : Nat → RTerm) (u r : RTerm) :
+    rPsubst σ (rSubst0 u r) = rSubst0 (rPsubst σ u) (rPsubst (rLiftSub σ) r) := by
+  simp only [rSubst0]
+  rw [rPsubst_psubst, rPsubst_psubst]
+  apply rPsubst_ext; intro i
+  cases i with
+  | zero => rfl
+  | succ j =>
+    dsimp only [rConsSub, rVarSub, rLiftSub, rPsubst]
+    exact (rSubst0_rRename_one (rPsubst σ u) (σ j)).symm
+
+theorem rPsubst_rSubst2_comm (σ : Nat → RTerm) (a b r : RTerm) :
+    rPsubst σ (rSubst2 a b r) =
+      rSubst2 (rPsubst σ a) (rPsubst σ b) (rPsubst (rLiftSub (rLiftSub σ)) r) := by
+  simp only [rSubst2]
+  rw [rPsubst_psubst, rPsubst_psubst]
+  apply rPsubst_ext; intro i
+  match i with
+  | 0 | 1 => rfl
+  | j + 2 =>
+    change σ j = rPsubst _ (rRename (· + 1) (rRename (· + 1) (σ j)))
+    rw [rPsubst_rename, rPsubst_rename]
+    exact (rPsubst_varSub (σ j)).symm
+
+theorem rLiftRen1_add (ξ : Nat → Nat) (r : RTerm) :
+    rRename (liftRen ξ) (rRename (· + 1) r) = rRename (· + 1) (rRename ξ r) := by
+  rw [rRename_rename, rRename_rename]; rfl
+
+theorem rLiftRen2_add (ξ : Nat → Nat) (r : RTerm) :
+    rRename (liftRen (liftRen ξ)) (rRename (· + 2) r) = rRename (· + 2) (rRename ξ r) := by
+  rw [rRename_rename, rRename_rename]; rfl
+
+theorem rLiftSub1_add (σ : Nat → RTerm) (r : RTerm) :
+    rPsubst (rLiftSub σ) (rRename (· + 1) r) = rRename (· + 1) (rPsubst σ r) := by
+  rw [rPsubst_rename, rRename_psubst]; rfl
+
+theorem rLiftSub2_add (σ : Nat → RTerm) (r : RTerm) :
+    rPsubst (rLiftSub (rLiftSub σ)) (rRename (· + 2) r) = rRename (· + 2) (rPsubst σ r) := by
+  rw [rPsubst_rename, rRename_psubst]
+  apply rPsubst_ext; intro i
+  change rRename (· + 1) (rRename (· + 1) (σ i)) = rRename (· + 2) (σ i)
+  rw [rRename_rename]
+
+theorem rRename_rLiftAllPoly (ξ : Nat → Nat) (P : PolyDesc) (f v : RTerm) :
+    rRename ξ (rLiftAllPoly P f v) = rLiftAllPoly P (rRename ξ f) (rRename ξ v) := by
+  induction P generalizing ξ f v with
+  | void | unit | recVar => rfl
+  | sum P₁ P₂ ih₁ ih₂ =>
+    simp only [rLiftAllPoly, rRename, liftRen, rLiftRen1_add, ih₁, ih₂]
+  | prod P₁ P₂ ih₁ ih₂ =>
+    simp only [rLiftAllPoly, rRename, liftRen, rLiftRen2_add, ih₁, ih₂]
+
+theorem rPsubst_rLiftAllPoly (σ : Nat → RTerm) (P : PolyDesc) (f v : RTerm) :
+    rPsubst σ (rLiftAllPoly P f v) = rLiftAllPoly P (rPsubst σ f) (rPsubst σ v) := by
+  induction P generalizing σ f v with
+  | void | unit | recVar => rfl
+  | sum P₁ P₂ ih₁ ih₂ =>
+    simp only [rLiftAllPoly, rPsubst, rLiftSub, rLiftSub1_add, ih₁, ih₂]
+  | prod P₁ P₂ ih₁ ih₂ =>
+    simp only [rLiftAllPoly, rPsubst, rLiftSub, rRename, rLiftSub2_add, ih₁, ih₂]
+
+theorem rRename_rMapPoly (ξ : Nat → Nat) (P : PolyDesc) (f v : RTerm) :
+    rRename ξ (rMapPoly P f v) = rMapPoly P (rRename ξ f) (rRename ξ v) := by
+  induction P generalizing ξ f v with
+  | void | unit | recVar => rfl
+  | sum P₁ P₂ ih₁ ih₂ =>
+    simp only [rMapPoly, rRename, liftRen, rLiftRen1_add, ih₁, ih₂]
+  | prod P₁ P₂ ih₁ ih₂ =>
+    simp only [rMapPoly, rRename, liftRen, rLiftRen2_add, ih₁, ih₂]
+
+theorem rPsubst_rMapPoly (σ : Nat → RTerm) (P : PolyDesc) (f v : RTerm) :
+    rPsubst σ (rMapPoly P f v) = rMapPoly P (rPsubst σ f) (rPsubst σ v) := by
+  induction P generalizing σ f v with
+  | void | unit | recVar => rfl
+  | sum P₁ P₂ ih₁ ih₂ =>
+    simp only [rMapPoly, rPsubst, rLiftSub, rLiftSub1_add, ih₁, ih₂]
+  | prod P₁ P₂ ih₁ ih₂ =>
+    simp only [rMapPoly, rPsubst, rLiftSub, rRename, rLiftSub2_add, ih₁, ih₂]
+
+theorem rRename_rLiftAllIPoly (ξ : Nat → Nat) (D : IPolyDesc) (f v : RTerm) :
+    rRename ξ (rLiftAllIPoly D f v) = rLiftAllIPoly D (rRename ξ f) (rRename ξ v) := by
+  induction D generalizing ξ f v with
+  | void | unit | constBox _ | recVar _ => rfl
+  | existsIdx _ D ih | guardEq _ _ D ih =>
+    simp only [rLiftAllIPoly, rRename, liftRen, rLiftRen1_add, ih]
+  | sum D₁ D₂ ih₁ ih₂ =>
+    simp only [rLiftAllIPoly, rRename, liftRen, rLiftRen1_add, ih₁, ih₂]
+  | prod D₁ D₂ ih₁ ih₂ =>
+    simp only [rLiftAllIPoly, rRename, liftRen, rLiftRen2_add, ih₁, ih₂]
+
+theorem rPsubst_rLiftAllIPoly (σ : Nat → RTerm) (D : IPolyDesc) (f v : RTerm) :
+    rPsubst σ (rLiftAllIPoly D f v) = rLiftAllIPoly D (rPsubst σ f) (rPsubst σ v) := by
+  induction D generalizing σ f v with
+  | void | unit | constBox _ | recVar _ => rfl
+  | existsIdx _ D ih | guardEq _ _ D ih =>
+    simp only [rLiftAllIPoly, rPsubst, rLiftSub, rLiftSub1_add, ih]
+  | sum D₁ D₂ ih₁ ih₂ =>
+    simp only [rLiftAllIPoly, rPsubst, rLiftSub, rLiftSub1_add, ih₁, ih₂]
+  | prod D₁ D₂ ih₁ ih₂ =>
+    simp only [rLiftAllIPoly, rPsubst, rLiftSub, rRename, rLiftSub2_add, ih₁, ih₂]
+
 theorem erase_liftAllPoly (P : PolyDesc) (X M f v : Term) :
     erase (liftAllPoly P X M f v) = rLiftAllPoly P (erase f) (erase v) := by
   induction P generalizing X M f v with
@@ -1646,5 +2590,35 @@ theorem erase_liftAllPoly (P : PolyDesc) (X M f v : Term) :
     simp [liftAllPoly, rLiftAllPoly, erase, ih₁, ih₂, erase_rename]
   | prod P₁ P₂ ih₁ ih₂ =>
     simp [liftAllPoly, rLiftAllPoly, erase, ih₁, ih₂, erase_rename]
+
+theorem erase_mapPoly (P : PolyDesc) (X Y f v : Term) :
+    erase (mapPoly P X Y f v) = rMapPoly P (erase f) (erase v) := by
+  induction P generalizing X Y f v with
+  | void | unit | recVar => rfl
+  | sum P₁ P₂ ih₁ ih₂ =>
+    simp [mapPoly, rMapPoly, erase, ih₁, ih₂, erase_rename]
+  | prod P₁ P₂ ih₁ ih₂ =>
+    simp [mapPoly, rMapPoly, erase, ih₁, ih₂, erase_rename]
+
+theorem rDropFst_rRename2 (r : RTerm) :
+    rDropFst (rRename (· + 2) r) = rRename (· + 1) r := by
+  simp only [rDropFst]
+  rw [rPsubst_rename, rRename_eq_rPsubst]
+  rfl
+
+theorem erase_liftAllIPoly (I : PolyDesc) (D_root D : IPolyDesc) (env : List Term) (M f v : Term) :
+    erase (liftAllIPoly I D_root D env M f v) = rLiftAllIPoly D (erase f) (erase v) := by
+  induction D generalizing env M f v with
+  | void | unit | constBox _ | recVar _ => rfl
+  | existsIdx _ D ih | guardEq _ _ D ih =>
+    simp only [liftAllIPoly, rLiftAllIPoly, erase, ih, erase_rename]
+    congr 1
+    simp only [rDropFst, rPsubst_rLiftAllIPoly]
+    congr 1
+    exact rDropFst_rRename2 (erase f)
+  | sum D₁ D₂ ih₁ ih₂ =>
+    simp [liftAllIPoly, rLiftAllIPoly, erase, ih₁, ih₂, erase_rename]
+  | prod D₁ D₂ ih₁ ih₂ =>
+    simp [liftAllIPoly, rLiftAllIPoly, erase, ih₁, ih₂, erase_rename]
 
 end DisplayedSelf.Core

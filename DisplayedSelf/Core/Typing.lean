@@ -32,9 +32,6 @@ inductive HasQTypeM : Mode → Ctx → Usage → Term → Term → Prop where
       HasQTypeM σ Γ (unitVec Γ.length i σ.toGrade) (.var i) (rename (· + (i + 1)) A₀)
   | univ {σ : Mode} {Γ : Ctx} (l : Nat) :
       HasQTypeM σ Γ (zeroVec Γ.length) (.univ l) (.univ (l + 1))
-  | cumul {σ : Mode} {Γ : Ctx} {γ : Usage} {A : Term} {l : Nat} :
-      HasQTypeM σ Γ γ A (.univ l) →
-      HasQTypeM σ Γ γ A (.univ (l + 1))
   | pi {σ : Mode} {Γ : Ctx} {q : Grade} {A B : Term} {l₁ l₂ : Nat} :
       HasQTypeM .zero Γ (zeroVec Γ.length) A (.univ l₁) →
       HasQTypeM .zero (A :: Γ) (.zero :: zeroVec Γ.length) B (.univ l₂) →
@@ -141,6 +138,39 @@ inductive HasQTypeM : Mode → Ctx → Usage → Term → Term → Prop where
       HasQTypeM σ Γ γ_n scrut (.box P) →
       HasQTypeM σ Γ (addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_s) γ_n)
         (.indBox P M step scrut) (subst0 scrut M)
+  | nuBox {σ : Mode} {Γ : Ctx} {P : PolyDesc} :
+      HasQTypeM σ Γ (zeroVec Γ.length) (.nuBox P) (.univ 0)
+  | unfoldNu {σ : Mode} {Γ : Ctx} {γ_c γ_s : Usage} {P : PolyDesc} {S coalg seed : Term} {l : Nat} :
+      γ_c.length = Γ.length →
+      HasQTypeM .zero Γ (zeroVec Γ.length) S (.univ l) →
+      HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_c) coalg
+        (.pi .one S (rename (· + 1) (interpPoly P S))) →
+      HasQTypeM σ Γ γ_s seed S →
+      HasQTypeM σ Γ (addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_c) γ_s)
+        (.unfoldNu P S coalg seed) (.nuBox P)
+  | outNu {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PolyDesc} {t : Term} :
+      HasQTypeM σ Γ γ t (.nuBox P) →
+      HasQTypeM σ Γ γ (.outNu P t) (interpPoly P (.nuBox P))
+  | ibox {σ : Mode} {Γ : Ctx} {I : PolyDesc} {D : IPolyDesc} {idx : Term} :
+      wfIPolyDesc I [I] D = true →
+      HasQTypeM .zero Γ (zeroVec Γ.length) idx (.box I) →
+      HasQTypeM σ Γ (zeroVec Γ.length) (.ibox I D idx) (.univ 0)
+  | iroll {σ : Mode} {Γ : Ctx} {γ : Usage} {I : PolyDesc} {D : IPolyDesc} {idx arg : Term} :
+      wfIPolyDesc I [I] D = true →
+      HasQTypeM .zero Γ (zeroVec Γ.length) idx (.box I) →
+      HasQTypeM σ Γ γ arg (interpIPoly I D D [idx]) →
+      HasQTypeM σ Γ γ (.iroll I D idx arg) (.ibox I D idx)
+  | indIBox {σ : Mode} {Γ : Ctx} {γ_s γ_n : Usage} {I : PolyDesc} {D : IPolyDesc}
+      {M step idx scrut : Term} {l : Nat} :
+      γ_s.length = Γ.length →
+      wfIPolyDesc I [I] D = true →
+      HasQTypeM .zero (.ibox I D (.var 0) :: .box I :: Γ)
+        (.zero :: .zero :: zeroVec Γ.length) M (.univ l) →
+      HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_s) step (indIBoxStepTy I D M) →
+      HasQTypeM .zero Γ (zeroVec Γ.length) idx (.box I) →
+      HasQTypeM σ Γ γ_n scrut (.ibox I D idx) →
+      HasQTypeM σ Γ (addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_s) γ_n)
+        (.indIBox I D M step idx scrut) (subst2 idx scrut M)
   | isect {σ : Mode} {Γ : Ctx} {A B : Term} {l₁ l₂ : Nat} :
       HasQTypeM .zero Γ (zeroVec Γ.length) A (.univ l₁) →
       HasQTypeM .zero (A :: Γ) (.zero :: zeroVec Γ.length) B (.univ l₂) →
@@ -150,7 +180,7 @@ inductive HasQTypeM : Mode → Ctx → Usage → Term → Term → Prop where
       HasQTypeM .zero (A :: Γ) (.zero :: zeroVec Γ.length) B (.univ l₂) →
       HasQTypeM σ Γ γ w A →
       HasQTypeM σ Γ γ p (subst0 w B) →
-      erase w = erase p →
+      RConv (erase w) (erase p) →
       HasQTypeM σ Γ γ (.isectIntro A B w p) (.isect A B)
   | isectBase {σ : Mode} {Γ : Ctx} {γ : Usage} {A B m : Term} :
       HasQTypeM σ Γ γ m (.isect A B) →
@@ -184,10 +214,10 @@ inductive HasQTypeM : Mode → Ctx → Usage → Term → Term → Prop where
       HasQTypeM .one Γ γ' t A →
       SubUsage γ' γ →
       HasQTypeM .one Γ γ t A
-  | conv {σ : Mode} {Γ : Ctx} {γ : Usage} {t A B : Term} {l : Nat} :
+  | subType {σ : Mode} {Γ : Ctx} {γ : Usage} {t A B : Term} {l : Nat} :
       HasQTypeM σ Γ γ t A →
       HasQTypeM .zero Γ (zeroVec Γ.length) B (.univ l) →
-      Conv A B →
+      SubType A B →
       HasQTypeM σ Γ γ t B
 
 /-- Runtime resource-tracked QTT typing judgement `Γ ; γ ⊢^1 t : A`. -/
@@ -203,14 +233,22 @@ abbrev HasZeroType (Γ : Ctx) (t A : Term) : Prop :=
 def ValidType (Γ : Ctx) (A : Term) : Prop :=
   ∃ l : Nat, HasZeroType Γ A (.univ l)
 
-/-! ## Cumulativity & Derived Polynomial `Bool`/`Nat` Typing Helpers -/
+/-! ## Cumulativity, Conversion, & Derived Polynomial `Bool`/`Nat` Typing Helpers -/
+
+theorem HasQTypeM.conv {σ : Mode} {Γ : Ctx} {γ : Usage} {t A B : Term} {l : Nat}
+    (ht : HasQTypeM σ Γ γ t A) (hB : HasZeroType Γ B (.univ l)) (hc : Conv A B) :
+    HasQTypeM σ Γ γ t B :=
+  HasQTypeM.subType ht hB (SubType.conv hc)
+
+theorem HasQTypeM.cumul {σ : Mode} {Γ : Ctx} {γ : Usage} {A : Term} {l : Nat}
+    (h : HasQTypeM σ Γ γ A (.univ l)) :
+    HasQTypeM σ Γ γ A (.univ (l + 1)) :=
+  HasQTypeM.subType h (HasQTypeM.univ (l + 1)) (SubType.univ (Nat.le_succ l))
 
 theorem HasQTypeM.cumul_le {σ : Mode} {Γ : Ctx} {γ : Usage} {A : Term} {l₁ l₂ : Nat}
     (hle : l₁ ≤ l₂) (h : HasQTypeM σ Γ γ A (.univ l₁)) :
-    HasQTypeM σ Γ γ A (.univ l₂) := by
-  induction hle with
-  | refl => exact h
-  | step _ ih => exact HasQTypeM.cumul ih
+    HasQTypeM σ Γ γ A (.univ l₂) :=
+  HasQTypeM.subType h (HasQTypeM.univ l₂) (SubType.univ hle)
 
 theorem HasQTypeM.cumul_zero {σ : Mode} {Γ : Ctx} {γ : Usage} {A : Term} (l : Nat)
     (h : HasQTypeM σ Γ γ A (.univ 0)) :
@@ -284,9 +322,8 @@ theorem hasQTypeM_length {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
   induction h with
   | var => exact unitVec_length _ _ _
   | univ _ | pi _ _ | sigma _ _ | eqTy _ _ _ | refl _ _ | emptyTy | unitTy | star | sumTy _ _
-  | box | isect _ _ | compTy _ =>
+  | box | nuBox | ibox _ _ | isect _ _ | compTy _ =>
       exact zeroVec_length _
-  | cumul _ ih => exact ih
   | lam _ _ _ _ _ ihb =>
       simp only [List.length_cons, Nat.succ.injEq] at ihb
       exact ihb
@@ -315,6 +352,16 @@ theorem hasQTypeM_length {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
       have hlen : (scaleVec (Grade.mul σ'.toGrade .omega) γ_s).length = γ_n.length := by
         simp [hlen_s, ihn]
       exact (addVec_length hlen).trans (by simp [hlen_s])
+  | @unfoldNu σ' _ γ_c γ_s _ _ _ _ _ hlen_c _ _ _ _ _ ihs =>
+      have hlen : (scaleVec (Grade.mul σ'.toGrade .omega) γ_c).length = γ_s.length := by
+        simp [hlen_c, ihs]
+      exact (addVec_length hlen).trans (by simp [hlen_c])
+  | outNu _ iht => exact iht
+  | iroll _ _ _ _ iha => exact iha
+  | @indIBox σ' _ γ_s γ_n _ _ _ _ _ _ _ hlen_s _ _ _ _ _ _ _ _ ihn =>
+      have hlen : (scaleVec (Grade.mul σ'.toGrade .omega) γ_s).length = γ_n.length := by
+        simp [hlen_s, ihn]
+      exact (addVec_length hlen).trans (by simp [hlen_s])
   | isectIntro _ _ _ _ _ _ _ ihw _ => exact ihw
   | isectBase _ ihm => exact ihm
   | isectFiber _ ihm => exact ihm
@@ -325,7 +372,7 @@ theorem hasQTypeM_length {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
       exact (addVec_length hlen).trans (by simp [ihm])
   | fixComp hlen _ _ _ _ => exact (scaleVec_length _ _).trans hlen
   | subUsage _ hsub ih => exact (subUsage_length hsub).symm.trans ih
-  | conv _ _ _ iht _ => exact iht
+  | subType _ _ _ iht _ => exact iht
 
 /-- Every `Mode.zero` typing judgement necessarily has `γ = zeroVec Γ.length`. -/
 theorem zero_mode_usage {Γ : Ctx} {γ : Usage} {t A : Term}
@@ -334,8 +381,7 @@ theorem zero_mode_usage {Γ : Ctx} {γ : Usage} {t A : Term}
   induction h with
   | var _ _ => subst hm; exact unitVec_zero_eq_zeroVec _ _
   | univ _ | pi _ _ | sigma _ _ | eqTy _ _ _ | refl _ _ | emptyTy | unitTy | star | sumTy _ _
-  | box | isect _ _ | compTy _ => rfl
-  | cumul _ ih => exact ih hm
+  | box | nuBox | ibox _ _ | isect _ _ | compTy _ => rfl
   | lam _ _ _ _ _ ihb =>
       subst hm
       have hb := ihb rfl
@@ -376,6 +422,16 @@ theorem zero_mode_usage {Γ : Ctx} {γ : Usage} {t A : Term}
       subst hm
       rw [ihn rfl]
       simp [Mode.toGrade, Grade.mul, scaleVec_zero, hlen_s]
+  | unfoldNu hlen_c _ _ _ _ _ ihs =>
+      subst hm
+      rw [ihs rfl]
+      simp [Mode.toGrade, Grade.mul, scaleVec_zero, hlen_c]
+  | outNu _ iht => exact iht hm
+  | iroll _ _ _ _ iha => exact iha hm
+  | indIBox hlen_s _ _ _ _ _ _ _ _ ihn =>
+      subst hm
+      rw [ihn rfl]
+      simp [Mode.toGrade, Grade.mul, scaleVec_zero, hlen_s]
   | isectIntro _ _ _ _ _ _ _ ihw _ => exact ihw hm
   | isectBase _ ihm => exact ihm hm
   | isectFiber _ ihm => exact ihm hm
@@ -390,7 +446,7 @@ theorem zero_mode_usage {Γ : Ctx} {γ : Usage} {t A : Term}
       subst hm
       simp [Mode.toGrade, Grade.mul, scaleVec_zero, hlen]
   | subUsage _ _ _ => cases hm
-  | conv _ _ _ iht _ => exact iht hm
+  | subType _ _ _ iht _ => exact iht hm
 
 /-- **Mode Demotion (`0`-Scaling)**: any derivable typing `Γ ; γ ⊢^σ t : A` can also
 be contemplated at compile-time with zero runtime usage `0 • Γ ⊢^0 t : A`. -/
@@ -402,7 +458,6 @@ theorem demote_to_zero {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
       rw [← unitVec_zero_eq_zeroVec Δ.length idx]
       exact HasQTypeM.var hlk hA
   | univ l => exact HasQTypeM.univ l
-  | cumul _ ih => exact HasQTypeM.cumul ih
   | pi hA hB => exact HasQTypeM.pi hA hB
   | lam hA hB _ _ _ ihb => exact HasQTypeM.lam hA hB ihb
   | @app _ Δ _ _ q _ _ _ _ _ _ ihf iha =>
@@ -458,6 +513,30 @@ theorem demote_to_zero {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
       dsimp only [HasZeroType] at ihs ⊢
       rw [← h0]
       exact HasQTypeM.indBox (zeroVec_length _) hM hst' ihs
+  | nuBox => exact HasQTypeM.nuBox
+  | @unfoldNu _ Δ _ _ P S coalg _ _ _ hS _ _ _ ihc ihs =>
+      have hc' : HasQTypeM .zero Δ
+          (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length)) coalg
+          (.pi .one S (rename (· + 1) (interpPoly P S))) := by
+        simpa [Mode.toGrade, Grade.mul] using ihc
+      have h0 : addVec (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length))
+          (zeroVec Δ.length) = zeroVec Δ.length := by simp
+      dsimp only [HasZeroType] at ihs ⊢
+      rw [← h0]
+      exact HasQTypeM.unfoldNu (zeroVec_length _) hS hc' ihs
+  | outNu _ iht => exact HasQTypeM.outNu iht
+  | ibox hwf hidx => exact HasQTypeM.ibox hwf hidx
+  | iroll hwf hidx _ _ iha => exact HasQTypeM.iroll hwf hidx iha
+  | @indIBox _ Δ _ _ I D M step idx _ _ _ hwf hM _ hidx _ _ ihst _ ihs =>
+      have hst' : HasQTypeM .zero Δ
+          (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length)) step
+          (indIBoxStepTy I D M) := by
+        simpa [Mode.toGrade, Grade.mul] using ihst
+      have h0 : addVec (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length))
+          (zeroVec Δ.length) = zeroVec Δ.length := by simp
+      dsimp only [HasZeroType] at ihs ⊢
+      rw [← h0]
+      exact HasQTypeM.indIBox (zeroVec_length _) hwf hM hst' hidx ihs
   | isect hA hB => exact HasQTypeM.isect hA hB
   | isectIntro hA hB _ _ her _ _ ihw ihp => exact HasQTypeM.isectIntro hA hB ihw ihp her
   | isectBase _ ihm => exact HasQTypeM.isectBase ihm
@@ -482,7 +561,7 @@ theorem demote_to_zero {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
       rw [← heq]
       exact HasQTypeM.fixComp (zeroVec_length _) hA hb'
   | subUsage _ _ ih => exact ih
-  | conv _ hB hconv iht _ => exact HasQTypeM.conv iht hB hconv
+  | subType _ hB hsub iht _ => exact HasQTypeM.subType iht hB hsub
 
 /-! ## Mode-Uniform Sub-Usage (`SubUsageM`) & Usage Splitting -/
 
@@ -581,9 +660,8 @@ theorem pi_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {q : Grade} {A B T : Ter
     injection ht with _ hAeq hBeq
     subst hAeq; subst hBeq
     exact ⟨l₁, l₂, hA, hB⟩
-  | cumul _ ih => exact ih ht
   | subUsage _ _ ih => exact ih ht
-  | conv _ _ _ ih _ => exact ih ht
+  | subType _ _ _ ih _ => exact ih ht
   | _ => cases ht
 
 theorem sigma_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {q : Grade} {A B T : Term}
@@ -595,9 +673,8 @@ theorem sigma_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {q : Grade} {A B T : 
     injection ht with _ hAeq hBeq
     subst hAeq; subst hBeq
     exact ⟨l₁, l₂, hA, hB⟩
-  | cumul _ ih => exact ih ht
   | subUsage _ _ ih => exact ih ht
-  | conv _ _ _ ih _ => exact ih ht
+  | subType _ _ _ ih _ => exact ih ht
   | _ => cases ht
 
 theorem sumTy_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {A B T : Term}
@@ -609,9 +686,8 @@ theorem sumTy_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {A B T : Term}
     injection ht with hAeq hBeq
     subst hAeq; subst hBeq
     exact ⟨l₁, l₂, hA, hB⟩
-  | cumul _ ih => exact ih ht
   | subUsage _ _ ih => exact ih ht
-  | conv _ _ _ ih _ => exact ih ht
+  | subType _ _ _ ih _ => exact ih ht
   | _ => cases ht
 
 theorem isect_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {A B T : Term}
@@ -623,9 +699,8 @@ theorem isect_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {A B T : Term}
     injection ht with hAeq hBeq
     subst hAeq; subst hBeq
     exact ⟨l₁, l₂, hA, hB⟩
-  | cumul _ ih => exact ih ht
   | subUsage _ _ ih => exact ih ht
-  | conv _ _ _ ih _ => exact ih ht
+  | subType _ _ _ ih _ => exact ih ht
   | _ => cases ht
 
 theorem comp_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {A T : Term}
@@ -637,9 +712,21 @@ theorem comp_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {A T : Term}
     injection ht with hAeq
     subst hAeq
     exact ⟨l, hA⟩
-  | cumul _ ih => exact ih ht
   | subUsage _ _ ih => exact ih ht
-  | conv _ _ _ ih _ => exact ih ht
+  | subType _ _ _ ih _ => exact ih ht
+  | _ => cases ht
+
+theorem ibox_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {I : PolyDesc} {D : IPolyDesc} {idx T : Term}
+    (h : HasQTypeM σ Γ γ (.ibox I D idx) T) :
+    wfIPolyDesc I [I] D = true ∧ HasZeroType Γ idx (.box I) := by
+  generalize ht : Term.ibox I D idx = tm at h
+  induction h with
+  | ibox hwf hidx =>
+    injection ht with hI hD hi
+    subst hI; subst hD; subst hi
+    exact ⟨hwf, hidx⟩
+  | subUsage _ _ ih => exact ih ht
+  | subType _ _ _ ih _ => exact ih ht
   | _ => cases ht
 
 theorem lam_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {q : Grade} {A₀ body T : Term}
@@ -649,22 +736,19 @@ theorem lam_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {q : Grade} {A₀ bo
       HasZeroType Γ A₀ (.univ l₁) ∧
       HasZeroType (A₀ :: Γ) B₀ (.univ l₂) ∧
       HasQTypeM σ (A₀ :: Γ) (Grade.mul σ.toGrade q :: γ') body B₀ ∧
-      Conv (.pi q A₀ B₀) T := by
+      SubType (.pi q A₀ B₀) T := by
   generalize ht : Term.lam q A₀ body = tm at h
   induction h with
   | @lam σ' _ γ₀ _ Dom Cod _ l₁ l₂ hA hB hbody _ _ _ =>
     injection ht with hq hDom hbd
     subst hq; subst hDom; subst hbd
-    exact ⟨γ₀, Cod, l₁, l₂, SubUsageM.refl σ' γ₀, hA, hB, hbody, Conv.refl _⟩
-  | cumul _ ih =>
-    obtain ⟨_, _, _, _, _, _, _, _, hc⟩ := ih ht
-    exact False.elim (nomatch conv_typeHead_eq hc rfl rfl)
+    exact ⟨γ₀, Cod, l₁, l₂, SubUsageM.refl σ' γ₀, hA, hB, hbody, SubType.refl _⟩
   | subUsage _ hsub ih =>
-    obtain ⟨γ', B₀, l₁, l₂, hsub', hA, hB, hbody, hconv⟩ := ih ht
-    exact ⟨γ', B₀, l₁, l₂, SubUsageM.trans hsub' hsub, hA, hB, hbody, hconv⟩
-  | conv _ _ hc ih _ =>
-    obtain ⟨γ', B₀, l₁, l₂, hsub', hA, hB, hbody, hconv⟩ := ih ht
-    exact ⟨γ', B₀, l₁, l₂, hsub', hA, hB, hbody, Conv.trans hconv hc⟩
+    obtain ⟨γ', B₀, l₁, l₂, hsub', hA, hB, hbody, hst⟩ := ih ht
+    exact ⟨γ', B₀, l₁, l₂, SubUsageM.trans hsub' hsub, hA, hB, hbody, hst⟩
+  | subType _ _ hst' ih _ =>
+    obtain ⟨γ', B₀, l₁, l₂, hsub', hA, hB, hbody, hst⟩ := ih ht
+    exact ⟨γ', B₀, l₁, l₂, hsub', hA, hB, hbody, SubType.trans hst hst'⟩
   | _ => cases ht
 
 theorem lam_typing_inv {Γ : Ctx} {γ : Usage} {q : Grade} {A₀ body T : Term}
@@ -674,10 +758,10 @@ theorem lam_typing_inv {Γ : Ctx} {γ : Usage} {q : Grade} {A₀ body T : Term}
       HasZeroType Γ A₀ (.univ l₁) ∧
       HasZeroType (A₀ :: Γ) B₀ (.univ l₂) ∧
       HasQType (A₀ :: Γ) (q :: γ') body B₀ ∧
-      Conv (.pi q A₀ B₀) T := by
-  obtain ⟨γ', B₀, l₁, l₂, hsub, hA, hB, hbody, hc⟩ := lam_typing_invM h
+      SubType (.pi q A₀ B₀) T := by
+  obtain ⟨γ', B₀, l₁, l₂, hsub, hA, hB, hbody, hst⟩ := lam_typing_invM h
   simp only [Mode.toGrade, Grade.one_mul] at hbody
-  exact ⟨γ', B₀, l₁, l₂, hsub, hA, hB, hbody, hc⟩
+  exact ⟨γ', B₀, l₁, l₂, hsub, hA, hB, hbody, hst⟩
 
 theorem pair_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {q : Grade} {A₀ B₀ a b T : Term}
     (h : HasQTypeM σ Γ γ (.pair q A₀ B₀ a b) T) :
@@ -694,15 +778,13 @@ theorem pair_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {q : Grade} {A₀ B
     injection ht with hq hDom hCod hfst hsnd
     subst hq; subst hDom; subst hCod; subst hfst; subst hsnd
     exact ⟨γ₁, γ₂, l₁, l₂, SubUsageM.refl σ' _, hA, hB, ha, hb, Conv.refl _⟩
-  | cumul _ ih =>
-    obtain ⟨_, _, _, _, _, _, _, _, _, hc⟩ := ih ht
-    exact False.elim (nomatch conv_typeHead_eq hc rfl rfl)
   | subUsage _ hsub ih =>
     obtain ⟨γ₁, γ₂, l₁, l₂, hsub', hA, hB, ha, hb, hconv⟩ := ih ht
     exact ⟨γ₁, γ₂, l₁, l₂, SubUsageM.trans hsub' hsub, hA, hB, ha, hb, hconv⟩
-  | conv _ _ hc ih _ =>
+  | subType _ _ hst ih _ =>
     obtain ⟨γ₁, γ₂, l₁, l₂, hsub', hA, hB, ha, hb, hconv⟩ := ih ht
-    exact ⟨γ₁, γ₂, l₁, l₂, hsub', hA, hB, ha, hb, Conv.trans hconv hc⟩
+    exact ⟨γ₁, γ₂, l₁, l₂, hsub', hA, hB, ha, hb,
+      (subType_rigid_left hst rfl rfl hconv.symm).symm⟩
   | _ => cases ht
 
 theorem pair_typing_inv {Γ : Ctx} {γ : Usage} {q : Grade} {A₀ B₀ a b T : Term}
@@ -724,13 +806,12 @@ theorem star_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {T : Term}
   generalize ht : Term.star = tm at h
   induction h with
   | @star σ' Δ => exact ⟨SubUsageM.refl σ' (zeroVec Δ.length), Conv.refl _⟩
-  | cumul _ ih => exact False.elim (nomatch conv_typeHead_eq (ih ht).2 rfl rfl)
   | subUsage _ hsub ih =>
     obtain ⟨hsub', hc⟩ := ih ht
     exact ⟨SubUsageM.trans hsub' hsub, hc⟩
-  | conv _ _ hc' ih _ =>
+  | subType _ _ hst ih _ =>
     obtain ⟨hsub', hc⟩ := ih ht
-    exact ⟨hsub', Conv.trans hc hc'⟩
+    exact ⟨hsub', (subType_rigid_left hst rfl rfl hc.symm).symm⟩
   | _ => cases ht
 
 theorem inl_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {A₀ B₀ a T : Term}
@@ -747,15 +828,12 @@ theorem inl_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {A₀ B₀ a T : Ter
     injection ht with hAeq hBeq haeq
     subst hAeq; subst hBeq; subst haeq
     exact ⟨γ_a, l₁, l₂, SubUsageM.refl σ' γ_a, hA, hB, ha, Conv.refl _⟩
-  | cumul _ ih =>
-    obtain ⟨_, _, _, _, _, _, _, hc⟩ := ih ht
-    exact False.elim (nomatch conv_typeHead_eq hc rfl rfl)
   | subUsage _ hsub ih =>
     obtain ⟨γ_a, l₁, l₂, hsub', hA, hB, ha, hc⟩ := ih ht
     exact ⟨γ_a, l₁, l₂, SubUsageM.trans hsub' hsub, hA, hB, ha, hc⟩
-  | conv _ _ hc' ih _ =>
+  | subType _ _ hst ih _ =>
     obtain ⟨γ_a, l₁, l₂, hsub', hA, hB, ha, hc⟩ := ih ht
-    exact ⟨γ_a, l₁, l₂, hsub', hA, hB, ha, Conv.trans hc hc'⟩
+    exact ⟨γ_a, l₁, l₂, hsub', hA, hB, ha, (subType_rigid_left hst rfl rfl hc.symm).symm⟩
   | _ => cases ht
 
 theorem inr_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {A₀ B₀ b T : Term}
@@ -772,15 +850,12 @@ theorem inr_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {A₀ B₀ b T : Ter
     injection ht with hAeq hBeq hbeq
     subst hAeq; subst hBeq; subst hbeq
     exact ⟨γ_b, l₁, l₂, SubUsageM.refl σ' γ_b, hA, hB, hb, Conv.refl _⟩
-  | cumul _ ih =>
-    obtain ⟨_, _, _, _, _, _, _, hc⟩ := ih ht
-    exact False.elim (nomatch conv_typeHead_eq hc rfl rfl)
   | subUsage _ hsub ih =>
     obtain ⟨γ_b, l₁, l₂, hsub', hA, hB, hb, hc⟩ := ih ht
     exact ⟨γ_b, l₁, l₂, SubUsageM.trans hsub' hsub, hA, hB, hb, hc⟩
-  | conv _ _ hc' ih _ =>
+  | subType _ _ hst ih _ =>
     obtain ⟨γ_b, l₁, l₂, hsub', hA, hB, hb, hc⟩ := ih ht
-    exact ⟨γ_b, l₁, l₂, hsub', hA, hB, hb, Conv.trans hc hc'⟩
+    exact ⟨γ_b, l₁, l₂, hsub', hA, hB, hb, (subType_rigid_left hst rfl rfl hc.symm).symm⟩
   | _ => cases ht
 
 theorem refl_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {z T : Term}
@@ -789,22 +864,19 @@ theorem refl_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {z T : Term}
       SubUsageM σ (zeroVec Γ.length) γ ∧
       HasZeroType Γ A₀ (.univ l) ∧
       HasZeroType Γ z A₀ ∧
-      Conv (.eqTy A₀ z z) T := by
+      SubType (.eqTy A₀ z z) T := by
   generalize ht : Term.refl z = tm at h
   induction h with
   | @refl σ' Δ A₀ _ l hA hz _ _ =>
     injection ht with hzeq
     subst hzeq
-    exact ⟨A₀, l, SubUsageM.refl σ' (zeroVec Δ.length), hA, hz, Conv.refl _⟩
-  | cumul _ ih =>
-    obtain ⟨_, _, _, _, _, hc⟩ := ih ht
-    exact False.elim (nomatch conv_typeHead_eq hc rfl rfl)
+    exact ⟨A₀, l, SubUsageM.refl σ' (zeroVec Δ.length), hA, hz, SubType.refl _⟩
   | subUsage _ hsub ih =>
-    obtain ⟨A₀, l, hsub', hA, hz, hc⟩ := ih ht
-    exact ⟨A₀, l, SubUsageM.trans hsub' hsub, hA, hz, hc⟩
-  | conv _ _ hc' ih _ =>
-    obtain ⟨A₀, l, hsub', hA, hz, hc⟩ := ih ht
-    exact ⟨A₀, l, hsub', hA, hz, Conv.trans hc hc'⟩
+    obtain ⟨A₀, l, hsub', hA, hz, hst⟩ := ih ht
+    exact ⟨A₀, l, SubUsageM.trans hsub' hsub, hA, hz, hst⟩
+  | subType _ _ hst' ih _ =>
+    obtain ⟨A₀, l, hsub', hA, hz, hst⟩ := ih ht
+    exact ⟨A₀, l, hsub', hA, hz, SubType.trans hst hst'⟩
   | _ => cases ht
 
 theorem roll_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PolyDesc} {v T : Term}
@@ -819,15 +891,59 @@ theorem roll_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PolyDesc} {v T
     injection ht with hPeq hveq
     subst hPeq; subst hveq
     exact ⟨γ_v, SubUsageM.refl σ' γ_v, hv, Conv.refl _⟩
-  | cumul _ ih =>
-    obtain ⟨_, _, _, hc⟩ := ih ht
-    exact False.elim (nomatch conv_typeHead_eq hc rfl rfl)
   | subUsage _ hsub ih =>
     obtain ⟨γ_v, hsub', hv, hc⟩ := ih ht
     exact ⟨γ_v, SubUsageM.trans hsub' hsub, hv, hc⟩
-  | conv _ _ hc' ih _ =>
+  | subType _ _ hst ih _ =>
     obtain ⟨γ_v, hsub', hv, hc⟩ := ih ht
-    exact ⟨γ_v, hsub', hv, Conv.trans hc hc'⟩
+    exact ⟨γ_v, hsub', hv, (subType_rigid_left hst rfl rfl hc.symm).symm⟩
+  | _ => cases ht
+
+theorem unfoldNu_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PolyDesc} {S coalg seed T : Term}
+    (h : HasQTypeM σ Γ γ (.unfoldNu P S coalg seed) T) :
+    ∃ (γ_c γ_s : Usage) (l : Nat),
+      γ_c.length = Γ.length ∧
+      SubUsageM σ (addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_c) γ_s) γ ∧
+      HasZeroType Γ S (.univ l) ∧
+      HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_c) coalg
+        (.pi .one S (rename (· + 1) (interpPoly P S))) ∧
+      HasQTypeM σ Γ γ_s seed S ∧
+      Conv (.nuBox P) T := by
+  generalize ht : Term.unfoldNu P S coalg seed = tm at h
+  induction h with
+  | @unfoldNu σ' _ γ_c γ_s _ _ _ _ l hlen hS hc hs _ _ _ =>
+    injection ht with hP hS' hc' hs'
+    subst hP; subst hS'; subst hc'; subst hs'
+    exact ⟨γ_c, γ_s, l, hlen, SubUsageM.refl σ' _, hS, hc, hs, Conv.refl _⟩
+  | subUsage _ hsub ih =>
+    obtain ⟨γ_c, γ_s, l, hlen, hsub', hS, hc, hs, hconv⟩ := ih ht
+    exact ⟨γ_c, γ_s, l, hlen, SubUsageM.trans hsub' hsub, hS, hc, hs, hconv⟩
+  | subType _ _ hst ih _ =>
+    obtain ⟨γ_c, γ_s, l, hlen, hsub', hS, hc, hs, hconv⟩ := ih ht
+    exact ⟨γ_c, γ_s, l, hlen, hsub', hS, hc, hs, (subType_rigid_left hst rfl rfl hconv.symm).symm⟩
+  | _ => cases ht
+
+theorem iroll_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage}
+    {I : PolyDesc} {D : IPolyDesc} {idx arg T : Term}
+    (h : HasQTypeM σ Γ γ (.iroll I D idx arg) T) :
+    ∃ γ_a : Usage,
+      SubUsageM σ γ_a γ ∧
+      wfIPolyDesc I [I] D = true ∧
+      HasZeroType Γ idx (.box I) ∧
+      HasQTypeM σ Γ γ_a arg (interpIPoly I D D [idx]) ∧
+      Conv (.ibox I D idx) T := by
+  generalize ht : Term.iroll I D idx arg = tm at h
+  induction h with
+  | @iroll σ' _ γ_a _ _ _ _ hwf hidx ha _ _ =>
+    injection ht with hI hD hi ha'
+    subst hI; subst hD; subst hi; subst ha'
+    exact ⟨γ_a, SubUsageM.refl σ' γ_a, hwf, hidx, ha, Conv.refl _⟩
+  | subUsage _ hsub ih =>
+    obtain ⟨γ_a, hsub', hwf, hidx, ha, hc⟩ := ih ht
+    exact ⟨γ_a, SubUsageM.trans hsub' hsub, hwf, hidx, ha, hc⟩
+  | subType _ _ hst ih _ =>
+    obtain ⟨γ_a, hsub', hwf, hidx, ha, hc⟩ := ih ht
+    exact ⟨γ_a, hsub', hwf, hidx, ha, (subType_rigid_left hst rfl rfl hc.symm).symm⟩
   | _ => cases ht
 
 theorem isectIntro_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {A₀ B₀ w p T : Term}
@@ -838,7 +954,7 @@ theorem isectIntro_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {A₀ B₀ w 
       HasZeroType (A₀ :: Γ) B₀ (.univ l₂) ∧
       HasQTypeM σ Γ γ' w A₀ ∧
       HasQTypeM σ Γ γ' p (subst0 w B₀) ∧
-      erase w = erase p ∧
+      RConv (erase w) (erase p) ∧
       Conv (.isect A₀ B₀) T := by
   generalize ht : Term.isectIntro A₀ B₀ w p = tm at h
   induction h with
@@ -846,64 +962,55 @@ theorem isectIntro_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {A₀ B₀ w 
     injection ht with hAeq hBeq hweq hpeq
     subst hAeq; subst hBeq; subst hweq; subst hpeq
     exact ⟨γ₀, l₁, l₂, SubUsageM.refl σ' γ₀, hA, hB, hw, hp, her, Conv.refl _⟩
-  | cumul _ ih =>
-    obtain ⟨_, _, _, _, _, _, _, _, _, hc⟩ := ih ht
-    exact False.elim (nomatch conv_typeHead_eq hc rfl rfl)
   | subUsage _ hsub ih =>
     obtain ⟨γ', l₁, l₂, hsub', hA, hB, hw, hp, her, hc⟩ := ih ht
     exact ⟨γ', l₁, l₂, SubUsageM.trans hsub' hsub, hA, hB, hw, hp, her, hc⟩
-  | conv _ _ hc' ih _ =>
+  | subType _ _ hst ih _ =>
     obtain ⟨γ', l₁, l₂, hsub', hA, hB, hw, hp, her, hc⟩ := ih ht
-    exact ⟨γ', l₁, l₂, hsub', hA, hB, hw, hp, her, Conv.trans hc hc'⟩
+    exact ⟨γ', l₁, l₂, hsub', hA, hB, hw, hp, her, (subType_rigid_left hst rfl rfl hc.symm).symm⟩
   | _ => cases ht
 
 theorem ret_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {v T : Term}
     (h : HasQTypeM σ Γ γ (.ret v) T) :
     ∃ (γ_v : Usage) (A₀ : Term),
-      SubUsageM σ γ_v γ ∧ HasQTypeM σ Γ γ_v v A₀ ∧ Conv (.comp A₀) T := by
+      SubUsageM σ γ_v γ ∧ HasQTypeM σ Γ γ_v v A₀ ∧ SubType (.comp A₀) T := by
   generalize ht : Term.ret v = tm at h
   induction h with
   | @ret σ' _ γ_v A₀ _ _ _ he _ _ =>
     injection ht with hveq
     subst hveq
-    exact ⟨γ_v, A₀, SubUsageM.refl σ' γ_v, he, Conv.refl _⟩
-  | cumul _ ih =>
-    obtain ⟨_, _, _, _, hc⟩ := ih ht
-    exact False.elim (nomatch conv_typeHead_eq hc rfl rfl)
+    exact ⟨γ_v, A₀, SubUsageM.refl σ' γ_v, he, SubType.refl _⟩
   | subUsage _ hsub ih =>
-    obtain ⟨γ_v, A₀, hsub', hv, hc⟩ := ih ht
-    exact ⟨γ_v, A₀, SubUsageM.trans hsub' hsub, hv, hc⟩
-  | conv _ _ hc' ih _ =>
-    obtain ⟨γ_v, A₀, hsub', hv, hc⟩ := ih ht
-    exact ⟨γ_v, A₀, hsub', hv, Conv.trans hc hc'⟩
+    obtain ⟨γ_v, A₀, hsub', hv, hst⟩ := ih ht
+    exact ⟨γ_v, A₀, SubUsageM.trans hsub' hsub, hv, hst⟩
+  | subType _ _ hst' ih _ =>
+    obtain ⟨γ_v, A₀, hsub', hv, hst⟩ := ih ht
+    exact ⟨γ_v, A₀, hsub', hv, SubType.trans hst hst'⟩
   | _ => cases ht
 
 theorem ret_typing_inv {Γ : Ctx} {γ : Usage} {v T : Term}
     (h : HasQType Γ γ (.ret v) T) :
     ∃ (γ_v : Usage) (A₀ : Term),
-      SubUsage γ_v γ ∧ HasQType Γ γ_v v A₀ ∧ Conv (.comp A₀) T :=
+      SubUsage γ_v γ ∧ HasQType Γ γ_v v A₀ ∧ SubType (.comp A₀) T :=
   ret_typing_invM h
 
 theorem fixComp_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {A body T : Term}
     (h : HasQTypeM σ Γ γ (.fixComp A body) T) :
     ∃ γ₀ : Usage, γ₀.length = Γ.length ∧
       SubUsageM σ (scaleVec (Grade.mul σ.toGrade .omega) γ₀) γ ∧
-      Conv (.comp A) T := by
+      SubType (.comp A) T := by
   generalize ht : Term.fixComp A body = tm at h
   induction h with
   | @fixComp σ' _ γ₀ _ _ _ hlen _ _ _ _ =>
     injection ht with hAeq hbeq
     subst hAeq; subst hbeq
-    exact ⟨γ₀, hlen, SubUsageM.refl σ' _, Conv.refl _⟩
-  | cumul _ ih =>
-    obtain ⟨_, _, _, hc⟩ := ih ht
-    exact False.elim (nomatch conv_typeHead_eq hc rfl rfl)
+    exact ⟨γ₀, hlen, SubUsageM.refl σ' _, SubType.refl _⟩
   | subUsage _ hsub ih =>
-    obtain ⟨γ₀, hlen, hsub', hc⟩ := ih ht
-    exact ⟨γ₀, hlen, SubUsageM.trans hsub' hsub, hc⟩
-  | conv _ _ hc' ih _ =>
-    obtain ⟨γ₀, hlen, hsub', hc⟩ := ih ht
-    exact ⟨γ₀, hlen, hsub', Conv.trans hc hc'⟩
+    obtain ⟨γ₀, hlen, hsub', hst⟩ := ih ht
+    exact ⟨γ₀, hlen, SubUsageM.trans hsub' hsub, hst⟩
+  | subType _ _ hst' ih _ =>
+    obtain ⟨γ₀, hlen, hsub', hst⟩ := ih ht
+    exact ⟨γ₀, hlen, hsub', SubType.trans hst hst'⟩
   | _ => cases ht
 
 theorem fixComp_typing_inv {Γ : Ctx} {γ : Usage} {A body T : Term}
@@ -923,15 +1030,17 @@ theorem nonComp_step_to_parRed {σ : Mode} {Γ : Ctx} {γ : Usage} {t t' T : Ter
     ParRed t t' := by
   induction ht generalizing t' with
   | var | univ | pi | lam | sigma | pair
-  | eqTy | refl | emptyTy | unitTy | star | sumTy | inl | inr | box | roll | isect | isectIntro
+  | eqTy | refl | emptyTy | unitTy | star | sumTy | inl | inr
+  | box | roll | nuBox | unfoldNu | ibox | iroll | isect | isectIntro
   | compTy => cases hs
-  | cumul _ ih => exact ih (fun D hc => nomatch conv_typeHead_eq hc rfl rfl) hs
   | ret => exact absurd (Conv.refl _) (hnc _)
   | bindComp => exact absurd (Conv.refl _) (hnc _)
   | fixComp => exact absurd (Conv.refl _) (hnc _)
   | subUsage _ _ ih => exact ih hnc hs
-  | conv _ _ hconv ih _ =>
-    exact ih (fun D hc => hnc D (Conv.trans (Conv.symm hconv) hc)) hs
+  | subType _ _ hsub ih _ =>
+    exact ih (fun D hc => by
+      obtain ⟨D', hTeq, _⟩ := subType_from_comp hsub hc
+      exact hnc D' hTeq) hs
   | app _ _ ihf _ =>
     cases hs with
     | appFun hfs =>
@@ -981,6 +1090,19 @@ theorem nonComp_step_to_parRed {σ : Mode} {Γ : Ctx} {γ : Usage} {t t' T : Ter
         (ihs (fun D hc => nomatch conv_typeHead_eq hc rfl rfl) hss)
     | indBoxBeta =>
       exact ParRed.indBoxBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+  | outNu _ iht =>
+    cases hs with
+    | outNuScrut hts =>
+      exact ParRed.outNuCong (iht (fun D hc => nomatch conv_typeHead_eq hc rfl rfl) hts)
+    | outNuBeta =>
+      exact ParRed.outNuBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+  | indIBox _ _ _ _ _ _ _ _ _ ihs =>
+    cases hs with
+    | indIBoxScrut hss =>
+      exact ParRed.indIBoxCong (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+        (ihs (fun D hc => nomatch conv_typeHead_eq hc rfl rfl) hss)
+    | indIBoxBeta =>
+      exact ParRed.indIBoxBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
   | isectBase _ ihm =>
     cases hs with
     | isectBaseCong hms =>

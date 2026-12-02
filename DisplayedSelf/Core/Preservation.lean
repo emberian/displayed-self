@@ -577,6 +577,1158 @@ private theorem subst0_indBoxStepTy_body (P : PolyDesc) (M v : Term) :
     | zero => simp [liftRen, consSub, psubst, liftSub, rename]
     | succ i => simp [liftRen, consSub, psubst, liftSub, varSub, rename]
 
+/-! ## Non-Dependent Functorial Map Typing (`mapPoly_typing`) -/
+
+/-- Typing of the linear polynomial functorial map `mapPoly P X Y f v : interpPoly P Y`. -/
+theorem mapPoly_typing {σ : Mode} {Γ : Ctx} {γ_f γ_v : Usage} {X Y f v : Term} {l₁ l₂ : Nat}
+    (P : PolyDesc)
+    (hlen_f : γ_f.length = Γ.length)
+    (hX : HasZeroType Γ X (.univ l₁))
+    (hY : HasZeroType Γ Y (.univ l₂))
+    (hf : HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_f) f
+      (.pi .one X (rename (· + 1) Y)))
+    (hv : HasQTypeM σ Γ γ_v v (interpPoly P X)) :
+    HasQTypeM σ Γ (addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_f) γ_v)
+      (mapPoly P X Y f v) (interpPoly P Y) := by
+  induction P generalizing Γ γ_f γ_v X Y f v with
+  | void | unit =>
+    have hlen_v := hasQTypeM_length hv
+    have hz : SubUsageM σ (zeroVec γ_v.length) (scaleVec (Grade.mul σ.toGrade .omega) γ_f) := by
+      rw [hlen_v, ← hlen_f]; exact zeroVec_subUsage_omegaM γ_f
+    exact HasQTypeM.subUsageM hv (subUsageM_addVec_of_zero_left γ_v hz)
+  | recVar =>
+    have hv_m : HasQTypeM (σ.mul (Mode.ofGrade .one)) Γ γ_v v X := by cases σ <;> exact hv
+    have happ := HasQTypeM.app hf hv_m
+    have hsc : scaleVec (Grade.mul σ.toGrade .one) γ_v = γ_v := by
+      cases σ
+      · rw [zero_mode_usage hv]; simp [Mode.toGrade, Grade.mul]
+      · simp [Mode.toGrade]
+    rw [hsc, subst0_rename_one] at happ
+    exact happ
+  | sum P₁ P₂ ih₁ ih₂ =>
+    dsimp only [mapPoly]
+    let A₁ := interpPoly P₁ X
+    let A₂ := interpPoly P₂ X
+    let X₁ := rename (· + 1) X
+    let Y₁ := rename (· + 1) Y
+    have hA₁ : HasZeroType Γ A₁ (.univ l₁) := interpPoly_wf_level P₁ hX
+    have hA₂ : HasZeroType Γ A₂ (.univ l₁) := interpPoly_wf_level P₂ hX
+    have hPY : HasZeroType Γ (interpPoly (.sum P₁ P₂) Y) (.univ l₂) :=
+      interpPoly_wf_level (.sum P₁ P₂) hY
+    have hC : HasZeroType (.sumTy A₁ A₂ :: Γ) (interpPoly (.sum P₁ P₂) Y₁) (.univ l₂) := by
+      have hw := hasQTypeM_weaken0 (W := .sumTy A₁ A₂) hPY
+      rwa [rename_interpPoly] at hw
+    have hmap_vec : addVec (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: γ_f))
+        (Grade.mul σ.toGrade .one :: zeroVec Γ.length) =
+        Grade.mul σ.toGrade .one :: scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 1; rw [← hlen_f, ← scaleVec_length (Grade.mul σ.toGrade .omega) γ_f]; exact addVec_zero
+    have hf1 : ∀ W : Term, HasQTypeM σ (W :: Γ) (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: γ_f))
+        (rename (· + 1) f) (.pi .one X₁ (rename (· + 1) Y₁)) := by
+      intro W
+      have hw := hasQTypeM_weaken0 (W := W) hf
+      have hY_ren : rename (liftRen (· + 1)) (rename (· + 1) Y) = rename (· + 1) Y₁ := by
+        rw [rename_rename, rename_rename]; exact rename_ext Y (fun _ => rfl)
+      simpa [scaleVec, rename, X₁, Y₁, hY_ren] using hw
+    -- Left branch
+    have hx0L : HasQTypeM σ (A₁ :: Γ) (Grade.mul σ.toGrade .one :: zeroVec Γ.length)
+        (.var 0) (interpPoly P₁ X₁) := by
+      have hvar := HasQTypeM.var (σ := σ) (Γ := A₁ :: Γ) (i := 0) (A₀ := A₁) rfl (hasQTypeM_weaken0 hA₁)
+      have huv : unitVec (Γ.length + 1) 0 σ.toGrade = Grade.mul σ.toGrade .one :: zeroVec Γ.length := by
+        cases σ <;> rfl
+      simpa [A₁, X₁, rename_interpPoly, huv] using hvar
+    have hL := ih₁ (by simp [hlen_f]) (hasQTypeM_weaken0 hX) (hasQTypeM_weaken0 hY) (hf1 A₁) hx0L
+    rw [hmap_vec] at hL
+    have hL_in := HasQTypeM.inl (interpPoly_wf_level P₁ (hasQTypeM_weaken0 hY))
+      (interpPoly_wf_level P₂ (hasQTypeM_weaken0 hY)) hL
+    change HasQTypeM σ (A₁ :: Γ) _ _ (interpPoly (.sum P₁ P₂) Y₁) at hL_in
+    have hL_mot : inlMotive A₁ A₂ (interpPoly (.sum P₁ P₂) Y₁) = interpPoly (.sum P₁ P₂) Y₁ := by
+      have h := inlMotive_const A₁ A₂ (interpPoly (.sum P₁ P₂) Y)
+      rwa [rename_interpPoly] at h
+    rw [← hL_mot] at hL_in
+    -- Right branch
+    have hx0R : HasQTypeM σ (A₂ :: Γ) (Grade.mul σ.toGrade .one :: zeroVec Γ.length)
+        (.var 0) (interpPoly P₂ X₁) := by
+      have hvar := HasQTypeM.var (σ := σ) (Γ := A₂ :: Γ) (i := 0) (A₀ := A₂) rfl (hasQTypeM_weaken0 hA₂)
+      have huv : unitVec (Γ.length + 1) 0 σ.toGrade = Grade.mul σ.toGrade .one :: zeroVec Γ.length := by
+        cases σ <;> rfl
+      simpa [A₂, X₁, rename_interpPoly, huv] using hvar
+    have hR := ih₂ (by simp [hlen_f]) (hasQTypeM_weaken0 hX) (hasQTypeM_weaken0 hY) (hf1 A₂) hx0R
+    rw [hmap_vec] at hR
+    have hR_in := HasQTypeM.inr (interpPoly_wf_level P₁ (hasQTypeM_weaken0 hY))
+      (interpPoly_wf_level P₂ (hasQTypeM_weaken0 hY)) hR
+    change HasQTypeM σ (A₂ :: Γ) _ _ (interpPoly (.sum P₁ P₂) Y₁) at hR_in
+    have hR_mot : inrMotive A₁ A₂ (interpPoly (.sum P₁ P₂) Y₁) = interpPoly (.sum P₁ P₂) Y₁ := by
+      have h := inrMotive_const A₁ A₂ (interpPoly (.sum P₁ P₂) Y)
+      rwa [rename_interpPoly] at h
+    rw [← hR_mot] at hR_in
+    have hcase := HasQTypeM.caseSum (by decide : Grade.one ≠ .zero) hA₁ hA₂ hC hv hL_in hR_in
+    have hsub : subst0 v (interpPoly (.sum P₁ P₂) Y₁) = interpPoly (.sum P₁ P₂) Y := by
+      rw [← rename_interpPoly, subst0_rename_one]
+    rw [hsub] at hcase
+    have hsc : scaleVec (Grade.mul σ.toGrade .one) γ_v = γ_v := by
+      cases σ
+      · rw [zero_mode_usage hv]; simp [Mode.toGrade, Grade.mul]
+      · simp [Mode.toGrade]
+    rw [hsc, addVec_comm (by simp [hasQTypeM_length hv, hlen_f])] at hcase
+    exact hcase
+  | prod P₁ P₂ ih₁ ih₂ =>
+    dsimp only [mapPoly]
+    let A₁ := interpPoly P₁ X
+    let A₂ := interpPoly P₂ X
+    let X₂ := rename (· + 2) X
+    let Y₂ := rename (· + 2) Y
+    have hA₁ : HasZeroType Γ A₁ (.univ l₁) := interpPoly_wf_level P₁ hX
+    have hA₂ : HasZeroType Γ A₂ (.univ l₁) := interpPoly_wf_level P₂ hX
+    have hPY : HasZeroType Γ (interpPoly (.prod P₁ P₂) Y) (.univ l₂) :=
+      interpPoly_wf_level (.prod P₁ P₂) hY
+    have hC : HasZeroType (.sigma .one A₁ (rename (· + 1) A₂) :: Γ)
+        (interpPoly (.prod P₁ P₂) (rename (· + 1) Y)) (.univ l₂) := by
+      have hw := hasQTypeM_weaken0 (W := .sigma .one A₁ (rename (· + 1) A₂)) hPY
+      have hren : rename (· + 1) (interpPoly (.prod P₁ P₂) Y) =
+          interpPoly (.prod P₁ P₂) (rename (· + 1) Y) := rename_interpPoly _ _ _
+      rw [hren] at hw; exact hw
+    let Γ₂ := rename (· + 1) A₂ :: A₁ :: Γ
+    have hX₂ : HasZeroType Γ₂ X₂ (.univ l₁) := hasQTypeM_weaken_prefix [rename (· + 1) A₂, A₁] hX
+    have hY₂ : HasZeroType Γ₂ Y₂ (.univ l₂) := hasQTypeM_weaken_prefix [rename (· + 1) A₂, A₁] hY
+    have hf2 : HasQTypeM σ Γ₂ (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: .zero :: γ_f))
+        (rename (· + 2) f) (.pi .one X₂ (rename (· + 1) Y₂)) := by
+      have hw := hasQTypeM_weaken_prefix [rename (· + 1) A₂, A₁] hf
+      have hY_ren : rename (liftRen (· + 2)) (rename (· + 1) Y) = rename (· + 1) Y₂ := by
+        rw [rename_rename, rename_rename]; exact rename_ext Y (fun _ => rfl)
+      simpa [List.length_cons, List.length_nil, zeroVec, List.cons_append, List.nil_append,
+        rename, scaleVec, X₂, Y₂, hY_ren] using hw
+    have hv1 : HasQTypeM σ Γ₂ (.zero :: Grade.mul σ.toGrade .one :: zeroVec Γ.length)
+        (.var 1) (interpPoly P₁ X₂) := by
+      have hvar := HasQTypeM.var (σ := σ) (Γ := Γ₂) (i := 1) (A₀ := A₁) rfl
+        (hasQTypeM_weaken_prefix [rename (· + 1) A₂, A₁] hA₁)
+      have huv : unitVec Γ₂.length 1 σ.toGrade = .zero :: Grade.mul σ.toGrade .one :: zeroVec Γ.length := by
+        cases σ <;> rfl
+      simpa [A₁, X₂, rename_interpPoly, huv] using hvar
+    have hv0 : HasQTypeM σ Γ₂ (Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length)
+        (.var 0) (interpPoly P₂ X₂) := by
+      have hA₂_sh : rename (· + 1) (rename (· + 1) A₂) = rename (· + 2) A₂ := by rw [rename_rename]
+      have hwf0 : HasZeroType Γ₂ (rename (· + 1) (rename (· + 1) A₂)) (.univ l₁) := by
+        rw [hA₂_sh]; exact hasQTypeM_weaken_prefix [rename (· + 1) A₂, A₁] hA₂
+      have hvar := HasQTypeM.var (σ := σ) (Γ := Γ₂) (i := 0) (A₀ := rename (· + 1) A₂) rfl hwf0
+      have huv : unitVec Γ₂.length 0 σ.toGrade = Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length := by
+        cases σ <;> rfl
+      rw [hA₂_sh, rename_interpPoly, huv] at hvar; exact hvar
+    have hm1 := ih₁ (by simp [Γ₂, hlen_f]) hX₂ hY₂ hf2 hv1
+    have hm2 := ih₂ (by simp [Γ₂, hlen_f]) hX₂ hY₂ hf2 hv0
+    have hm1_vec : addVec (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: .zero :: γ_f))
+        (.zero :: Grade.mul σ.toGrade .one :: zeroVec Γ.length) =
+        .zero :: Grade.mul σ.toGrade .one :: scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_f, ← scaleVec_length (Grade.mul σ.toGrade .omega) γ_f]; exact addVec_zero
+    have hm2_vec : addVec (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: .zero :: γ_f))
+        (Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length) =
+        Grade.mul σ.toGrade .one :: .zero :: scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_f, ← scaleVec_length (Grade.mul σ.toGrade .omega) γ_f]; exact addVec_zero
+    rw [hm1_vec] at hm1
+    rw [hm2_vec] at hm2
+    have hm1_m : HasQTypeM (σ.mul (Mode.ofGrade .one)) Γ₂
+        (.zero :: Grade.mul σ.toGrade .one :: scaleVec (Grade.mul σ.toGrade .omega) γ_f)
+        (mapPoly P₁ X₂ Y₂ (rename (· + 2) f) (.var 1)) (interpPoly P₁ Y₂) := by
+      cases σ <;> exact hm1
+    have hPair := HasQTypeM.pair (interpPoly_wf_level P₁ hY₂)
+      (hasQTypeM_weaken0 (interpPoly_wf_level P₂ hY₂)) hm1_m
+      (by rw [subst0_rename_one]; exact hm2)
+    have hpair_vec : addVec (scaleVec (Grade.mul σ.toGrade .one)
+        (.zero :: Grade.mul σ.toGrade .one :: scaleVec (Grade.mul σ.toGrade .omega) γ_f))
+        (Grade.mul σ.toGrade .one :: .zero :: scaleVec (Grade.mul σ.toGrade .omega) γ_f) =
+        Grade.mul σ.toGrade .one :: Grade.mul (Grade.mul σ.toGrade .one) .one ::
+          scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      cases σ
+      · simp [Mode.toGrade, Grade.mul, scaleVec, addVec, scaleVec_zero]
+      · simp [Mode.toGrade, scaleVec, addVec, omega_addVec_idem]
+    rw [hpair_vec] at hPair
+    change HasQTypeM σ Γ₂ _ _ (interpPoly (.prod P₁ P₂) Y₂) at hPair
+    have hP_mot : pairMotive .one A₁ (rename (· + 1) A₂)
+        (interpPoly (.prod P₁ P₂) (rename (· + 1) Y)) = interpPoly (.prod P₁ P₂) Y₂ := by
+      have h := pairMotive_const .one A₁ (rename (· + 1) A₂) (interpPoly (.prod P₁ P₂) Y)
+      simpa [rename_interpPoly, Y₂] using h
+    rw [← hP_mot] at hPair
+    have hlet := HasQTypeM.letPair (by decide : Grade.one ≠ .zero) hA₁ (hasQTypeM_weaken0 hA₂)
+      hC hv hPair
+    have hsub : subst0 v (interpPoly (.prod P₁ P₂) (rename (· + 1) Y)) = interpPoly (.prod P₁ P₂) Y := by
+      rw [← rename_interpPoly, subst0_rename_one]
+    rw [hsub] at hlet
+    have hsc : scaleVec (Grade.mul σ.toGrade .one) γ_v = γ_v := by
+      cases σ
+      · rw [zero_mode_usage hv]; simp [Mode.toGrade, Grade.mul]
+      · simp [Mode.toGrade]
+    rw [hsc, addVec_comm (by simp [hasQTypeM_length hv, hlen_f])] at hlet
+    exact hlet
+
+/-! ## Indexed Dependent Lifting Action Typing (`liftAllIPoly_typing`) -/
+
+private theorem subst0_shiftEnv_one (u : Term) (env : List Term) :
+    (shiftEnv 1 env).map (psubst (consSub u varSub)) = env := by
+  simp only [shiftEnv, List.map_map]
+  conv => rhs; rw [← List.map_id env]
+  apply List.map_congr_left; intro t _
+  exact subst0_rename_one u t
+
+private theorem psubst_lift2_rename2 (u M : Term) :
+    psubst (liftSub (liftSub (consSub u varSub))) (rename (liftRen (liftRen (· + 1))) M) = M := by
+  rw [psubst_rename]
+  exact psubst_eq_id M (fun | 0 => rfl | 1 => rfl | _ + 2 => rfl)
+
+private theorem subst0_allIPoly_var0 (I : PolyDesc) (D_root D : IPolyDesc) (env : List Term) (M v : Term) :
+    subst0 v (allIPoly I D_root D (shiftEnv 1 env) (rename (liftRen (liftRen (· + 1))) M) (.var 0)) =
+      allIPoly I D_root D env M v := by
+  simp only [subst0, psubst_allIPoly, psubst, consSub, subst0_shiftEnv_one, psubst_lift2_rename2]
+
+private theorem psubst_shiftEnv_cons1 (t : Term) (env : List Term) :
+    (shiftEnv 1 env).map (psubst (consSub t (fun i => .var (i + 1)))) = shiftEnv 1 env := by
+  simp only [shiftEnv, List.map_map]
+  apply List.map_congr_left; intro x _
+  dsimp only [Function.comp_def]
+  rw [psubst_rename, rename_eq_psubst (· + 1) x]; exact psubst_ext x (fun _ => rfl)
+
+private theorem psubst_shiftEnv_cons2 (t : Term) (env : List Term) :
+    (shiftEnv 1 env).map (psubst (consSub t (fun i => .var (i + 2)))) = shiftEnv 2 env := by
+  simp only [shiftEnv, List.map_map]
+  apply List.map_congr_left; intro x _
+  dsimp only [Function.comp_def]
+  rw [psubst_rename, rename_eq_psubst (· + 2) x]; exact psubst_ext x (fun _ => rfl)
+
+private theorem psubst_lift2_cons1 (t M : Term) :
+    psubst (liftSub (liftSub (consSub t (fun i => .var (i + 1)))))
+      (rename (liftRen (liftRen (· + 1))) M) = rename (liftRen (liftRen (· + 1))) M := by
+  rw [psubst_rename, rename_eq_psubst]
+  exact psubst_ext M (fun | 0 => rfl | 1 => rfl | _ + 2 => rfl)
+
+private theorem psubst_lift2_cons2 (t M : Term) :
+    psubst (liftSub (liftSub (consSub t (fun i => .var (i + 2)))))
+      (rename (liftRen (liftRen (· + 1))) M) = rename (liftRen (liftRen (· + 2))) M := by
+  rw [psubst_rename, rename_eq_psubst]
+  exact psubst_ext M (fun | 0 => rfl | 1 => rfl | _ + 2 => rfl)
+
+private theorem inlMotive_allIPoly (I : PolyDesc) (D_root D₁ D₂ : IPolyDesc) (env : List Term) (M : Term) :
+    inlMotive (interpIPoly I D_root D₁ env) (interpIPoly I D_root D₂ env)
+      (allIPoly I D_root (.sum D₁ D₂) (shiftEnv 1 env) (rename (liftRen (liftRen (· + 1))) M) (.var 0)) =
+    allIPoly I D_root (.sum D₁ D₂) (shiftEnv 1 env) (rename (liftRen (liftRen (· + 1))) M)
+      (.inl (interpIPoly I D_root D₁ (shiftEnv 1 env)) (interpIPoly I D_root D₂ (shiftEnv 1 env)) (.var 0)) := by
+  dsimp only [inlMotive]
+  rw [psubst_allIPoly, psubst_shiftEnv_cons1, psubst_lift2_cons1]
+  simp only [psubst, consSub, rename_interpIPoly]; rfl
+
+private theorem inrMotive_allIPoly (I : PolyDesc) (D_root D₁ D₂ : IPolyDesc) (env : List Term) (M : Term) :
+    inrMotive (interpIPoly I D_root D₁ env) (interpIPoly I D_root D₂ env)
+      (allIPoly I D_root (.sum D₁ D₂) (shiftEnv 1 env) (rename (liftRen (liftRen (· + 1))) M) (.var 0)) =
+    allIPoly I D_root (.sum D₁ D₂) (shiftEnv 1 env) (rename (liftRen (liftRen (· + 1))) M)
+      (.inr (interpIPoly I D_root D₁ (shiftEnv 1 env)) (interpIPoly I D_root D₂ (shiftEnv 1 env)) (.var 0)) := by
+  dsimp only [inrMotive]
+  rw [psubst_allIPoly, psubst_shiftEnv_cons1, psubst_lift2_cons1]
+  simp only [psubst, consSub, rename_interpIPoly]; rfl
+
+private theorem pairMotive_allIPoly_exists (I P_k : PolyDesc) (D_root D : IPolyDesc)
+    (env : List Term) (M : Term) :
+    pairMotive .zero (.box P_k) (interpIPoly I D_root D (.var 0 :: shiftEnv 1 env))
+      (allIPoly I D_root (.existsIdx P_k D) (shiftEnv 1 env) (rename (liftRen (liftRen (· + 1))) M) (.var 0)) =
+    allIPoly I D_root (.existsIdx P_k D) (shiftEnv 2 env) (rename (liftRen (liftRen (· + 2))) M)
+      (.pair .zero (.box P_k) (interpIPoly I D_root D (.var 0 :: shiftEnv 1 (shiftEnv 2 env)))
+        (.var 1) (.var 0)) := by
+  dsimp only [pairMotive]
+  rw [psubst_allIPoly]
+  have hB : rename (liftRen (· + 2)) (interpIPoly I D_root D (.var 0 :: shiftEnv 1 env)) =
+      interpIPoly I D_root D (.var 0 :: shiftEnv 1 (shiftEnv 2 env)) := by
+    rw [rename_interpIPoly]
+    simp only [List.map_cons, rename, liftRen, shiftEnv, List.map_map]
+    congr 1; congr 1
+    apply List.map_congr_left; intro t _; dsimp only [Function.comp_def]
+    rw [rename_rename, rename_rename]; exact rename_ext t (fun i => by simp [liftRen])
+  simp only [psubst, consSub, psubst_shiftEnv_cons2, psubst_lift2_cons2, rename, hB]
+
+private theorem pairMotive_allIPoly_guard (I : PolyDesc) (lhs rhs : PolyValExpr)
+    (D_root D : IPolyDesc) (env : List Term) (M : Term) :
+    pairMotive .zero (.eqTy (.box I) (evalPolyValExpr env I lhs) (evalPolyValExpr env I rhs))
+      (interpIPoly I D_root D (shiftEnv 1 env))
+      (allIPoly I D_root (.guardEq lhs rhs D) (shiftEnv 1 env) (rename (liftRen (liftRen (· + 1))) M) (.var 0)) =
+    allIPoly I D_root (.guardEq lhs rhs D) (shiftEnv 2 env) (rename (liftRen (liftRen (· + 2))) M)
+      (.pair .zero (.eqTy (.box I) (evalPolyValExpr (shiftEnv 2 env) I lhs) (evalPolyValExpr (shiftEnv 2 env) I rhs))
+        (interpIPoly I D_root D (shiftEnv 1 (shiftEnv 2 env))) (.var 1) (.var 0)) := by
+  dsimp only [pairMotive]
+  rw [psubst_allIPoly, psubst_shiftEnv_cons2, psubst_lift2_cons2]
+  have hB : rename (liftRen (· + 2)) (interpIPoly I D_root D (shiftEnv 1 env)) =
+      interpIPoly I D_root D (shiftEnv 1 (shiftEnv 2 env)) := by
+    rw [rename_interpIPoly]
+    simp only [shiftEnv, List.map_map]
+    congr 1
+    apply List.map_congr_left; intro t _; dsimp only [Function.comp_def]
+    rw [rename_rename, rename_rename]; exact rename_ext t (fun i => by simp [liftRen])
+  simp only [psubst, consSub, rename, rename_evalPolyValExpr, hB]; rfl
+
+private theorem pairMotive_allIPoly_prod (I : PolyDesc) (D_root D₁ D₂ : IPolyDesc)
+    (env : List Term) (M : Term) :
+    pairMotive .one (interpIPoly I D_root D₁ env) (rename (· + 1) (interpIPoly I D_root D₂ env))
+      (allIPoly I D_root (.prod D₁ D₂) (shiftEnv 1 env) (rename (liftRen (liftRen (· + 1))) M) (.var 0)) =
+    allIPoly I D_root (.prod D₁ D₂) (shiftEnv 2 env) (rename (liftRen (liftRen (· + 2))) M)
+      (.pair .one (interpIPoly I D_root D₁ (shiftEnv 2 env))
+        (rename (· + 1) (interpIPoly I D_root D₂ (shiftEnv 2 env))) (.var 1) (.var 0)) := by
+  dsimp only [pairMotive]
+  rw [psubst_allIPoly]
+  have hA2 : rename (liftRen (· + 2)) (rename (· + 1) (interpIPoly I D_root D₂ env)) =
+      rename (· + 1) (interpIPoly I D_root D₂ (shiftEnv 2 env)) := by
+    dsimp only [shiftEnv]
+    rw [← rename_interpIPoly, rename_rename, rename_rename]
+    exact rename_ext _ (fun _ => rfl)
+  simp only [psubst, consSub, psubst_shiftEnv_cons2, psubst_lift2_cons2]
+  rw [hA2, rename_interpIPoly]; rfl
+
+/-- Helper for shifting a `shiftEnv` under a lifted single substitution. -/
+private theorem psubst_lift1_shiftEnv (u : Term) (env : List Term) :
+    (shiftEnv 2 env).map (psubst (liftSub (consSub u varSub))) = shiftEnv 1 env := by
+  simp only [shiftEnv, List.map_map]
+  apply List.map_congr_left; intro t _; dsimp only [Function.comp_def]
+  rw [psubst_rename, rename_eq_psubst]; exact psubst_ext t (fun _ => rfl)
+
+private theorem psubst_lift2_shiftEnv (u : Term) (env : List Term) :
+    (shiftEnv 3 env).map (psubst (liftSub (liftSub (consSub u varSub)))) = shiftEnv 2 env := by
+  simp only [shiftEnv, List.map_map]
+  apply List.map_congr_left; intro t _; dsimp only [Function.comp_def]
+  rw [psubst_rename, rename_eq_psubst]; exact psubst_ext t (fun _ => rfl)
+
+private theorem psubst_lift_M2 (u M : Term) :
+    psubst (liftSub (liftSub (liftSub (consSub u varSub))))
+      (rename (liftRen (liftRen (· + 2))) M) =
+      rename (liftRen (liftRen (· + 1))) M := by
+  rw [psubst_rename, rename_eq_psubst]
+  exact psubst_ext M (fun | 0 => rfl | 1 => rfl | _ + 2 => rfl)
+
+private theorem psubst_lift2_M2 (u M : Term) :
+    psubst (liftSub (liftSub (liftSub (liftSub (consSub u varSub)))))
+      (rename (liftRen (liftRen (· + 3))) M) =
+      rename (liftRen (liftRen (· + 2))) M := by
+  rw [psubst_rename, rename_eq_psubst]
+  exact psubst_ext M (fun | 0 => rfl | 1 => rfl | _ + 2 => rfl)
+
+/-- **Typing of Indexed Dependent Lifting (`liftAllIPoly_typing`)**:
+Given an indexed dependent section `f : Π (i :^0 box I), Π (x :^1 ibox I D_root i), M` at
+`ω`-scaled usage `scaleVec (σ * ω) γ_f` and `v : interpIPoly I D_root D env` at linear usage `γ_v`,
+`liftAllIPoly I D_root D env M f v` inhabits `allIPoly I D_root D env M v` with exact usage
+`addVec (scaleVec (σ * ω) γ_f) γ_v`. -/
+theorem liftAllIPoly_typing {σ : Mode} {Γ : Ctx} {γ_f γ_v : Usage}
+    {I : PolyDesc} {D_root D : IPolyDesc} {envTy : List PolyDesc} {env : List Term}
+    {M f v : Term} {l : Nat}
+    (hlen_f : γ_f.length = Γ.length)
+    (hwf_root : wfIPolyDesc I [I] D_root = true)
+    (hwf : wfIPolyDesc I envTy D = true)
+    (henv : EnvTyped Γ envTy env)
+    (hM : HasZeroType (.ibox I D_root (.var 0) :: .box I :: Γ) M (.univ l))
+    (hf : HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_f) f
+      (.pi .zero (.box I) (.pi .one (.ibox I D_root (.var 0)) M)))
+    (hv : HasQTypeM σ Γ γ_v v (interpIPoly I D_root D env)) :
+    HasQTypeM σ Γ (addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_f) γ_v)
+      (liftAllIPoly I D_root D env M f v) (allIPoly I D_root D env M v) := by
+  induction D generalizing Γ γ_f γ_v envTy env M f v with
+  | void =>
+    have hlen_v := hasQTypeM_length hv
+    have hz : SubUsageM σ (zeroVec γ_v.length) (scaleVec (Grade.mul σ.toGrade .omega) γ_f) := by
+      rw [hlen_v, ← hlen_f]; exact zeroVec_subUsage_omegaM γ_f
+    exact HasQTypeM.subUsageM hv (subUsageM_addVec_of_zero_left γ_v hz)
+  | unit =>
+    dsimp only [liftAllIPoly]
+    have hv0 : HasZeroType (.unitTy :: Γ) (.var 0) .unitTy :=
+      HasZeroType.varAt rfl rfl HasQTypeM.unitTy
+    have hC : HasZeroType (.unitTy :: Γ)
+        (allIPoly I D_root .unit (shiftEnv 1 env) (rename (liftRen (liftRen (· + 1))) M) (.var 0))
+        (.univ l) :=
+      allIPoly_wf hwf_root hwf (EnvTyped.weaken0 henv)
+        (by simpa [HasZeroType, zeroVec, rename, liftRen] using
+          hasQTypeM_weaken_under2 (W := .unitTy) hM) hv0
+    have hEqWf : HasZeroType Γ (.eqTy .unitTy .star .star) (.univ 0) :=
+      HasQTypeM.eqTy HasQTypeM.unitTy HasQTypeM.star HasQTypeM.star
+    have hPair : HasQTypeM σ Γ (zeroVec Γ.length)
+        (.pair .zero (.eqTy .unitTy .star .star) .unitTy (.refl .star) .star)
+        (subst0 .star (allIPoly I D_root .unit (shiftEnv 1 env)
+          (rename (liftRen (liftRen (· + 1))) M) (.var 0))) := by
+      have hp := HasQTypeM.pair (σ := σ) (q := .zero) hEqWf HasQTypeM.unitTy
+        (HasQTypeM.refl HasQTypeM.unitTy HasQTypeM.star) HasQTypeM.star
+      simpa [Mode.toGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, allIPoly, subst0, psubst,
+        consSub] using hp
+    have helim := HasQTypeM.unitElim hC hv hPair
+    rw [subst0_allIPoly_var0] at helim
+    have hlen_v := hasQTypeM_length hv
+    have hadd0 : addVec γ_v (zeroVec Γ.length) = γ_v := by rw [← hlen_v]; exact addVec_zero
+    rw [hadd0] at helim
+    have hz : SubUsageM σ (zeroVec γ_v.length) (scaleVec (Grade.mul σ.toGrade .omega) γ_f) := by
+      rw [hlen_v, ← hlen_f]; exact zeroVec_subUsage_omegaM γ_f
+    exact HasQTypeM.subUsageM helim (subUsageM_addVec_of_zero_left γ_v hz)
+  | constBox Q =>
+    dsimp only [liftAllIPoly, allIPoly]
+    have hv0 : HasZeroType Γ v (.box Q) := demote_to_zero hv
+    have hEqCod : HasZeroType (.box Q :: Γ)
+        (.sigma .zero (.eqTy (.box Q) (.var 0) (rename (· + 1) v)) (.box Q)) (.univ 0) := by
+      have hx0 : HasZeroType (.box Q :: Γ) (.var 0) (.box Q) :=
+        HasZeroType.varAt rfl rfl HasQTypeM.box
+      have hEq : HasZeroType (.box Q :: Γ) (.eqTy (.box Q) (.var 0) (rename (· + 1) v)) (.univ 0) :=
+        HasQTypeM.eqTy HasQTypeM.box hx0 (hasQTypeM_weaken0 hv0)
+      simpa [HasZeroType, uMax] using HasQTypeM.sigma hEq HasQTypeM.box
+    have hEqWf : HasZeroType Γ (.eqTy (.box Q) v v) (.univ 0) :=
+      HasQTypeM.eqTy HasQTypeM.box hv0 hv0
+    have hPair : HasQTypeM σ Γ γ_v
+        (.pair .zero (.eqTy (.box Q) v v) (.box Q) (.refl v) v)
+        (subst0 v (.sigma .zero (.eqTy (.box Q) (.var 0) (rename (· + 1) v)) (.box Q))) := by
+      have hp := HasQTypeM.pair (σ := σ) (q := .zero) hEqWf HasQTypeM.box
+        (HasQTypeM.refl HasQTypeM.box hv0) hv
+      have hlen_v := hasQTypeM_length hv
+      have hadd0 : addVec (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec Γ.length)) γ_v = γ_v := by
+        simp only [Grade.mul_zero, scaleVec_zero, zeroVec_length]; rw [← hlen_v]; exact zero_addVec
+      rw [hadd0] at hp
+      have hsub : subst0 v (.sigma .zero (.eqTy (.box Q) (.var 0) (rename (· + 1) v)) (.box Q)) =
+          .sigma .zero (.eqTy (.box Q) v v) (.box Q) := by
+        simp only [subst0, psubst, consSub]; rw [← subst0, subst0_rename_one]
+      rwa [hsub]
+    have his := HasQTypeM.isectIntro HasQTypeM.box hEqCod hv hPair (RConv.refl _)
+    have hlen_v := hasQTypeM_length hv
+    have hz : SubUsageM σ (zeroVec γ_v.length) (scaleVec (Grade.mul σ.toGrade .omega) γ_f) := by
+      rw [hlen_v, ← hlen_f]; exact zeroVec_subUsage_omegaM γ_f
+    exact HasQTypeM.subUsageM his (subUsageM_addVec_of_zero_left γ_v hz)
+  | recVar idx =>
+    dsimp only [liftAllIPoly, allIPoly]
+    have hi : HasZeroType Γ (evalPolyValExpr env I idx) (.box I) := checkPolyBox_sound henv hwf
+    have hf0 := HasQTypeM.app hf (hasZero_to_mulZero hi)
+    have hsc0 : addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_f)
+        (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec Γ.length)) =
+        scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      simp only [Grade.mul_zero, scaleVec_zero, zeroVec_length]
+      rw [← hlen_f, ← scaleVec_length (Grade.mul σ.toGrade .omega) γ_f]; exact addVec_zero
+    rw [hsc0] at hf0
+    have hty0 : subst0 (evalPolyValExpr env I idx) (.pi .one (.ibox I D_root (.var 0)) M) =
+        .pi .one (.ibox I D_root (evalPolyValExpr env I idx))
+          (substAt 1 (evalPolyValExpr env I idx) M) := by
+      simp only [subst0, psubst, consSub, substAt]
+      congr 1; apply psubst_ext; intro j
+      cases j with
+      | zero => rfl
+      | succ j =>
+        cases j with
+        | zero => rfl
+        | succ j =>
+          dsimp only [liftSub, consSub, varSub, substAtSub, rename]
+          rw [ite_eq_right (fun h => by omega), ite_eq_right (fun h => by omega)]
+          rfl
+    rw [hty0] at hf0
+    have hv_m : HasQTypeM (σ.mul (Mode.ofGrade .one)) Γ γ_v v (interpIPoly I D_root (.recVar idx) env) := by
+      cases σ <;> exact hv
+    have happ := HasQTypeM.app hf0 hv_m
+    have hsc : scaleVec (Grade.mul σ.toGrade .one) γ_v = γ_v := by
+      cases σ
+      · rw [zero_mode_usage hv]; simp [Mode.toGrade, Grade.mul]
+      · simp [Mode.toGrade]
+    rw [hsc, subst0_substAt1_eq_subst2] at happ
+    exact happ
+  | existsIdx P_k D ih =>
+    dsimp only [liftAllIPoly]
+    let B_ty := interpIPoly I D_root D (.var 0 :: shiftEnv 1 env)
+    let M₁ := rename (liftRen (liftRen (· + 1))) M
+    let M₂ := rename (liftRen (liftRen (· + 2))) M
+    let env₂ := shiftEnv 2 env
+    let B_ty₂ := interpIPoly I D_root D (.var 0 :: shiftEnv 1 env₂)
+    let Sig₂ := Term.sigma .zero (.box P_k) B_ty₂
+    let vP := Term.pair .zero (.box P_k) B_ty₂ (.var 1) (.var 0)
+    have hB : HasZeroType (.box P_k :: Γ) B_ty (.univ 0) :=
+      interpIPoly_wf_level hwf_root hwf
+        (EnvTyped.cons (HasZeroType.varAt rfl rfl HasQTypeM.box) (EnvTyped.weaken0 henv))
+    have hSig : HasZeroType Γ (.sigma .zero (.box P_k) B_ty) (.univ 0) := by
+      simpa [uMax] using HasQTypeM.sigma HasQTypeM.box hB
+    have hC : HasZeroType (.sigma .zero (.box P_k) B_ty :: Γ)
+        (allIPoly I D_root (.existsIdx P_k D) (shiftEnv 1 env) M₁ (.var 0)) (.univ l) := by
+      have hv0 : HasZeroType (.sigma .zero (.box P_k) B_ty :: Γ) (.var 0)
+          (interpIPoly I D_root (.existsIdx P_k D) (shiftEnv 1 env)) := by
+        have hvar := HasQTypeM.var (σ := .zero) (Γ := .sigma .zero (.box P_k) B_ty :: Γ) (i := 0)
+          (A₀ := .sigma .zero (.box P_k) B_ty) rfl (hasQTypeM_weaken0 hSig)
+        have hren : rename (· + 1) (.sigma .zero (.box P_k) B_ty) =
+            interpIPoly I D_root (.existsIdx P_k D) (shiftEnv 1 env) := by
+          dsimp only [interpIPoly, B_ty, rename]; congr 1
+          rw [rename_interpIPoly]; simp only [List.map_cons, rename, liftRen, shiftEnv, List.map_map]
+          congr 1; congr 1
+          apply List.map_congr_left; intro t _; dsimp only [Function.comp_def]
+          rw [rename_rename, rename_rename]; exact rename_ext t (fun i => by simp [liftRen])
+        simpa [HasZeroType, Mode.toGrade, unitVec_zero_eq_zeroVec, hren] using hvar
+      exact allIPoly_wf hwf_root hwf (EnvTyped.weaken0 henv)
+        (by simpa [HasZeroType, M₁, zeroVec, rename, liftRen] using
+          hasQTypeM_weaken_under2 (W := .sigma .zero (.box P_k) B_ty) hM) hv0
+    let Γ₂ := B_ty :: .box P_k :: Γ
+    have hM₂ : HasZeroType (.ibox I D_root (.var 0) :: .box I :: Γ₂) M₂ (.univ l) := by
+      simpa [HasZeroType, Γ₂, M₂, zeroVec, rename, liftRen] using
+        hasQTypeM_weaken_under2_prefix [B_ty, .box P_k] hM
+    have hv1_zero : HasZeroType Γ₂ (.var 1) (.box P_k) :=
+      HasZeroType.varAt rfl rfl HasQTypeM.box
+    have henv₂ : EnvTyped Γ₂ envTy env₂ := EnvTyped.weaken_prefix [B_ty, .box P_k] henv
+    have hB₂_wf : HasZeroType (.box P_k :: Γ₂) B_ty₂ (.univ 0) :=
+      interpIPoly_wf_level hwf_root hwf
+        (EnvTyped.cons (HasZeroType.varAt rfl rfl HasQTypeM.box) (EnvTyped.weaken0 henv₂))
+    have hSig₂_wf : HasZeroType Γ₂ Sig₂ (.univ 0) := by
+      simpa [Sig₂, uMax] using HasQTypeM.sigma HasQTypeM.box hB₂_wf
+    have hB_ren1 : rename (· + 1) B_ty = interpIPoly I D_root D (.var 1 :: env₂) := by
+      dsimp only [B_ty]; rw [rename_interpIPoly]
+      simp only [List.map_cons, rename, env₂, shiftEnv, List.map_map]
+      congr 1; congr 1
+      apply List.map_congr_left; intro t _; dsimp only [Function.comp_def]; rw [rename_rename]
+    have hv0_one : HasQTypeM σ Γ₂ (Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length)
+        (.var 0) (interpIPoly I D_root D (.var 1 :: env₂)) := by
+      have hvar := HasQTypeM.var (σ := σ) (Γ := Γ₂) (i := 0) (A₀ := B_ty) rfl (hasQTypeM_weaken0 hB)
+      have huv : unitVec Γ₂.length 0 σ.toGrade = Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length := by
+        cases σ <;> rfl
+      rw [hB_ren1, huv] at hvar; exact hvar
+    have hv0_zero : HasZeroType Γ₂ (.var 0) (interpIPoly I D_root D (.var 1 :: env₂)) :=
+      demote_to_zero hv0_one
+    have hB₂_sub : subst0 (.var 1) B_ty₂ = interpIPoly I D_root D (.var 1 :: env₂) := by
+      dsimp only [B_ty₂]; rw [subst0, psubst_interpIPoly]
+      simp only [List.map_cons, subst0_shiftEnv_one]; rfl
+    have hvP_ty : HasZeroType Γ₂ vP Sig₂ := by
+      have hp := HasQTypeM.pair (σ := .zero) (q := .zero) HasQTypeM.box hB₂_wf hv1_zero
+        (hB₂_sub.symm ▸ hv0_zero)
+      simpa [HasZeroType, Mode.toGrade, Grade.mul, scaleVec_zero, addVec_zeroVec] using hp
+    have hAllP_wf := allIPoly_wf hwf_root hwf henv₂ hM₂ hvP_ty
+    obtain ⟨_, _, hPk_wf, hCod1_wf⟩ := sigma_type_inv hAllP_wf
+    have hSub1_eq : subst0 (.var 1)
+        (.sigma .zero B_ty₂
+          (.sigma .zero
+            (.eqTy (rename (· + 2) Sig₂)
+              (.pair .zero (.box P_k) (rename (liftRen (· + 2)) B_ty₂) (.var 1) (.var 0))
+              (rename (· + 2) vP))
+            (allIPoly I D_root D (.var 2 :: shiftEnv 3 env₂) (rename (liftRen (liftRen (· + 3))) M₂) (.var 1)))) =
+        .sigma .zero (interpIPoly I D_root D (.var 1 :: env₂))
+          (.sigma .zero
+            (.eqTy (rename (· + 1) Sig₂)
+              (.pair .zero (.box P_k) (rename (liftRen (· + 1)) B_ty₂) (.var 2) (.var 0))
+              (rename (· + 1) vP))
+            (allIPoly I D_root D (.var 3 :: shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1))) := by
+      have hSig_s : psubst (liftSub (consSub (.var 1) varSub)) (rename (· + 2) Sig₂) = rename (· + 1) Sig₂ := by
+        rw [psubst_rename, rename_eq_psubst]; exact psubst_ext Sig₂ (fun _ => rfl)
+      have hB_s : psubst (liftSub (liftSub (consSub (.var 1) varSub))) (rename (liftRen (· + 2)) B_ty₂) =
+          rename (liftRen (· + 1)) B_ty₂ := by
+        rw [psubst_rename, rename_eq_psubst]; exact psubst_ext B_ty₂ (fun | 0 => rfl | _ + 1 => rfl)
+      have hvP_s : psubst (liftSub (consSub (.var 1) varSub)) (rename (· + 2) vP) = rename (· + 1) vP := by
+        rw [psubst_rename, rename_eq_psubst]; exact psubst_ext vP (fun _ => rfl)
+      simp only [subst0, psubst, psubst_allIPoly, List.map_cons, consSub, liftSub, rename,
+        hSig_s, hB_s, hvP_s, psubst_lift2_shiftEnv (.var 1) env₂, psubst_lift2_M2 (.var 1) M₂]
+      rw [← subst0, hB₂_sub]
+    have hSub1_wf := hSub1_eq ▸ qtt_type_subst_zero hCod1_wf hv1_zero
+    obtain ⟨_, _, hB1_wf, hCod2_wf⟩ := sigma_type_inv hSub1_wf
+    have hSub2_eq : subst0 (.var 0)
+        (.sigma .zero
+          (.eqTy (rename (· + 1) Sig₂)
+            (.pair .zero (.box P_k) (rename (liftRen (· + 1)) B_ty₂) (.var 2) (.var 0))
+            (rename (· + 1) vP))
+          (allIPoly I D_root D (.var 3 :: shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1))) =
+        .sigma .zero (.eqTy Sig₂ vP vP)
+          (allIPoly I D_root D (.var 2 :: shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1)) := by
+      have hB_s : psubst (liftSub (consSub (.var 0) varSub)) (rename (liftRen (· + 1)) B_ty₂) = B_ty₂ := by
+        rw [psubst_rename]; exact psubst_eq_id B_ty₂ (fun | 0 => rfl | _ + 1 => rfl)
+      simp only [subst0, psubst, psubst_allIPoly, List.map_cons, consSub, liftSub, rename, varSub,
+        hB_s, psubst_lift1_shiftEnv (.var 0) env₂, psubst_lift_M2 (.var 0) M₂]
+      rw [← subst0, subst0_rename_one, ← subst0, subst0_rename_one]
+    have hSub2_wf := hSub2_eq ▸ qtt_type_subst_zero hCod2_wf hv0_zero
+    obtain ⟨_, _, hEqP_wf, hCod3_wf⟩ := sigma_type_inv hSub2_wf
+    have hSub3_eq : subst0 (.refl vP)
+        (allIPoly I D_root D (.var 2 :: shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1)) =
+        allIPoly I D_root D (.var 1 :: env₂) M₂ (.var 0) := by
+      simp only [subst0, psubst_allIPoly, List.map_cons, psubst, consSub, varSub,
+        subst0_shiftEnv_one, psubst_lift2_rename2]
+    have hf2 : HasQTypeM σ Γ₂ (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: .zero :: γ_f))
+        (rename (· + 2) f) (.pi .zero (.box I) (.pi .one (.ibox I D_root (.var 0)) M₂)) := by
+      have hw := hasQTypeM_weaken_prefix [B_ty, .box P_k] hf
+      simpa [List.length_cons, List.length_nil, zeroVec, List.cons_append, List.nil_append,
+        rename, liftRen, scaleVec, M₂] using hw
+    have hlift := ih (by simp [Γ₂, hlen_f]) hwf (EnvTyped.cons hv1_zero henv₂) hM₂ hf2 hv0_one
+    have hm_vec : addVec (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: .zero :: γ_f))
+        (Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length) =
+        Grade.mul σ.toGrade .one :: .zero :: scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_f, ← scaleVec_length (Grade.mul σ.toGrade .omega) γ_f]; exact addVec_zero
+    rw [hm_vec] at hlift
+    have hP3 := HasQTypeM.pair (σ := σ) (q := .zero) hEqP_wf hCod3_wf
+      (HasQTypeM.refl hSig₂_wf hvP_ty) (hSub3_eq.symm ▸ hlift)
+    have hP2 := HasQTypeM.pair (σ := σ) (q := .zero) hB1_wf hCod2_wf
+      (hasZero_to_mulZero hv0_zero) (hSub2_eq.symm ▸ hP3)
+    have hP1 := HasQTypeM.pair (σ := σ) (q := .zero) hPk_wf hCod1_wf
+      (hasZero_to_mulZero hv1_zero) (hSub1_eq.symm ▸ hP2)
+    have hP_vec : addVec (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec Γ₂.length))
+        (addVec (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec Γ₂.length))
+          (addVec (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec Γ₂.length))
+            (Grade.mul σ.toGrade .one :: .zero :: scaleVec (Grade.mul σ.toGrade .omega) γ_f))) =
+        Grade.mul σ.toGrade .one :: Grade.mul (Grade.mul σ.toGrade .one) .zero ::
+          scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      simp only [Grade.mul_zero, scaleVec_zero, zeroVec_length, Γ₂, List.length_cons]
+      have hlen_r : (Grade.mul σ.toGrade .one :: .zero ::
+          scaleVec (Grade.mul σ.toGrade .omega) γ_f).length = Γ.length + 1 + 1 := by simp [hlen_f]
+      rw [← hlen_r, zero_addVec, zero_addVec, zero_addVec]
+    rw [hP_vec] at hP1
+    change HasQTypeM σ Γ₂ _ _ (allIPoly I D_root (.existsIdx P_k D) env₂ M₂ vP) at hP1
+    rw [← pairMotive_allIPoly_exists] at hP1
+    have hlet := HasQTypeM.letPair (by decide : Grade.one ≠ .zero) HasQTypeM.box hB hC hv hP1
+    rw [subst0_allIPoly_var0] at hlet
+    have hsc : scaleVec (Grade.mul σ.toGrade .one) γ_v = γ_v := by
+      cases σ
+      · rw [zero_mode_usage hv]; simp [Mode.toGrade, Grade.mul]
+      · simp [Mode.toGrade]
+    rw [hsc, addVec_comm (by simp [hasQTypeM_length hv, hlen_f])] at hlet
+    exact hlet
+  | guardEq lhs rhs D ih =>
+    simp only [wfIPolyDesc, Bool.and_eq_true] at hwf
+    rcases hwf with ⟨⟨hl, hr⟩, hD⟩
+    dsimp only [liftAllIPoly]
+    let Eq_ty := Term.eqTy (.box I) (evalPolyValExpr env I lhs) (evalPolyValExpr env I rhs)
+    let B_ty := interpIPoly I D_root D (shiftEnv 1 env)
+    let M₁ := rename (liftRen (liftRen (· + 1))) M
+    let M₂ := rename (liftRen (liftRen (· + 2))) M
+    let env₂ := shiftEnv 2 env
+    let Eq_ty₂ := Term.eqTy (.box I) (evalPolyValExpr env₂ I lhs) (evalPolyValExpr env₂ I rhs)
+    let B_ty₂ := interpIPoly I D_root D (shiftEnv 1 env₂)
+    let Sig₂ := Term.sigma .zero Eq_ty₂ B_ty₂
+    let vP := Term.pair .zero Eq_ty₂ B_ty₂ (.var 1) (.var 0)
+    have hEq_ty : HasZeroType Γ Eq_ty (.univ 0) :=
+      HasQTypeM.eqTy HasQTypeM.box (checkPolyBox_sound henv hl) (checkPolyBox_sound henv hr)
+    have hB : HasZeroType (Eq_ty :: Γ) B_ty (.univ 0) :=
+      interpIPoly_wf_level hwf_root hD (EnvTyped.weaken0 henv)
+    have hSig : HasZeroType Γ (.sigma .zero Eq_ty B_ty) (.univ 0) := by
+      simpa [uMax] using HasQTypeM.sigma hEq_ty hB
+    have hC : HasZeroType (.sigma .zero Eq_ty B_ty :: Γ)
+        (allIPoly I D_root (.guardEq lhs rhs D) (shiftEnv 1 env) M₁ (.var 0)) (.univ l) := by
+      have hv0 : HasZeroType (.sigma .zero Eq_ty B_ty :: Γ) (.var 0)
+          (interpIPoly I D_root (.guardEq lhs rhs D) (shiftEnv 1 env)) := by
+        have hvar := HasQTypeM.var (σ := .zero) (Γ := .sigma .zero Eq_ty B_ty :: Γ) (i := 0)
+          (A₀ := .sigma .zero Eq_ty B_ty) rfl (hasQTypeM_weaken0 hSig)
+        have hren : rename (· + 1) (.sigma .zero Eq_ty B_ty) =
+            interpIPoly I D_root (.guardEq lhs rhs D) (shiftEnv 1 env) := by
+          dsimp only [interpIPoly, Eq_ty, B_ty, rename]
+          rw [rename_evalPolyValExpr, rename_evalPolyValExpr, rename_interpIPoly]
+          simp only [shiftEnv, List.map_map]; congr 2
+          apply List.map_congr_left; intro t _; dsimp only [Function.comp_def]
+          rw [rename_rename, rename_rename]; exact rename_ext t (fun i => by simp [liftRen])
+        simpa [HasZeroType, Mode.toGrade, unitVec_zero_eq_zeroVec, hren] using hvar
+      exact allIPoly_wf hwf_root (by simp [wfIPolyDesc, hl, hr, hD]) (EnvTyped.weaken0 henv)
+        (by simpa [HasZeroType, M₁, zeroVec, rename, liftRen] using
+          hasQTypeM_weaken_under2 (W := .sigma .zero Eq_ty B_ty) hM) hv0
+    let Γ₂ := B_ty :: Eq_ty :: Γ
+    have hM₂ : HasZeroType (.ibox I D_root (.var 0) :: .box I :: Γ₂) M₂ (.univ l) := by
+      simpa [HasZeroType, Γ₂, M₂, zeroVec, rename, liftRen] using
+        hasQTypeM_weaken_under2_prefix [B_ty, Eq_ty] hM
+    have henv₂ : EnvTyped Γ₂ envTy env₂ := EnvTyped.weaken_prefix [B_ty, Eq_ty] henv
+    have hEq_ty₂_eq : rename (· + 2) Eq_ty = Eq_ty₂ := by
+      dsimp only [Eq_ty, Eq_ty₂, rename]; rw [rename_evalPolyValExpr, rename_evalPolyValExpr]; rfl
+    have hEq_ty₂ : HasZeroType Γ₂ Eq_ty₂ (.univ 0) :=
+      hEq_ty₂_eq ▸ hasQTypeM_weaken_prefix [B_ty, Eq_ty] hEq_ty
+    have hv1_zero : HasZeroType Γ₂ (.var 1) Eq_ty₂ :=
+      HasZeroType.varAt rfl hEq_ty₂_eq hEq_ty₂
+    have hB₂_wf : HasZeroType (Eq_ty₂ :: Γ₂) B_ty₂ (.univ 0) :=
+      interpIPoly_wf_level hwf_root hD (EnvTyped.weaken0 henv₂)
+    have hSig₂_wf : HasZeroType Γ₂ Sig₂ (.univ 0) := by
+      simpa [Sig₂, uMax] using HasQTypeM.sigma hEq_ty₂ hB₂_wf
+    have hB_ren1 : rename (· + 1) B_ty = interpIPoly I D_root D env₂ := by
+      dsimp only [B_ty]; rw [rename_interpIPoly]
+      simp only [env₂, shiftEnv, List.map_map]
+      congr 1; apply List.map_congr_left; intro t _; dsimp only [Function.comp_def]; rw [rename_rename]
+    have hv0_one : HasQTypeM σ Γ₂ (Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length)
+        (.var 0) (interpIPoly I D_root D env₂) := by
+      have hvar := HasQTypeM.var (σ := σ) (Γ := Γ₂) (i := 0) (A₀ := B_ty) rfl (hasQTypeM_weaken0 hB)
+      have huv : unitVec Γ₂.length 0 σ.toGrade = Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length := by
+        cases σ <;> rfl
+      rw [hB_ren1, huv] at hvar; exact hvar
+    have hv0_zero : HasZeroType Γ₂ (.var 0) (interpIPoly I D_root D env₂) := demote_to_zero hv0_one
+    have hB₂_sub : subst0 (.var 1) B_ty₂ = interpIPoly I D_root D env₂ := by
+      dsimp only [B_ty₂]; rw [subst0, psubst_interpIPoly, subst0_shiftEnv_one]
+    have hvP_ty : HasZeroType Γ₂ vP Sig₂ := by
+      have hp := HasQTypeM.pair (σ := .zero) (q := .zero) hEq_ty₂ hB₂_wf hv1_zero
+        (hB₂_sub.symm ▸ hv0_zero)
+      simpa [HasZeroType, Mode.toGrade, Grade.mul, scaleVec_zero, addVec_zeroVec] using hp
+    have hAllP_wf := allIPoly_wf (D := .guardEq lhs rhs D) hwf_root (by simp [wfIPolyDesc, hl, hr, hD]) henv₂ hM₂ hvP_ty
+    obtain ⟨_, _, hEq2_wf, hCod1_wf⟩ := sigma_type_inv hAllP_wf
+    have hSub1_eq : subst0 (.var 1)
+        (.sigma .zero B_ty₂
+          (.sigma .zero
+            (.eqTy (rename (· + 2) Sig₂)
+              (.pair .zero (rename (· + 2) Eq_ty₂) (rename (liftRen (· + 2)) B_ty₂) (.var 1) (.var 0))
+              (rename (· + 2) vP))
+            (allIPoly I D_root D (shiftEnv 3 env₂) (rename (liftRen (liftRen (· + 3))) M₂) (.var 1)))) =
+        .sigma .zero (interpIPoly I D_root D env₂)
+          (.sigma .zero
+            (.eqTy (rename (· + 1) Sig₂)
+              (.pair .zero (rename (· + 1) Eq_ty₂) (rename (liftRen (· + 1)) B_ty₂) (.var 2) (.var 0))
+              (rename (· + 1) vP))
+            (allIPoly I D_root D (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1))) := by
+      have hSig_s : psubst (liftSub (consSub (.var 1) varSub)) (rename (· + 2) Sig₂) = rename (· + 1) Sig₂ := by
+        rw [psubst_rename, rename_eq_psubst]; exact psubst_ext Sig₂ (fun _ => rfl)
+      have hEq_s : psubst (liftSub (consSub (.var 1) varSub)) (rename (· + 2) Eq_ty₂) = rename (· + 1) Eq_ty₂ := by
+        rw [psubst_rename, rename_eq_psubst]; exact psubst_ext Eq_ty₂ (fun _ => rfl)
+      have hB_s : psubst (liftSub (liftSub (consSub (.var 1) varSub))) (rename (liftRen (· + 2)) B_ty₂) =
+          rename (liftRen (· + 1)) B_ty₂ := by
+        rw [psubst_rename, rename_eq_psubst]; exact psubst_ext B_ty₂ (fun | 0 => rfl | _ + 1 => rfl)
+      have hvP_s : psubst (liftSub (consSub (.var 1) varSub)) (rename (· + 2) vP) = rename (· + 1) vP := by
+        rw [psubst_rename, rename_eq_psubst]; exact psubst_ext vP (fun _ => rfl)
+      simp only [subst0, psubst, psubst_allIPoly, consSub, liftSub, rename,
+        hSig_s, hEq_s, hB_s, hvP_s, psubst_lift2_shiftEnv (.var 1) env₂, psubst_lift2_M2 (.var 1) M₂]
+      rw [← subst0, hB₂_sub]
+    have hSub1_wf := hSub1_eq ▸ qtt_type_subst_zero hCod1_wf hv1_zero
+    obtain ⟨_, _, hB1_wf, hCod2_wf⟩ := sigma_type_inv hSub1_wf
+    have hSub2_eq : subst0 (.var 0)
+        (.sigma .zero
+          (.eqTy (rename (· + 1) Sig₂)
+            (.pair .zero (rename (· + 1) Eq_ty₂) (rename (liftRen (· + 1)) B_ty₂) (.var 2) (.var 0))
+            (rename (· + 1) vP))
+          (allIPoly I D_root D (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1))) =
+        .sigma .zero (.eqTy Sig₂ vP vP)
+          (allIPoly I D_root D (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1)) := by
+      have hB_s : psubst (liftSub (consSub (.var 0) varSub)) (rename (liftRen (· + 1)) B_ty₂) = B_ty₂ := by
+        rw [psubst_rename]; exact psubst_eq_id B_ty₂ (fun | 0 => rfl | _ + 1 => rfl)
+      simp only [subst0, psubst, psubst_allIPoly, consSub, liftSub, rename, varSub,
+        hB_s, psubst_lift1_shiftEnv (.var 0) env₂, psubst_lift_M2 (.var 0) M₂]
+      rw [← subst0, subst0_rename_one, ← subst0, subst0_rename_one, ← subst0, subst0_rename_one]
+    have hSub2_wf := hSub2_eq ▸ qtt_type_subst_zero hCod2_wf hv0_zero
+    obtain ⟨_, _, hEqP_wf, hCod3_wf⟩ := sigma_type_inv hSub2_wf
+    have hSub3_eq : subst0 (.refl vP)
+        (allIPoly I D_root D (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1)) =
+        allIPoly I D_root D env₂ M₂ (.var 0) := by
+      simp only [subst0, psubst_allIPoly, psubst, consSub, varSub,
+        subst0_shiftEnv_one, psubst_lift2_rename2]
+    have hf2 : HasQTypeM σ Γ₂ (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: .zero :: γ_f))
+        (rename (· + 2) f) (.pi .zero (.box I) (.pi .one (.ibox I D_root (.var 0)) M₂)) := by
+      have hw := hasQTypeM_weaken_prefix [B_ty, Eq_ty] hf
+      simpa [List.length_cons, List.length_nil, zeroVec, List.cons_append, List.nil_append,
+        rename, liftRen, scaleVec, M₂] using hw
+    have hlift := ih (by simp [Γ₂, hlen_f]) hD henv₂ hM₂ hf2 hv0_one
+    have hm_vec : addVec (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: .zero :: γ_f))
+        (Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length) =
+        Grade.mul σ.toGrade .one :: .zero :: scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_f, ← scaleVec_length (Grade.mul σ.toGrade .omega) γ_f]; exact addVec_zero
+    rw [hm_vec] at hlift
+    have hP3 := HasQTypeM.pair (σ := σ) (q := .zero) hEqP_wf hCod3_wf
+      (HasQTypeM.refl hSig₂_wf hvP_ty) (hSub3_eq.symm ▸ hlift)
+    have hP2 := HasQTypeM.pair (σ := σ) (q := .zero) hB1_wf hCod2_wf
+      (hasZero_to_mulZero hv0_zero) (hSub2_eq.symm ▸ hP3)
+    have hP1 := HasQTypeM.pair (σ := σ) (q := .zero) hEq2_wf hCod1_wf
+      (hasZero_to_mulZero hv1_zero) (hSub1_eq.symm ▸ hP2)
+    have hP_vec : addVec (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec Γ₂.length))
+        (addVec (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec Γ₂.length))
+          (addVec (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec Γ₂.length))
+            (Grade.mul σ.toGrade .one :: .zero :: scaleVec (Grade.mul σ.toGrade .omega) γ_f))) =
+        Grade.mul σ.toGrade .one :: Grade.mul (Grade.mul σ.toGrade .one) .zero ::
+          scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      simp only [Grade.mul_zero, scaleVec_zero, zeroVec_length, Γ₂, List.length_cons]
+      have hlen_r : (Grade.mul σ.toGrade .one :: .zero ::
+          scaleVec (Grade.mul σ.toGrade .omega) γ_f).length = Γ.length + 1 + 1 := by simp [hlen_f]
+      rw [← hlen_r, zero_addVec, zero_addVec, zero_addVec]
+    rw [hP_vec] at hP1
+    change HasQTypeM σ Γ₂ _ _ (allIPoly I D_root (.guardEq lhs rhs D) env₂ M₂ vP) at hP1
+    rw [← pairMotive_allIPoly_guard] at hP1
+    have hlet := HasQTypeM.letPair (by decide : Grade.one ≠ .zero) hEq_ty hB hC hv hP1
+    rw [subst0_allIPoly_var0] at hlet
+    have hsc : scaleVec (Grade.mul σ.toGrade .one) γ_v = γ_v := by
+      cases σ
+      · rw [zero_mode_usage hv]; simp [Mode.toGrade, Grade.mul]
+      · simp [Mode.toGrade]
+    rw [hsc, addVec_comm (by simp [hasQTypeM_length hv, hlen_f])] at hlet
+    exact hlet
+  | sum D₁ D₂ ih₁ ih₂ =>
+    simp only [wfIPolyDesc, Bool.and_eq_true] at hwf
+    rcases hwf with ⟨hwf₁, hwf₂⟩
+    dsimp only [liftAllIPoly]
+    let A₁ := interpIPoly I D_root D₁ env
+    let A₂ := interpIPoly I D_root D₂ env
+    let env₁ := shiftEnv 1 env
+    let M₁ := rename (liftRen (liftRen (· + 1))) M
+    let A₁₁ := interpIPoly I D_root D₁ env₁
+    let A₂₁ := interpIPoly I D_root D₂ env₁
+    let S₁ := Term.sumTy A₁₁ A₂₁
+    let vL := Term.inl A₁₁ A₂₁ (.var 0)
+    let vR := Term.inr A₁₁ A₂₁ (.var 0)
+    have hA₁ : HasZeroType Γ A₁ (.univ 0) := interpIPoly_wf_level hwf_root hwf₁ henv
+    have hA₂ : HasZeroType Γ A₂ (.univ 0) := interpIPoly_wf_level hwf_root hwf₂ henv
+    have hS : HasZeroType Γ (.sumTy A₁ A₂) (.univ 0) := by simpa [uMax] using HasQTypeM.sumTy hA₁ hA₂
+    have hC : HasZeroType (.sumTy A₁ A₂ :: Γ) (allIPoly I D_root (.sum D₁ D₂) env₁ M₁ (.var 0)) (.univ l) := by
+      have hv0 : HasZeroType (.sumTy A₁ A₂ :: Γ) (.var 0) (.sumTy A₁₁ A₂₁) := by
+        have hvar := HasQTypeM.var (σ := .zero) (Γ := .sumTy A₁ A₂ :: Γ) (i := 0)
+          (A₀ := .sumTy A₁ A₂) rfl (hasQTypeM_weaken0 hS)
+        simpa [HasZeroType, Mode.toGrade, unitVec_zero_eq_zeroVec, A₁, A₂, A₁₁, A₂₁, env₁, shiftEnv,
+          rename, rename_interpIPoly] using hvar
+      exact allIPoly_wf hwf_root (by simp [wfIPolyDesc, hwf₁, hwf₂]) (EnvTyped.weaken0 henv)
+        (by simpa [HasZeroType, M₁, zeroVec, rename, liftRen] using
+          hasQTypeM_weaken_under2 (W := .sumTy A₁ A₂) hM) hv0
+    have hmap_vec : addVec (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: γ_f))
+        (Grade.mul σ.toGrade .one :: zeroVec Γ.length) =
+        Grade.mul σ.toGrade .one :: scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 1; rw [← hlen_f, ← scaleVec_length (Grade.mul σ.toGrade .omega) γ_f]; exact addVec_zero
+    have hL_vec : ∀ W : Term, addVec (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec (W :: Γ).length))
+        (addVec (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec (W :: Γ).length))
+          (Grade.mul σ.toGrade .one :: scaleVec (Grade.mul σ.toGrade .omega) γ_f)) =
+        Grade.mul σ.toGrade .one :: scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      intro W
+      simp only [Grade.mul_zero, scaleVec_zero, zeroVec_length, List.length_cons]
+      have hlen_r : (Grade.mul σ.toGrade .one :: scaleVec (Grade.mul σ.toGrade .omega) γ_f).length =
+          Γ.length + 1 := by simp [hlen_f]
+      rw [← hlen_r, zero_addVec, zero_addVec]
+    -- Left branch in `A₁ :: Γ`
+    have henv₁L : EnvTyped (A₁ :: Γ) envTy env₁ := EnvTyped.weaken0 henv
+    have hM₁L : HasZeroType (.ibox I D_root (.var 0) :: .box I :: A₁ :: Γ) M₁ (.univ l) := by
+      simpa [HasZeroType, M₁, zeroVec, rename, liftRen] using hasQTypeM_weaken_under2 (W := A₁) hM
+    have hA₁₁L := interpIPoly_wf_level hwf_root hwf₁ henv₁L
+    have hA₂₁L := interpIPoly_wf_level hwf_root hwf₂ henv₁L
+    have hS₁L : HasZeroType (A₁ :: Γ) S₁ (.univ 0) := by simpa [HasZeroType, S₁, uMax] using HasQTypeM.sumTy hA₁₁L hA₂₁L
+    have hx0L_one : HasQTypeM σ (A₁ :: Γ) (Grade.mul σ.toGrade .one :: zeroVec Γ.length) (.var 0) A₁₁ := by
+      have hvar := HasQTypeM.var (σ := σ) (Γ := A₁ :: Γ) (i := 0) (A₀ := A₁) rfl (hasQTypeM_weaken0 hA₁)
+      have huv : unitVec (Γ.length + 1) 0 σ.toGrade = Grade.mul σ.toGrade .one :: zeroVec Γ.length := by
+        cases σ <;> rfl
+      simpa [A₁, A₁₁, env₁, shiftEnv, rename_interpIPoly, huv] using hvar
+    have hx0L_zero := demote_to_zero hx0L_one
+    have hvL_ty : HasZeroType (A₁ :: Γ) vL S₁ := HasQTypeM.inl hA₁₁L hA₂₁L hx0L_zero
+    have hAllL_wf := allIPoly_wf (D := .sum D₁ D₂) hwf_root (by simp [wfIPolyDesc, hwf₁, hwf₂]) henv₁L hM₁L hvL_ty
+    obtain ⟨_, _, hLSig_wf, hRSig_wf⟩ := sumTy_type_inv hAllL_wf
+    obtain ⟨_, _, hA1_wf, hLcod_wf⟩ := sigma_type_inv hLSig_wf
+    have hSubL_eq : subst0 (.var 0) (.sigma .zero
+        (.eqTy (rename (· + 1) S₁)
+          (.inl (rename (· + 1) A₁₁) (rename (· + 1) A₂₁) (.var 0)) (rename (· + 1) vL))
+        (allIPoly I D_root D₁ (shiftEnv 2 env₁) (rename (liftRen (liftRen (· + 2))) M₁) (.var 1))) =
+        .sigma .zero (.eqTy S₁ vL vL)
+          (allIPoly I D_root D₁ (shiftEnv 1 env₁) (rename (liftRen (liftRen (· + 1))) M₁) (.var 1)) := by
+      simp only [subst0, psubst, psubst_allIPoly, consSub, liftSub, rename,
+        psubst_lift1_shiftEnv (.var 0) env₁, psubst_lift_M2 (.var 0) M₁]
+      rw [← subst0, subst0_rename_one, ← subst0, subst0_rename_one, ← subst0, subst0_rename_one,
+        ← subst0, subst0_rename_one]
+    have hSubL_wf := hSubL_eq ▸ qtt_type_subst_zero hLcod_wf hx0L_zero
+    obtain ⟨_, _, hEqL_wf, hAll1L_cod_wf⟩ := sigma_type_inv hSubL_wf
+    have hf1L : HasQTypeM σ (A₁ :: Γ) (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: γ_f))
+        (rename (· + 1) f) (.pi .zero (.box I) (.pi .one (.ibox I D_root (.var 0)) M₁)) := by
+      have hw := hasQTypeM_weaken0 (W := A₁) hf
+      simpa [scaleVec, rename, liftRen, M₁] using hw
+    have hliftL := ih₁ (by simp [hlen_f]) hwf₁ henv₁L hM₁L hf1L hx0L_one
+    rw [hmap_vec] at hliftL
+    have hSubReflL : subst0 (.refl vL)
+        (allIPoly I D_root D₁ (shiftEnv 1 env₁) (rename (liftRen (liftRen (· + 1))) M₁) (.var 1)) =
+        allIPoly I D_root D₁ env₁ M₁ (.var 0) := by
+      simp only [subst0, psubst_allIPoly, psubst, consSub, varSub, subst0_shiftEnv_one, psubst_lift2_rename2]
+    have hPairL_in := HasQTypeM.pair (σ := σ) (q := .zero) hEqL_wf hAll1L_cod_wf
+      (HasQTypeM.refl hS₁L hvL_ty) (hSubReflL.symm ▸ hliftL)
+    have hPairL_out := HasQTypeM.pair (σ := σ) (q := .zero) hA1_wf hLcod_wf
+      (hasZero_to_mulZero hx0L_zero) (hSubL_eq.symm ▸ hPairL_in)
+    rw [hL_vec A₁] at hPairL_out
+    have hLeftBr := HasQTypeM.inl hLSig_wf hRSig_wf hPairL_out
+    change HasQTypeM σ (A₁ :: Γ) _ _ (allIPoly I D_root (.sum D₁ D₂) env₁ M₁ vL) at hLeftBr
+    rw [← inlMotive_allIPoly] at hLeftBr
+    -- Right branch in `A₂ :: Γ`
+    have henv₁R : EnvTyped (A₂ :: Γ) envTy env₁ := EnvTyped.weaken0 henv
+    have hM₁R : HasZeroType (.ibox I D_root (.var 0) :: .box I :: A₂ :: Γ) M₁ (.univ l) := by
+      simpa [HasZeroType, M₁, zeroVec, rename, liftRen] using hasQTypeM_weaken_under2 (W := A₂) hM
+    have hA₁₁R := interpIPoly_wf_level hwf_root hwf₁ henv₁R
+    have hA₂₁R := interpIPoly_wf_level hwf_root hwf₂ henv₁R
+    have hS₁R : HasZeroType (A₂ :: Γ) S₁ (.univ 0) := by simpa [HasZeroType, S₁, uMax] using HasQTypeM.sumTy hA₁₁R hA₂₁R
+    have hx0R_one : HasQTypeM σ (A₂ :: Γ) (Grade.mul σ.toGrade .one :: zeroVec Γ.length) (.var 0) A₂₁ := by
+      have hvar := HasQTypeM.var (σ := σ) (Γ := A₂ :: Γ) (i := 0) (A₀ := A₂) rfl (hasQTypeM_weaken0 hA₂)
+      have huv : unitVec (Γ.length + 1) 0 σ.toGrade = Grade.mul σ.toGrade .one :: zeroVec Γ.length := by
+        cases σ <;> rfl
+      simpa [A₂, A₂₁, env₁, shiftEnv, rename_interpIPoly, huv] using hvar
+    have hx0R_zero := demote_to_zero hx0R_one
+    have hvR_ty : HasZeroType (A₂ :: Γ) vR S₁ := HasQTypeM.inr hA₁₁R hA₂₁R hx0R_zero
+    have hAllR_wf := allIPoly_wf (D := .sum D₁ D₂) hwf_root (by simp [wfIPolyDesc, hwf₁, hwf₂]) henv₁R hM₁R hvR_ty
+    obtain ⟨_, _, hLSigR_wf, hRSigR_wf⟩ := sumTy_type_inv hAllR_wf
+    obtain ⟨_, _, hA2_wf, hRcod_wf⟩ := sigma_type_inv hRSigR_wf
+    have hSubR_eq : subst0 (.var 0) (.sigma .zero
+        (.eqTy (rename (· + 1) S₁)
+          (.inr (rename (· + 1) A₁₁) (rename (· + 1) A₂₁) (.var 0)) (rename (· + 1) vR))
+        (allIPoly I D_root D₂ (shiftEnv 2 env₁) (rename (liftRen (liftRen (· + 2))) M₁) (.var 1))) =
+        .sigma .zero (.eqTy S₁ vR vR)
+          (allIPoly I D_root D₂ (shiftEnv 1 env₁) (rename (liftRen (liftRen (· + 1))) M₁) (.var 1)) := by
+      simp only [subst0, psubst, psubst_allIPoly, consSub, liftSub, rename,
+        psubst_lift1_shiftEnv (.var 0) env₁, psubst_lift_M2 (.var 0) M₁]
+      rw [← subst0, subst0_rename_one, ← subst0, subst0_rename_one, ← subst0, subst0_rename_one,
+        ← subst0, subst0_rename_one]
+    have hSubR_wf := hSubR_eq ▸ qtt_type_subst_zero hRcod_wf hx0R_zero
+    obtain ⟨_, _, hEqR_wf, hAll2R_cod_wf⟩ := sigma_type_inv hSubR_wf
+    have hf1R : HasQTypeM σ (A₂ :: Γ) (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: γ_f))
+        (rename (· + 1) f) (.pi .zero (.box I) (.pi .one (.ibox I D_root (.var 0)) M₁)) := by
+      have hw := hasQTypeM_weaken0 (W := A₂) hf
+      simpa [scaleVec, rename, liftRen, M₁] using hw
+    have hliftR := ih₂ (by simp [hlen_f]) hwf₂ henv₁R hM₁R hf1R hx0R_one
+    rw [hmap_vec] at hliftR
+    have hSubReflR : subst0 (.refl vR)
+        (allIPoly I D_root D₂ (shiftEnv 1 env₁) (rename (liftRen (liftRen (· + 1))) M₁) (.var 1)) =
+        allIPoly I D_root D₂ env₁ M₁ (.var 0) := by
+      simp only [subst0, psubst_allIPoly, psubst, consSub, varSub, subst0_shiftEnv_one, psubst_lift2_rename2]
+    have hPairR_in := HasQTypeM.pair (σ := σ) (q := .zero) hEqR_wf hAll2R_cod_wf
+      (HasQTypeM.refl hS₁R hvR_ty) (hSubReflR.symm ▸ hliftR)
+    have hPairR_out := HasQTypeM.pair (σ := σ) (q := .zero) hA2_wf hRcod_wf
+      (hasZero_to_mulZero hx0R_zero) (hSubR_eq.symm ▸ hPairR_in)
+    rw [hL_vec A₂] at hPairR_out
+    have hRightBr := HasQTypeM.inr hLSigR_wf hRSigR_wf hPairR_out
+    change HasQTypeM σ (A₂ :: Γ) _ _ (allIPoly I D_root (.sum D₁ D₂) env₁ M₁ vR) at hRightBr
+    rw [← inrMotive_allIPoly] at hRightBr
+    have hcase := HasQTypeM.caseSum (by decide : Grade.one ≠ .zero) hA₁ hA₂ hC hv hLeftBr hRightBr
+    rw [subst0_allIPoly_var0] at hcase
+    have hsc : scaleVec (Grade.mul σ.toGrade .one) γ_v = γ_v := by
+      cases σ
+      · rw [zero_mode_usage hv]; simp [Mode.toGrade, Grade.mul]
+      · simp [Mode.toGrade]
+    rw [hsc, addVec_comm (by simp [hasQTypeM_length hv, hlen_f])] at hcase
+    exact hcase
+  | prod D₁ D₂ ih₁ ih₂ =>
+    simp only [wfIPolyDesc, Bool.and_eq_true] at hwf
+    rcases hwf with ⟨hwf₁, hwf₂⟩
+    dsimp only [liftAllIPoly]
+    let A₁ := interpIPoly I D_root D₁ env
+    let A₂ := interpIPoly I D_root D₂ env
+    let env₁ := shiftEnv 1 env
+    let M₁ := rename (liftRen (liftRen (· + 1))) M
+    let env₂ := shiftEnv 2 env
+    let M₂ := rename (liftRen (liftRen (· + 2))) M
+    let A₁₂ := interpIPoly I D_root D₁ env₂
+    let A₂₂ := interpIPoly I D_root D₂ env₂
+    let Pr₂ := Term.sigma .one A₁₂ (rename (· + 1) A₂₂)
+    let vP := Term.pair .one A₁₂ (rename (· + 1) A₂₂) (.var 1) (.var 0)
+    have hA₁ : HasZeroType Γ A₁ (.univ 0) := interpIPoly_wf_level hwf_root hwf₁ henv
+    have hA₂ : HasZeroType Γ A₂ (.univ 0) := interpIPoly_wf_level hwf_root hwf₂ henv
+    have hPr : HasZeroType Γ (.sigma .one A₁ (rename (· + 1) A₂)) (.univ 0) := by
+      simpa [uMax] using HasQTypeM.sigma hA₁ (hasQTypeM_weaken0 hA₂)
+    have hC : HasZeroType (.sigma .one A₁ (rename (· + 1) A₂) :: Γ)
+        (allIPoly I D_root (.prod D₁ D₂) env₁ M₁ (.var 0)) (.univ l) := by
+      have hv0 : HasZeroType (.sigma .one A₁ (rename (· + 1) A₂) :: Γ) (.var 0)
+          (.sigma .one (interpIPoly I D_root D₁ env₁) (rename (· + 1) (interpIPoly I D_root D₂ env₁))) := by
+        have hvar := HasQTypeM.var (σ := .zero) (Γ := .sigma .one A₁ (rename (· + 1) A₂) :: Γ)
+          (i := 0) (A₀ := .sigma .one A₁ (rename (· + 1) A₂)) rfl (hasQTypeM_weaken0 hPr)
+        have hren : rename (liftRen (· + 1)) (rename (· + 1) A₂) =
+            rename (· + 1) (interpIPoly I D_root D₂ env₁) := by
+          dsimp only [A₂, env₁, shiftEnv]
+          rw [← rename_interpIPoly, rename_rename, rename_rename]
+          exact rename_ext _ (fun _ => rfl)
+        simpa [HasZeroType, Mode.toGrade, unitVec_zero_eq_zeroVec, A₁, env₁, shiftEnv,
+          rename, rename_interpIPoly, hren] using hvar
+      exact allIPoly_wf hwf_root (by simp [wfIPolyDesc, hwf₁, hwf₂]) (EnvTyped.weaken0 henv)
+        (by simpa [HasZeroType, M₁, zeroVec, rename, liftRen] using
+          hasQTypeM_weaken_under2 (W := .sigma .one A₁ (rename (· + 1) A₂)) hM) hv0
+    let Γ₂ := rename (· + 1) A₂ :: A₁ :: Γ
+    have henv₂ : EnvTyped Γ₂ envTy env₂ := EnvTyped.weaken_prefix [rename (· + 1) A₂, A₁] henv
+    have hM₂ : HasZeroType (.ibox I D_root (.var 0) :: .box I :: Γ₂) M₂ (.univ l) := by
+      simpa [HasZeroType, Γ₂, M₂, zeroVec, rename, liftRen] using
+        hasQTypeM_weaken_under2_prefix [rename (· + 1) A₂, A₁] hM
+    have hA₁₂ := interpIPoly_wf_level hwf_root hwf₁ henv₂
+    have hA₂₂ := interpIPoly_wf_level hwf_root hwf₂ henv₂
+    have hPr₂ : HasZeroType Γ₂ Pr₂ (.univ 0) := by simpa [Pr₂, uMax] using HasQTypeM.sigma hA₁₂ (hasQTypeM_weaken0 hA₂₂)
+    have hv1_one : HasQTypeM σ Γ₂ (.zero :: Grade.mul σ.toGrade .one :: zeroVec Γ.length) (.var 1) A₁₂ := by
+      have hvar := HasQTypeM.var (σ := σ) (Γ := Γ₂) (i := 1) (A₀ := A₁) rfl
+        (hasQTypeM_weaken_prefix [rename (· + 1) A₂, A₁] hA₁)
+      have huv : unitVec Γ₂.length 1 σ.toGrade = .zero :: Grade.mul σ.toGrade .one :: zeroVec Γ.length := by
+        cases σ <;> rfl
+      simpa [A₁, A₁₂, env₂, shiftEnv, rename_interpIPoly, huv] using hvar
+    have hv0_one : HasQTypeM σ Γ₂ (Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length) (.var 0) A₂₂ := by
+      have hA₂_sh : rename (· + 1) (rename (· + 1) A₂) = rename (· + 2) A₂ := by rw [rename_rename]
+      have hwf0 : HasZeroType Γ₂ (rename (· + 1) (rename (· + 1) A₂)) (.univ 0) := by
+        rw [hA₂_sh]; exact hasQTypeM_weaken_prefix [rename (· + 1) A₂, A₁] hA₂
+      have hvar := HasQTypeM.var (σ := σ) (Γ := Γ₂) (i := 0) (A₀ := rename (· + 1) A₂) rfl hwf0
+      have huv : unitVec Γ₂.length 0 σ.toGrade = Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length := by
+        cases σ <;> rfl
+      rw [hA₂_sh, rename_interpIPoly, huv] at hvar; exact hvar
+    have hv1_zero := demote_to_zero hv1_one
+    have hv0_zero := demote_to_zero hv0_one
+    have hvP_ty : HasZeroType Γ₂ vP Pr₂ := by
+      have hp := HasQTypeM.pair (σ := .zero) (q := .one) hA₁₂ (hasQTypeM_weaken0 hA₂₂) hv1_zero
+        (by rw [subst0_rename_one]; exact hv0_zero)
+      simpa [Mode.toGrade, Grade.mul, scaleVec_zero, addVec_zeroVec] using hp
+    have hAllP_wf := allIPoly_wf (D := .prod D₁ D₂) hwf_root (by simp [wfIPolyDesc, hwf₁, hwf₂]) henv₂ hM₂ hvP_ty
+    obtain ⟨_, _, hA12_wf, hCod1_wf⟩ := sigma_type_inv hAllP_wf
+    have hSub1_eq : subst0 (.var 1)
+        (.sigma .zero (rename (· + 1) A₂₂)
+          (.sigma .zero
+            (.eqTy (rename (· + 2) Pr₂)
+              (.pair .one (rename (· + 2) A₁₂) (rename (liftRen (· + 2)) (rename (· + 1) A₂₂))
+                (.var 1) (.var 0)) (rename (· + 2) vP))
+            (.sigma .one
+              (allIPoly I D_root D₁ (shiftEnv 3 env₂) (rename (liftRen (liftRen (· + 3))) M₂) (.var 2))
+              (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 3 env₂) (rename (liftRen (liftRen (· + 3))) M₂) (.var 1)))))) =
+        .sigma .zero A₂₂
+          (.sigma .zero
+            (.eqTy (rename (· + 1) Pr₂)
+              (.pair .one (rename (· + 1) A₁₂) (rename (liftRen (· + 1)) (rename (· + 1) A₂₂))
+                (.var 2) (.var 0)) (rename (· + 1) vP))
+            (.sigma .one
+              (allIPoly I D_root D₁ (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 3))
+              (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1))))) := by
+      have hPr_s : psubst (liftSub (consSub (.var 1) varSub)) (rename (· + 2) Pr₂) = rename (· + 1) Pr₂ := by
+        rw [psubst_rename, rename_eq_psubst]; exact psubst_ext Pr₂ (fun _ => rfl)
+      have hA1_s : psubst (liftSub (consSub (.var 1) varSub)) (rename (· + 2) A₁₂) = rename (· + 1) A₁₂ := by
+        rw [psubst_rename, rename_eq_psubst]; exact psubst_ext A₁₂ (fun _ => rfl)
+      have hA2_s : psubst (liftSub (liftSub (consSub (.var 1) varSub)))
+          (rename (liftRen (· + 2)) (rename (· + 1) A₂₂)) = rename (liftRen (· + 1)) (rename (· + 1) A₂₂) := by
+        rw [rename_rename, rename_rename, psubst_rename, rename_eq_psubst]; exact psubst_ext A₂₂ (fun _ => rfl)
+      have hvP_s : psubst (liftSub (consSub (.var 1) varSub)) (rename (· + 2) vP) = rename (· + 1) vP := by
+        rw [psubst_rename, rename_eq_psubst]; exact psubst_ext vP (fun _ => rfl)
+      have hsig_s : psubst (liftSub (liftSub (liftSub (consSub (.var 1) varSub))))
+          (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 3 env₂) (rename (liftRen (liftRen (· + 3))) M₂) (.var 1))) =
+          rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1)) := by
+        rw [psubst_rename]
+        have h1 : psubst (fun i => liftSub (liftSub (liftSub (consSub (.var 1) varSub))) (i + 1))
+            (allIPoly I D_root D₂ (shiftEnv 3 env₂) (rename (liftRen (liftRen (· + 3))) M₂) (.var 1)) =
+            rename (· + 1) (psubst (liftSub (liftSub (consSub (.var 1) varSub)))
+              (allIPoly I D_root D₂ (shiftEnv 3 env₂) (rename (liftRen (liftRen (· + 3))) M₂) (.var 1))) := by
+          rw [rename_psubst]; rfl
+        rw [h1, psubst_allIPoly, psubst_lift2_shiftEnv (.var 1) env₂, psubst_lift2_M2 (.var 1) M₂]; rfl
+      simp only [subst0, psubst, psubst_allIPoly, consSub, liftSub, rename,
+        hPr_s, hA1_s, hA2_s, hvP_s, psubst_lift2_shiftEnv (.var 1) env₂, psubst_lift2_M2 (.var 1) M₂]
+      rw [← subst0, subst0_rename_one]
+      simpa [liftSub] using hsig_s
+    have hSub1_wf := hSub1_eq ▸ qtt_type_subst_zero hCod1_wf hv1_zero
+    obtain ⟨_, _, hA22_wf, hCod2_wf⟩ := sigma_type_inv hSub1_wf
+    have hSub2_eq : subst0 (.var 0)
+        (.sigma .zero
+          (.eqTy (rename (· + 1) Pr₂)
+            (.pair .one (rename (· + 1) A₁₂) (rename (liftRen (· + 1)) (rename (· + 1) A₂₂))
+              (.var 2) (.var 0)) (rename (· + 1) vP))
+          (.sigma .one
+            (allIPoly I D_root D₁ (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 3))
+            (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1))))) =
+        .sigma .zero (.eqTy Pr₂ vP vP)
+          (.sigma .one
+            (allIPoly I D_root D₁ (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 2))
+            (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1)))) := by
+      have hA2_s : psubst (liftSub (consSub (.var 0) varSub))
+          (rename (liftRen (· + 1)) (rename (· + 1) A₂₂)) = rename (· + 1) A₂₂ := by
+        rw [rename_rename, psubst_rename, rename_eq_psubst]; exact psubst_ext A₂₂ (fun _ => rfl)
+      have hsig_s : psubst (liftSub (liftSub (consSub (.var 0) varSub)))
+          (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1))) =
+          rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1)) := by
+        rw [psubst_rename]
+        have h1 : psubst (fun i => liftSub (liftSub (consSub (.var 0) varSub)) (i + 1))
+            (allIPoly I D_root D₂ (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1)) =
+            rename (· + 1) (psubst (liftSub (consSub (.var 0) varSub))
+              (allIPoly I D_root D₂ (shiftEnv 2 env₂) (rename (liftRen (liftRen (· + 2))) M₂) (.var 1))) := by
+          rw [rename_psubst]; rfl
+        rw [h1, psubst_allIPoly, psubst_lift1_shiftEnv (.var 0) env₂, psubst_lift_M2 (.var 0) M₂]; rfl
+      simp only [subst0, psubst, psubst_allIPoly, consSub, liftSub, rename, varSub,
+        hA2_s, psubst_lift1_shiftEnv (.var 0) env₂, psubst_lift_M2 (.var 0) M₂]
+      rw [← subst0, subst0_rename_one, ← subst0, subst0_rename_one, ← subst0, subst0_rename_one]
+      congr 2
+    have hSub2_wf := hSub2_eq ▸ qtt_type_subst_zero hCod2_wf hv0_zero
+    obtain ⟨_, _, hEqP_wf, hCod3_wf⟩ := sigma_type_inv hSub2_wf
+    have hSub3_eq : subst0 (.refl vP)
+        (.sigma .one
+          (allIPoly I D_root D₁ (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 2))
+          (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1)))) =
+        .sigma .one (allIPoly I D_root D₁ env₂ M₂ (.var 1))
+          (rename (· + 1) (allIPoly I D_root D₂ env₂ M₂ (.var 0))) := by
+      have hsig_s : psubst (liftSub (consSub (.refl vP) varSub))
+          (rename (· + 1) (allIPoly I D_root D₂ (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1))) =
+          rename (· + 1) (allIPoly I D_root D₂ env₂ M₂ (.var 0)) := by
+        rw [psubst_rename]
+        have h1 : psubst (fun i => liftSub (consSub (.refl vP) varSub) (i + 1))
+            (allIPoly I D_root D₂ (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1)) =
+            rename (· + 1) (psubst (consSub (.refl vP) varSub)
+              (allIPoly I D_root D₂ (shiftEnv 1 env₂) (rename (liftRen (liftRen (· + 1))) M₂) (.var 1))) := by
+          rw [rename_psubst]; rfl
+        rw [h1, psubst_allIPoly, subst0_shiftEnv_one, psubst_lift2_rename2]; rfl
+      simp only [subst0, psubst, psubst_allIPoly, consSub, varSub, subst0_shiftEnv_one, psubst_lift2_rename2]
+      exact congrArg _ hsig_s
+    have hSub3_wf := hSub3_eq ▸ qtt_type_subst_zero hCod3_wf (HasQTypeM.refl (σ := .zero) hPr₂ hvP_ty)
+    obtain ⟨_, _, hAll1P_wf, hAll2P_cod_wf⟩ := sigma_type_inv hSub3_wf
+    have hf2 : HasQTypeM σ Γ₂ (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: .zero :: γ_f))
+        (rename (· + 2) f) (.pi .zero (.box I) (.pi .one (.ibox I D_root (.var 0)) M₂)) := by
+      have hw := hasQTypeM_weaken_prefix [rename (· + 1) A₂, A₁] hf
+      simpa [List.length_cons, List.length_nil, zeroVec, List.cons_append, List.nil_append,
+        rename, liftRen, scaleVec, M₂] using hw
+    have hlift1 := ih₁ (by simp [Γ₂, hlen_f]) hwf₁ henv₂ hM₂ hf2 hv1_one
+    have hlift2 := ih₂ (by simp [Γ₂, hlen_f]) hwf₂ henv₂ hM₂ hf2 hv0_one
+    have hm1_vec : addVec (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: .zero :: γ_f))
+        (.zero :: Grade.mul σ.toGrade .one :: zeroVec Γ.length) =
+        .zero :: Grade.mul σ.toGrade .one :: scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_f, ← scaleVec_length (Grade.mul σ.toGrade .omega) γ_f]; exact addVec_zero
+    have hm2_vec : addVec (scaleVec (Grade.mul σ.toGrade .omega) (.zero :: .zero :: γ_f))
+        (Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length) =
+        Grade.mul σ.toGrade .one :: .zero :: scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_f, ← scaleVec_length (Grade.mul σ.toGrade .omega) γ_f]; exact addVec_zero
+    rw [hm1_vec] at hlift1
+    rw [hm2_vec] at hlift2
+    have hlift1_m : HasQTypeM (σ.mul (Mode.ofGrade .one)) Γ₂
+        (.zero :: Grade.mul σ.toGrade .one :: scaleVec (Grade.mul σ.toGrade .omega) γ_f)
+        (liftAllIPoly I D_root D₁ env₂ M₂ (rename (· + 2) f) (.var 1))
+        (allIPoly I D_root D₁ env₂ M₂ (.var 1)) := by
+      cases σ <;> exact hlift1
+    have hPair_in := HasQTypeM.pair hAll1P_wf hAll2P_cod_wf hlift1_m
+      (by rw [subst0_rename_one]; exact hlift2)
+    have hpair_vec : addVec (scaleVec (Grade.mul σ.toGrade .one)
+        (.zero :: Grade.mul σ.toGrade .one :: scaleVec (Grade.mul σ.toGrade .omega) γ_f))
+        (Grade.mul σ.toGrade .one :: .zero :: scaleVec (Grade.mul σ.toGrade .omega) γ_f) =
+        Grade.mul σ.toGrade .one :: Grade.mul (Grade.mul σ.toGrade .one) .one ::
+          scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      cases σ
+      · simp [Mode.toGrade, Grade.mul, scaleVec, addVec, scaleVec_zero]
+      · simp [Mode.toGrade, scaleVec, addVec, omega_addVec_idem]
+    rw [hpair_vec] at hPair_in
+    have hP3 := HasQTypeM.pair (σ := σ) (q := .zero) hEqP_wf hCod3_wf
+      (HasQTypeM.refl hPr₂ hvP_ty) (hSub3_eq.symm ▸ hPair_in)
+    have hP2 := HasQTypeM.pair (σ := σ) (q := .zero) hA22_wf hCod2_wf
+      (hasZero_to_mulZero hv0_zero) (hSub2_eq.symm ▸ hP3)
+    have hP1 := HasQTypeM.pair (σ := σ) (q := .zero) hA12_wf hCod1_wf
+      (hasZero_to_mulZero hv1_zero) (hSub1_eq.symm ▸ hP2)
+    have hP_vec : addVec (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec Γ₂.length))
+        (addVec (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec Γ₂.length))
+          (addVec (scaleVec (Grade.mul σ.toGrade .zero) (zeroVec Γ₂.length))
+            (Grade.mul σ.toGrade .one :: Grade.mul (Grade.mul σ.toGrade .one) .one ::
+              scaleVec (Grade.mul σ.toGrade .omega) γ_f))) =
+        Grade.mul σ.toGrade .one :: Grade.mul (Grade.mul σ.toGrade .one) .one ::
+          scaleVec (Grade.mul σ.toGrade .omega) γ_f := by
+      simp only [Grade.mul_zero, scaleVec_zero, zeroVec_length, Γ₂, List.length_cons]
+      have hlen_r : (Grade.mul σ.toGrade .one :: Grade.mul (Grade.mul σ.toGrade .one) .one ::
+          scaleVec (Grade.mul σ.toGrade .omega) γ_f).length = Γ.length + 1 + 1 := by simp [hlen_f]
+      rw [← hlen_r, zero_addVec, zero_addVec, zero_addVec]
+    rw [hP_vec] at hP1
+    change HasQTypeM σ Γ₂ _ _ (allIPoly I D_root (.prod D₁ D₂) env₂ M₂ vP) at hP1
+    rw [← pairMotive_allIPoly_prod] at hP1
+    have hlet := HasQTypeM.letPair (by decide : Grade.one ≠ .zero) hA₁ (hasQTypeM_weaken0 hA₂)
+      hC hv hP1
+    rw [subst0_allIPoly_var0] at hlet
+    have hsc : scaleVec (Grade.mul σ.toGrade .one) γ_v = γ_v := by
+      cases σ
+      · rw [zero_mode_usage hv]; simp [Mode.toGrade, Grade.mul]
+      · simp [Mode.toGrade]
+    rw [hsc, addVec_comm (by simp [hasQTypeM_length hv, hlen_f])] at hlet
+    exact hlet
+
+private theorem subst0_indIBoxStepTy_idx (I : PolyDesc) (D : IPolyDesc) (M idx' : Term) :
+    subst0 idx'
+      (.pi .zero (interpIPoly I D D [.var 0])
+        (.pi .one (allIPoly I D D [.var 1] (rename (liftRen (liftRen (· + 2))) M) (.var 0))
+          (subst2 (.var 2) (.iroll I D (.var 2) (.var 1)) (rename (liftRen (liftRen (· + 3))) M)))) =
+    .pi .zero (interpIPoly I D D [idx'])
+      (.pi .one (allIPoly I D D [rename (· + 1) idx'] (rename (liftRen (liftRen (· + 1))) M) (.var 0))
+        (subst2 (rename (· + 2) idx') (.iroll I D (rename (· + 2) idx') (.var 1))
+          (rename (liftRen (liftRen (· + 2))) M))) := by
+  simp only [subst0, psubst, psubst_interpIPoly, psubst_allIPoly, psubst_subst2_comm,
+    List.map_cons, List.map_nil, consSub, liftSub, rename]
+  have hM2 : psubst (liftSub (liftSub (liftSub (consSub idx' varSub))))
+      (rename (liftRen (liftRen (· + 2))) M) = rename (liftRen (liftRen (· + 1))) M :=
+    psubst_lift_M2 idx' M
+  have hM3 : psubst (liftSub (liftSub (liftSub (liftSub (consSub idx' varSub)))))
+      (rename (liftRen (liftRen (· + 3))) M) = rename (liftRen (liftRen (· + 2))) M :=
+    psubst_lift2_M2 idx' M
+  have hi2 : rename (· + 1) (rename (· + 1) idx') = rename (· + 2) idx' := by rw [rename_rename]
+  rw [hM2, hM3, hi2]
+
+private theorem subst0_indIBoxStepTy_arg (I : PolyDesc) (D : IPolyDesc) (M idx' v : Term) :
+    subst0 v
+      (.pi .one (allIPoly I D D [rename (· + 1) idx'] (rename (liftRen (liftRen (· + 1))) M) (.var 0))
+        (subst2 (rename (· + 2) idx') (.iroll I D (rename (· + 2) idx') (.var 1))
+          (rename (liftRen (liftRen (· + 2))) M))) =
+    .pi .one (allIPoly I D D [idx'] M v)
+      (rename (· + 1) (subst2 idx' (.iroll I D idx' v) M)) := by
+  simp only [subst0, psubst, psubst_allIPoly, List.map_cons, List.map_nil, consSub]
+  congr 1
+  · rw [← subst0, subst0_rename_one, psubst_lift2_rename2]
+  · rw [psubst_subst2_comm, rename_subst2_comm]
+    simp only [psubst, liftSub, consSub, rename]
+    have hi2 : psubst (liftSub (consSub v varSub)) (rename (· + 2) idx') = rename (· + 1) idx' := by
+      rw [psubst_rename, rename_eq_psubst]; exact psubst_ext idx' (fun _ => rfl)
+    have hM2 : psubst (liftSub (liftSub (liftSub (consSub v varSub))))
+        (rename (liftRen (liftRen (· + 2))) M) = rename (liftRen (liftRen (· + 1))) M :=
+      psubst_lift_M2 v M
+    rw [hi2, hM2]
+
 /-! ## Subject Reduction & Exact Linear Conservation (`subject_reduction`) -/
 
 private theorem toZeroType {Γ : Ctx} {γ : Usage} {t A : Term}
@@ -591,12 +1743,12 @@ theorem subject_reduction_zero_aux {Γ : Ctx} {γ : Usage} {t t' A : Term}
   generalize hm : Mode.zero = m at ht
   induction ht generalizing t' with
   | var | univ | pi | lam | sigma | pair
-  | eqTy | refl | emptyTy | unitTy | star | sumTy | inl | inr | box | roll | isect
+  | eqTy | refl | emptyTy | unitTy | star | sumTy | inl | inr
+  | box | roll | nuBox | unfoldNu | ibox | iroll | isect
   | isectIntro | compTy => cases hstep
-  | cumul _ ih => exact HasQTypeM.cumul (ih hstep hm)
   | subUsage _ _ _ => cases hm
-  | conv _ hB hconv ih _ =>
-    exact HasQTypeM.conv (ih hstep hm) hB hconv
+  | subType _ hB hsub ih _ =>
+    exact HasQTypeM.subType (ih hstep hm) hB hsub
   | @app _ Δ γ₁ γ₂ q Dom Cod f a hf ha ihf _ =>
     subst hm
     rw [zero_mode_usage hf, zero_mode_usage ha]
@@ -614,13 +1766,14 @@ theorem subject_reduction_zero_aux {Γ : Ctx} {γ : Usage} {t t' A : Term}
         obtain ⟨_, hPi⟩ := qtt_type_regularity hf0
         obtain ⟨_, l₂, _, hCod⟩ := pi_type_inv hPi
         exact ⟨l₂, qtt_type_subst_zero hCod ha0⟩
-      obtain ⟨_, B₀, _, _, hsub, hA₀, _, hbody, hconvPi⟩ := lam_typing_invM hf0
-      obtain ⟨_, hconvDom, hconvCod⟩ := pi_inj hconvPi
+      obtain ⟨_, B₀, _, _, hsub, hA₀, _, hbody, hsubPi⟩ := lam_typing_invM hf0
+      obtain ⟨_, hconvDom, hsubCod⟩ := subType_pi_inv hsubPi
       dsimp only [SubUsageM, Mode.toGrade, Grade.zero_mul] at hsub hbody
       subst hsub
       have ha' : HasZeroType Δ a A₀ := HasQTypeM.conv ha0 hA₀ (Conv.symm hconvDom)
       obtain ⟨_, hCod_zero⟩ := hCod_wf
-      exact HasQTypeM.conv (qtt_subst0_zero hbody ha') hCod_zero (Conv.subst0 (Conv.refl a) hconvCod)
+      exact HasQTypeM.subType (qtt_subst0_zero hbody ha') hCod_zero
+        (SubType.subst0 (Conv.refl a) hsubCod)
   | @letPair _ Δ γ_s γ_b q r Dom Cod C scrut body _ l₂ l₃ hr hDom hCod hC hs hbody _ _ _ ihs _ =>
     subst hm
     have hs0 : HasZeroType Δ scrut (.sigma q Dom Cod) := toZeroType hs
@@ -666,8 +1819,8 @@ theorem subject_reduction_zero_aux {Γ : Ctx} {γ : Usage} {t t' A : Term}
     | eqElimScrut hps =>
       exact HasQTypeM.eqElim hA hC hr0 hx hy (ihp hps rfl)
     | eqElimBeta =>
-      obtain ⟨_, _, _, _, _, hcEq⟩ := refl_typing_invM hp
-      obtain ⟨_, hzx, hzy⟩ := eqTy_inj hcEq
+      obtain ⟨_, _, _, _, _, hstEq⟩ := refl_typing_invM hp
+      obtain ⟨_, hzx, hzy⟩ := subType_eqTy_inv hstEq
       have hxy : Conv x y := Conv.trans (Conv.symm hzx) hzy
       exact HasQTypeM.conv hr0 (qtt_type_subst_zero hC hy) (Conv.subst0 hxy (Conv.refl C))
   | @absurd _ Δ γ₀ A₀ e _ hA he _ ihe =>
@@ -780,6 +1933,134 @@ theorem subject_reduction_zero_aux {Γ : Ctx} {γ : Usage} {t t' A : Term}
       have happ1 := HasQTypeM.app (σ := .zero) happ0 hlift
       rw [subst0_rename_one] at happ1
       simpa [Mode.toGrade, Grade.mul, scaleVec_zero] using happ1
+  | @outNu _ Δ _ P t ht iht =>
+    subst hm
+    have ht0 : HasZeroType Δ t (.nuBox P) := toZeroType ht
+    rw [zero_mode_usage ht]
+    cases hstep with
+    | outNuScrut hts => exact HasQTypeM.outNu (toZeroType (iht hts rfl))
+    | @outNuBeta _ S coalg seed =>
+      obtain ⟨_, _, _, _, _, hS, hc, hs, _⟩ := unfoldNu_typing_invM ht0
+      have hc0 : HasZeroType Δ coalg (.pi .one S (rename (· + 1) (interpPoly P S))) := toZeroType hc
+      have hs0 : HasZeroType Δ seed S := toZeroType hs
+      have hcs : HasZeroType Δ (.app .one coalg seed) (interpPoly P S) := by
+        have ha := HasZeroType.app hc0 hs0
+        rwa [subst0_rename_one] at ha
+      have hf : HasQTypeM .zero Δ
+          (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length))
+          (.lam .one S (.unfoldNu P (rename (· + 1) S) (rename (· + 1) coalg) (.var 0)))
+          (.pi .one S (rename (· + 1) (.nuBox P))) := by
+        have hS₁ := hasQTypeM_weaken0 (W := S) hS
+        have hc₁ : HasQTypeM .zero (S :: Δ)
+            (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec (S :: Δ).length))
+            (rename (· + 1) coalg)
+            (.pi .one (rename (· + 1) S) (rename (· + 1) (interpPoly P (rename (· + 1) S)))) := by
+          have hw := hasQTypeM_weaken0 (W := S) hc0
+          have hren : rename (liftRen (· + 1)) (rename (· + 1) (interpPoly P S)) =
+              rename (· + 1) (interpPoly P (rename (· + 1) S)) := by
+            rw [rename_rename, ← rename_interpPoly, rename_rename]
+            exact rename_ext _ (fun _ => rfl)
+          simpa [Mode.toGrade, Grade.mul, zeroVec, rename, hren] using hw
+        have hx0 : HasZeroType (S :: Δ) (.var 0) (rename (· + 1) S) :=
+          HasZeroType.varAt rfl rfl hS₁
+        have hunf : HasQTypeM .zero (S :: Δ)
+            (Grade.mul Mode.zero.toGrade .one :: zeroVec Δ.length)
+            (.unfoldNu P (rename (· + 1) S) (rename (· + 1) coalg) (.var 0)) (.nuBox P) := by
+          have hu := HasQTypeM.unfoldNu (σ := .zero) (zeroVec_length _) hS₁ hc₁ hx0
+          have hz : addVec (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec (S :: Δ).length))
+              (zeroVec (S :: Δ).length) = Grade.mul Mode.zero.toGrade .one :: zeroVec Δ.length := by
+            simp [Mode.toGrade, Grade.mul, addVec_zeroVec]; rfl
+          rw [hz] at hu; exact hu
+        simpa [Mode.toGrade, Grade.mul, scaleVec_zero, rename] using
+          HasQTypeM.lam hS HasQTypeM.nuBox hunf
+      have hmap := mapPoly_typing P (zeroVec_length _) hS HasQTypeM.nuBox hf hcs
+      simpa [Mode.toGrade, Grade.mul, scaleVec_zero, zeroVec_length, addVec_zeroVec] using hmap
+  | @indIBox _ Δ γ_s γ_n I D M step idx scrut l hlen_s hwf hM hst hidx hs _ _ _ ihs =>
+    subst hm
+    have hst0 : HasZeroType Δ step (indIBoxStepTy I D M) := toZeroType hst
+    have hs0 : HasZeroType Δ scrut (.ibox I D idx) := toZeroType hs
+    rw [zero_mode_usage hs]
+    simp only [Mode.toGrade, Grade.mul, scaleVec_zero, hlen_s, addVec_zeroVec]
+    cases hstep with
+    | @indIBoxScrut _ _ _ _ _ _ s' hss =>
+      have hs' : HasZeroType Δ s' (.ibox I D idx) := toZeroType (ihs hss rfl)
+      have hst0' : HasQTypeM .zero Δ
+          (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length))
+          step (indIBoxStepTy I D M) := by simpa [Mode.toGrade, Grade.mul] using hst0
+      have hres : HasZeroType Δ (.indIBox I D M step idx s') (subst2 idx s' M) := by
+        simpa [HasZeroType, Mode.toGrade, Grade.mul, scaleVec_zero] using
+          HasQTypeM.indIBox (σ := .zero) (zeroVec_length _) hwf hM hst0' hidx hs'
+      exact HasQTypeM.conv hres (qtt_type_subst2_zero hM hidx hs0)
+        (Conv.subst2 (Conv.refl idx)
+          (Conv.symm (nonComp_step_to_conv hs0 (fun D hc => nomatch conv_typeHead_eq hc rfl rfl) hss))
+          (Conv.refl M))
+    | @indIBoxBeta _ _ _ _ _ idx' v =>
+      obtain ⟨_, _, _, hidx', hv₀, hcIb⟩ := iroll_typing_invM hs0
+      have hv : HasZeroType Δ v (interpIPoly I D D [idx']) := demote_to_zero hv₀
+      have hcidx : Conv idx' idx := (ibox_inj hcIb).2.2
+      have hrec : HasQTypeM .zero Δ
+          (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length))
+          (.lam .zero (.box I) (.lam .one (.ibox I D (.var 0))
+            (.indIBox I D (rename (liftRen (liftRen (· + 2))) M) (rename (· + 2) step) (.var 1) (.var 0))))
+          (.pi .zero (.box I) (.pi .one (.ibox I D (.var 0)) M)) := by
+        let Γ₁ := Term.box I :: Δ
+        let Γ₂ := Term.ibox I D (.var 0) :: Γ₁
+        have hM_wk : HasZeroType (.ibox I D (.var 0) :: .box I :: Γ₂)
+            (rename (liftRen (liftRen (· + 2))) M) (.univ l) := by
+          simpa [HasZeroType, Γ₂, Γ₁, rename, liftRen, zeroVec] using
+            hasQTypeM_weaken_under2_prefix [.ibox I D (.var 0), .box I] hM
+        have hst_wk : HasQTypeM .zero Γ₂
+            (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Γ₂.length))
+            (rename (· + 2) step) (indIBoxStepTy I D (rename (liftRen (liftRen (· + 2))) M)) := by
+          have hw := hasQTypeM_weaken_prefix [.ibox I D (.var 0), .box I] hst0
+          rw [rename_indIBoxStepTy] at hw
+          dsimp only [List.length_cons, List.length_nil, List.cons_append, List.nil_append] at hw
+          have hz : zeroVec 2 ++ zeroVec Δ.length =
+              scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Γ₂.length) := by
+            simp [Γ₂, Γ₁, Mode.toGrade, Grade.mul, scaleVec_zero, zeroVec]
+          rw [hz] at hw; exact hw
+        have hi1 : HasZeroType Γ₂ (.var 1) (.box I) := HasZeroType.varAt rfl rfl HasQTypeM.box
+        have hx0 : HasZeroType Γ₂ (.var 0) (.ibox I D (.var 1)) :=
+          HasZeroType.varAt rfl rfl (HasQTypeM.ibox hwf hi1)
+        have hib : HasQTypeM .zero Γ₂ (Grade.mul Mode.zero.toGrade .one :: zeroVec Γ₁.length)
+            (.indIBox I D (rename (liftRen (liftRen (· + 2))) M) (rename (· + 2) step) (.var 1) (.var 0)) M := by
+          have hib0 := HasQTypeM.indIBox (σ := .zero) (zeroVec_length _) hwf hM_wk hst_wk hi1 hx0
+          have hsub2 : subst2 (.var 1) (.var 0) (rename (liftRen (liftRen (· + 2))) M) = M := by
+            rw [subst2, psubst_rename]; exact psubst_eq_id M (fun | 0 => rfl | 1 => rfl | _ + 2 => rfl)
+          rw [hsub2] at hib0
+          have hz : addVec (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Γ₂.length)) (zeroVec Γ₂.length) =
+              Grade.mul Mode.zero.toGrade .one :: zeroVec Γ₁.length := by
+            simp [Γ₂, Γ₁, Mode.toGrade, Grade.mul, addVec_zeroVec]
+            rfl
+          rw [hz] at hib0; exact hib0
+        have hi0_1 : HasZeroType Γ₁ (.var 0) (.box I) := HasZeroType.varAt rfl rfl HasQTypeM.box
+        have hIb1 : HasZeroType Γ₁ (.ibox I D (.var 0)) (.univ 0) := HasQTypeM.ibox hwf hi0_1
+        have hlam1 : HasZeroType Γ₁ (.lam .one (.ibox I D (.var 0))
+            (.indIBox I D (rename (liftRen (liftRen (· + 2))) M) (rename (· + 2) step) (.var 1) (.var 0)))
+            (.pi .one (.ibox I D (.var 0)) M) :=
+          HasQTypeM.lam hIb1 hM hib
+        have hPi1 : HasZeroType Γ₁ (.pi .one (.ibox I D (.var 0)) M) (.univ l) := by
+          simpa [uMax] using HasQTypeM.pi hIb1 hM
+        simpa [Mode.toGrade, Grade.mul, scaleVec_zero] using
+          HasQTypeM.lam HasQTypeM.box hPi1 hlam1
+      have hlift := liftAllIPoly_typing (zeroVec_length _) hwf hwf (EnvTyped.singleton hidx') hM hrec hv
+      simp only [Mode.toGrade, Grade.mul, scaleVec_zero, zeroVec_length, addVec_zeroVec] at hlift
+      have happ0 : HasZeroType Δ (.app .zero step idx')
+          (.pi .zero (interpIPoly I D D [idx'])
+            (.pi .one (allIPoly I D D [rename (· + 1) idx'] (rename (liftRen (liftRen (· + 1))) M) (.var 0))
+              (subst2 (rename (· + 2) idx') (.iroll I D (rename (· + 2) idx') (.var 1))
+                (rename (liftRen (liftRen (· + 2))) M)))) := by
+        have ha := HasZeroType.app hst0 hidx'
+        rwa [subst0_indIBoxStepTy_idx] at ha
+      have happ1 : HasZeroType Δ (.app .zero (.app .zero step idx') v)
+          (.pi .one (allIPoly I D D [idx'] M v)
+            (rename (· + 1) (subst2 idx' (.iroll I D idx' v) M))) := by
+        have ha := HasZeroType.app happ0 hv
+        rwa [subst0_indIBoxStepTy_arg] at ha
+      have happ2 := HasZeroType.app happ1 hlift
+      rw [subst0_rename_one] at happ2
+      exact HasQTypeM.conv happ2 (qtt_type_subst2_zero hM hidx hs0)
+        (Conv.subst2 hcidx (Conv.refl _) (Conv.refl M))
   | @isectBase _ Δ γ₀ A₀ B₀ m hm ihm =>
     subst hm
     have hm0 : HasZeroType Δ m (.isect A₀ B₀) := toZeroType hm
@@ -836,9 +2117,9 @@ theorem subject_reduction_zero_aux {Γ : Ctx} {γ : Usage} {t t' A : Term}
       simpa [HasZeroType, Mode.toGrade, Grade.mul, scaleVec_zero] using
         HasQTypeM.bindComp (σ := .zero) hq hDom hCod hm' hk0
     | @bindRet _ v _ =>
-      obtain ⟨_, _, _, hv₀, hcComp⟩ := ret_typing_invM hm0
+      obtain ⟨_, _, _, hv₀, hstComp⟩ := ret_typing_invM hm0
       have hv : HasZeroType Δ v Dom :=
-        HasQTypeM.conv (demote_to_zero hv₀) hDom (comp_inj hcComp)
+        HasQTypeM.subType (demote_to_zero hv₀) hDom (subType_comp_inv hstComp)
       have hsub := qtt_subst0_zero hk0 hv
       have hty_eq : subst0 v (.comp (rename (· + 1) Cod)) = .comp Cod := by
         simp only [subst0, psubst]; exact congrArg Term.comp (subst0_rename_one v Cod)
@@ -882,11 +2163,11 @@ theorem subject_reduction {Γ : Ctx} {γ : Usage} {t t' A : Term}
   generalize hm : Mode.one = m at ht
   induction ht generalizing t' with
   | var | univ | pi | lam | sigma | pair
-  | eqTy | refl | emptyTy | unitTy | star | sumTy | inl | inr | box | roll | isect
+  | eqTy | refl | emptyTy | unitTy | star | sumTy | inl | inr
+  | box | roll | nuBox | unfoldNu | ibox | iroll | isect
   | isectIntro | compTy => cases hstep
-  | cumul _ ih => exact HasQTypeM.cumul (ih hstep hm)
   | subUsage _ hsub ih => exact HasQTypeM.subUsage (ih hstep rfl) hsub
-  | conv _ hB hconv ih _ => exact HasQTypeM.conv (ih hstep hm) hB hconv
+  | subType _ hB hsub ih _ => exact HasQTypeM.subType (ih hstep hm) hB hsub
   | @app _ Δ γ₁ γ₂ q Dom Cod f a hf ha ihf _ =>
     subst hm
     cases hstep with
@@ -897,13 +2178,14 @@ theorem subject_reduction {Γ : Ctx} {γ : Usage} {t t' A : Term}
         obtain ⟨_, l₂, _, hCod⟩ := pi_type_inv hPi
         exact ⟨l₂, qtt_type_subst_zero hCod ha⟩
       simp only [Mode.toGrade, Grade.one_mul, Mode.mul_one_left] at ha ⊢
-      obtain ⟨γ₁', B₀, _, _, hsub₁, hA₀, _, hbody, hconvPi⟩ := lam_typing_inv hf
-      obtain ⟨_, hconvDom, hconvCod⟩ := pi_inj hconvPi
+      obtain ⟨γ₁', B₀, _, _, hsub₁, hA₀, _, hbody, hsubPi⟩ := lam_typing_inv hf
+      obtain ⟨_, hconvDom, hsubCod⟩ := subType_pi_inv hsubPi
       have ha' : HasQTypeM (Mode.ofGrade q) Δ γ₂ a A₀ :=
         HasQTypeM.conv ha hA₀ (Conv.symm hconvDom)
       obtain ⟨_, hCod_zero⟩ := hCod_wf
       exact HasQTypeM.subUsage
-        (HasQTypeM.conv (qtt_substitution hbody ha') hCod_zero (Conv.subst0 (Conv.refl a) hconvCod))
+        (HasQTypeM.subType (qtt_substitution hbody ha') hCod_zero
+          (SubType.subst0 (Conv.refl a) hsubCod))
         (addVec_mono hsub₁ (subUsage_refl _))
   | @letPair _ Δ γ_s γ_b q r Dom Cod C scrut body _ l₂ l₃ hr hDom hCod hC hs hbody _ _ _ ihs _ =>
     subst hm
@@ -964,8 +2246,8 @@ theorem subject_reduction {Γ : Ctx} {γ : Usage} {t t' A : Term}
     | eqElimScrut hps =>
       exact HasQTypeM.eqElim hA hC hr hx hy (subject_reduction_zero hp hps)
     | eqElimBeta =>
-      obtain ⟨_, _, _, _, _, hcEq⟩ := refl_typing_invM hp
-      obtain ⟨_, hzx, hzy⟩ := eqTy_inj hcEq
+      obtain ⟨_, _, _, _, _, hstEq⟩ := refl_typing_invM hp
+      obtain ⟨_, hzx, hzy⟩ := subType_eqTy_inv hstEq
       exact HasQTypeM.conv hr (qtt_type_subst_zero hC hy)
         (Conv.subst0 (Conv.trans (Conv.symm hzx) hzy) (Conv.refl C))
   | absurd hA _ _ ihe =>
@@ -1089,6 +2371,131 @@ theorem subject_reduction {Γ : Ctx} {γ : Usage} {t t' A : Term}
         rw [← addVec_assoc rfl (by simp [hlen_s, hlen_v]), omega_addVec_idem]
       rw [hvec] at happ1
       exact HasQTypeM.subUsage happ1 (addVec_mono (subUsage_refl _) hsub_v)
+  | @outNu _ Δ _ P t ht iht =>
+    subst hm
+    cases hstep with
+    | outNuScrut hts => exact HasQTypeM.outNu (iht hts rfl)
+    | @outNuBeta _ S coalg seed =>
+      obtain ⟨γ_c, γ_s, _, hlen_c, hsub_u, hS, hc, hs, _⟩ := unfoldNu_typing_invM ht
+      simp only [Mode.toGrade, Grade.one_mul] at hc hsub_u
+      have hcs : HasQType Δ (addVec (scaleVec .omega γ_c) γ_s) (.app .one coalg seed) (interpPoly P S) := by
+        have ha := HasQTypeM.app (σ := .one) hc hs
+        simp only [Mode.toGrade, Grade.one_mul, scaleVec_one, subst0_rename_one] at ha
+        exact ha
+      have hf : HasQTypeM .one Δ (scaleVec (Grade.mul Mode.one.toGrade .omega) γ_c)
+          (.lam .one S (.unfoldNu P (rename (· + 1) S) (rename (· + 1) coalg) (.var 0)))
+          (.pi .one S (rename (· + 1) (.nuBox P))) := by
+        have hS₁ := hasQTypeM_weaken0 (W := S) hS
+        have hc₁ : HasQTypeM .one (S :: Δ)
+            (scaleVec (Grade.mul Mode.one.toGrade .omega) (.zero :: γ_c))
+            (rename (· + 1) coalg)
+            (.pi .one (rename (· + 1) S) (rename (· + 1) (interpPoly P (rename (· + 1) S)))) := by
+          have hw := hasQTypeM_weaken0 (W := S) hc
+          have hren : rename (liftRen (· + 1)) (rename (· + 1) (interpPoly P S)) =
+              rename (· + 1) (interpPoly P (rename (· + 1) S)) := by
+            rw [rename_rename, ← rename_interpPoly, rename_rename]
+            exact rename_ext _ (fun _ => rfl)
+          simpa [Mode.toGrade, scaleVec, rename, hren] using hw
+        have hx0 : HasQType (S :: Δ) (.one :: zeroVec Δ.length) (.var 0) (rename (· + 1) S) :=
+          HasQTypeM.var (σ := .one) (Γ := S :: Δ) (i := 0) (A₀ := S) rfl hS₁
+        have hunf := HasQTypeM.unfoldNu (σ := .one) (by simp [hlen_c]) hS₁ hc₁ hx0
+        have hunf_vec : addVec (scaleVec (Grade.mul Mode.one.toGrade .omega) (.zero :: γ_c))
+            (.one :: zeroVec Δ.length) =
+            Grade.mul Mode.one.toGrade .one :: scaleVec .omega γ_c := by
+          simp only [Mode.toGrade, Grade.one_mul, scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+          congr 1; rw [← hlen_c, ← scaleVec_length .omega γ_c]; exact addVec_zero
+        rw [hunf_vec] at hunf
+        exact HasQTypeM.lam hS HasQTypeM.nuBox hunf
+      have hmap := mapPoly_typing P hlen_c hS HasQTypeM.nuBox hf hcs
+      simp only [Mode.toGrade, Grade.one_mul] at hmap
+      have hlen_s := hasQTypeM_length hs
+      have hvec : addVec (scaleVec .omega γ_c) (addVec (scaleVec .omega γ_c) γ_s) =
+          addVec (scaleVec .omega γ_c) γ_s := by
+        rw [← addVec_assoc rfl (by simp [hlen_c, hlen_s]), omega_addVec_idem]
+      rw [hvec] at hmap
+      exact HasQTypeM.subUsage hmap hsub_u
+  | @indIBox _ Δ γ_s γ_n I D M step idx scrut l hlen_s hwf hM hst hidx hs _ _ _ ihs =>
+    subst hm
+    simp only [Mode.toGrade, Grade.one_mul] at hst ⊢
+    cases hstep with
+    | @indIBoxScrut _ _ _ _ _ _ s' hss =>
+      have hres : HasQType Δ (addVec (scaleVec .omega γ_s) γ_n)
+          (.indIBox I D M step idx s') (subst2 idx s' M) := by
+        simpa [Mode.toGrade, Grade.one_mul] using
+          HasQTypeM.indIBox (σ := .one) hlen_s hwf hM
+            (by simpa [Mode.toGrade, Grade.one_mul] using hst) hidx (ihs hss rfl)
+      exact HasQTypeM.conv hres (qtt_type_subst2_zero hM hidx hs)
+        (Conv.subst2 (Conv.refl idx)
+          (Conv.symm (nonComp_step_to_conv hs (fun D hc => nomatch conv_typeHead_eq hc rfl rfl) hss))
+          (Conv.refl M))
+    | @indIBoxBeta _ _ _ _ _ idx' v =>
+      obtain ⟨γ_v, hsub_v, _, hidx', hv, hcIb⟩ := iroll_typing_invM hs
+      have hcidx : Conv idx' idx := (ibox_inj hcIb).2.2
+      have hrec : HasQTypeM .one Δ (scaleVec (Grade.mul Mode.one.toGrade .omega) γ_s)
+          (.lam .zero (.box I) (.lam .one (.ibox I D (.var 0))
+            (.indIBox I D (rename (liftRen (liftRen (· + 2))) M) (rename (· + 2) step) (.var 1) (.var 0))))
+          (.pi .zero (.box I) (.pi .one (.ibox I D (.var 0)) M)) := by
+        let Γ₁ := Term.box I :: Δ
+        let Γ₂ := Term.ibox I D (.var 0) :: Γ₁
+        have hM_wk : HasZeroType (.ibox I D (.var 0) :: .box I :: Γ₂)
+            (rename (liftRen (liftRen (· + 2))) M) (.univ l) := by
+          simpa [HasZeroType, Γ₂, Γ₁, rename, liftRen, zeroVec] using
+            hasQTypeM_weaken_under2_prefix [.ibox I D (.var 0), .box I] hM
+        have hst_wk : HasQTypeM .one Γ₂
+            (scaleVec (Grade.mul Mode.one.toGrade .omega) (.zero :: .zero :: γ_s))
+            (rename (· + 2) step) (indIBoxStepTy I D (rename (liftRen (liftRen (· + 2))) M)) := by
+          have hw := hasQTypeM_weaken_prefix [.ibox I D (.var 0), .box I] hst
+          rw [rename_indIBoxStepTy] at hw
+          simpa [Γ₂, Γ₁, Mode.toGrade, scaleVec, zeroVec] using hw
+        have hi1 : HasZeroType Γ₂ (.var 1) (.box I) := HasZeroType.varAt rfl rfl HasQTypeM.box
+        have hx0 : HasQType Γ₂ (.one :: .zero :: zeroVec Δ.length) (.var 0) (.ibox I D (.var 1)) :=
+          HasQTypeM.var (σ := .one) (Γ := Γ₂) (i := 0) (A₀ := .ibox I D (.var 0)) rfl
+            (HasQTypeM.ibox hwf hi1)
+        have hib := HasQTypeM.indIBox (σ := .one) (by simp [Γ₂, Γ₁, hlen_s]) hwf hM_wk hst_wk hi1 hx0
+        have hsub2 : subst2 (.var 1) (.var 0) (rename (liftRen (liftRen (· + 2))) M) = M := by
+          rw [subst2, psubst_rename]; exact psubst_eq_id M (fun | 0 => rfl | 1 => rfl | _ + 2 => rfl)
+        rw [hsub2] at hib
+        have hib_vec : addVec (scaleVec (Grade.mul Mode.one.toGrade .omega) (.zero :: .zero :: γ_s))
+            (.one :: .zero :: zeroVec Δ.length) =
+            Grade.mul Mode.one.toGrade .one :: Grade.mul Mode.one.toGrade .zero :: scaleVec .omega γ_s := by
+          simp only [Mode.toGrade, Grade.one_mul, Grade.mul_zero, scaleVec, addVec, Grade.zero_add]
+          congr 2; rw [← hlen_s, ← scaleVec_length .omega γ_s]; exact addVec_zero
+        rw [hib_vec] at hib
+        have hi0_1 : HasZeroType Γ₁ (.var 0) (.box I) := HasZeroType.varAt rfl rfl HasQTypeM.box
+        have hIb1 : HasZeroType Γ₁ (.ibox I D (.var 0)) (.univ 0) := HasQTypeM.ibox hwf hi0_1
+        have hlam1 := HasQTypeM.lam hIb1 hM hib
+        have hPi1 : HasZeroType Γ₁ (.pi .one (.ibox I D (.var 0)) M) (.univ l) := by
+          simpa [uMax] using HasQTypeM.pi hIb1 hM
+        exact HasQTypeM.lam HasQTypeM.box hPi1 hlam1
+      have hlift := liftAllIPoly_typing hlen_s hwf hwf (EnvTyped.singleton hidx') hM hrec hv
+      simp only [Mode.toGrade, Grade.one_mul] at hlift
+      have hsc0 : addVec (scaleVec .omega γ_s)
+          (scaleVec (Grade.mul Mode.one.toGrade .zero) (zeroVec Δ.length)) =
+          scaleVec .omega γ_s := by
+        simp only [Mode.toGrade, Grade.mul, scaleVec_zero, zeroVec_length]
+        rw [← hlen_s, ← scaleVec_length .omega γ_s]; exact addVec_zero
+      have happ0 : HasQType Δ (scaleVec .omega γ_s) (.app .zero step idx')
+          (.pi .zero (interpIPoly I D D [idx'])
+            (.pi .one (allIPoly I D D [rename (· + 1) idx'] (rename (liftRen (liftRen (· + 1))) M) (.var 0))
+              (subst2 (rename (· + 2) idx') (.iroll I D (rename (· + 2) idx') (.var 1))
+                (rename (liftRen (liftRen (· + 2))) M)))) := by
+        have ha := HasQTypeM.app (σ := .one) hst hidx'
+        rw [subst0_indIBoxStepTy_idx, hsc0] at ha; exact ha
+      have happ1 : HasQType Δ (scaleVec .omega γ_s) (.app .zero (.app .zero step idx') v)
+          (.pi .one (allIPoly I D D [idx'] M v)
+            (rename (· + 1) (subst2 idx' (.iroll I D idx' v) M))) := by
+        have ha := HasQTypeM.app (σ := .one) happ0 (demote_to_zero hv)
+        rw [subst0_indIBoxStepTy_arg, hsc0] at ha; exact ha
+      have happ2 := HasQTypeM.app (σ := .one) happ1 hlift
+      simp only [Mode.toGrade, Grade.one_mul, scaleVec_one, subst0_rename_one] at happ2
+      have hlen_v := hasQTypeM_length hv
+      have hvec : addVec (scaleVec .omega γ_s) (addVec (scaleVec .omega γ_s) γ_v) =
+          addVec (scaleVec .omega γ_s) γ_v := by
+        rw [← addVec_assoc rfl (by simp [hlen_s, hlen_v]), omega_addVec_idem]
+      rw [hvec] at happ2
+      have hconv := HasQTypeM.conv happ2 (qtt_type_subst2_zero hM hidx hs)
+        (Conv.subst2 hcidx (Conv.refl _) (Conv.refl M))
+      exact HasQTypeM.subUsage hconv (addVec_mono (subUsage_refl _) hsub_v)
   | @isectBase _ Δ _ A₀ B₀ m hm ihm =>
     subst hm
     cases hstep with
@@ -1130,8 +2537,8 @@ theorem subject_reduction {Γ : Ctx} {γ : Usage} {t t' A : Term}
       exact HasQTypeM.bindComp (σ := .one) hq hDom hCod (ihm hms rfl) hk
     | @bindRet _ v _ =>
       simp only [Mode.toGrade, Grade.one_mul] at hk ⊢
-      obtain ⟨γ_v, A₀, hsub_v, hv₀, hconvComp⟩ := ret_typing_inv hm_ty
-      have hv : HasQType Δ γ_v v Dom := HasQTypeM.conv hv₀ hDom (comp_inj hconvComp)
+      obtain ⟨γ_v, A₀, hsub_v, hv₀, hstComp⟩ := ret_typing_inv hm_ty
+      have hv : HasQType Δ γ_v v Dom := HasQTypeM.subType hv₀ hDom (subType_comp_inv hstComp)
       have hq_mode : Mode.ofGrade q = .one := by cases q <;> first | exact absurd rfl hq | rfl
       have hsub_res := qtt_substitution hk (by simpa [hq_mode] using hv)
       have hty_eq : subst0 v (.comp (rename (· + 1) Cod)) = .comp Cod := by
