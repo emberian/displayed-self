@@ -1,0 +1,5 @@
+-- NEGATIVE TEST: duplicating a linear (grade 1) variable MUST be rejected
+-- by the verified Core.Checker.
+
+def badLinearDup : Nat -o Nat * Nat :=
+  fun (x :^1 Nat) => pair^1 (Nat, Nat) (x, x)

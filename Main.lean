@@ -122,9 +122,63 @@ def printSection (title : String) (entries : List (String × String)) : IO Unit 
     IO.println s!"  [PASS] {name}"
     IO.println s!"         {desc}"
 
-end DisplayedSelf.CLI
+def printUsage : IO Unit := do
+  IO.println "Usage: displayed-self [command] [file.gds]"
+  IO.println ""
+  IO.println "Commands:"
+  IO.println "  (no args)          Run the full mechanized verification summary"
+  IO.println "  check <file.gds>   Parse, elaborate, and certify via verified Core.Checker"
+  IO.println "  eval  <file.gds>   Typecheck and evaluate via Core.EvalCheck.runSteps"
+  IO.println "  erase <file.gds>   Typecheck and print zero-cost erased Core.RTerm"
+  IO.println "  heap  <file.gds>   Typecheck and trace on the graded heap machine (Core.HeapSemantics)"
+  IO.println "  --help, -h         Show this help message"
 
-def main : IO Unit := do
+def readAndCheck (path : String) : IO (List DisplayedSelf.Surface.CheckedDecl) := do
+  let src ← IO.FS.readFile path
+  match DisplayedSelf.Surface.checkSource src with
+  | .ok decls => pure decls
+  | .error err =>
+      IO.eprintln s!"[ERROR] {path}: {err}"
+      IO.Process.exit 1
+
+def cmdCheck (path : String) : IO Unit := do
+  let decls ← readAndCheck path
+  IO.println s!"[CHECK OK] {path} ({decls.length} declaration(s) verified by Core.Checker)"
+  for d in decls do
+    IO.println s!"  [OK] {d.label} : {DisplayedSelf.Surface.prettyTerm d.ty}  (usage {DisplayedSelf.Surface.prettyUsage d.usage})"
+
+def cmdEval (path : String) : IO Unit := do
+  let decls ← readAndCheck path
+  let targets := DisplayedSelf.Surface.selectRunTargets decls
+  IO.println s!"[EVAL] {path} ({targets.length} target(s), fuel={DisplayedSelf.Surface.cliEvalFuel})"
+  for d in targets do
+    let (steps, res) := DisplayedSelf.Surface.evalWithCount DisplayedSelf.Surface.cliEvalFuel d.term
+    IO.println s!"  {d.label} : {DisplayedSelf.Surface.prettyTerm d.ty}"
+    IO.println s!"    = ({steps} step(s)) {DisplayedSelf.Surface.prettyTerm res}"
+
+def cmdErase (path : String) : IO Unit := do
+  let decls ← readAndCheck path
+  IO.println s!"[ERASE] {path} ({decls.length} declaration(s))"
+  for d in decls do
+    let erased := DisplayedSelf.Core.erase d.term
+    IO.println s!"  {d.label} : {DisplayedSelf.Surface.prettyTerm d.ty}"
+    IO.println s!"    erase ↦ {DisplayedSelf.Surface.prettyRTerm erased}"
+
+def cmdHeap (path : String) : IO Unit := do
+  let decls ← readAndCheck path
+  let targets := DisplayedSelf.Surface.selectRunTargets decls
+  IO.println s!"[HEAP] {path} ({targets.length} target(s), fuel={DisplayedSelf.Surface.cliEvalFuel})"
+  for d in targets do
+    let cfg0 : DisplayedSelf.Core.HeapSemantics.HeapConfig := ⟨[], d.term⟩
+    let (trace, cfgEnd) := DisplayedSelf.Surface.collectHeapSteps DisplayedSelf.Surface.cliEvalFuel cfg0
+    let unfolded := DisplayedSelf.Core.HeapSemantics.substHeap cfgEnd.heap cfgEnd.term
+    IO.println s!"  {d.label} : {DisplayedSelf.Surface.prettyTerm d.ty}"
+    IO.println s!"    step 0 [init]    : {DisplayedSelf.Surface.prettyHeapConfig cfg0}"
+    for (stepNo, ev, cfg) in trace do
+      IO.println s!"    step {stepNo} [{DisplayedSelf.Surface.prettyHeapEvent ev}] : {DisplayedSelf.Surface.prettyHeapConfig cfg}"
+    IO.println s!"    result ({trace.length} heap step(s), substHeap) = {DisplayedSelf.Surface.prettyTerm unfolded}"
+
+def runSummary : IO Unit := do
   IO.println "========================================================================"
   IO.println "  DisplayedSelf: Mechanized Verification Summary"
   IO.println "========================================================================"
@@ -155,3 +209,18 @@ def main : IO Unit := do
   IO.println "========================================================================"
   IO.println "  ALL PARTS VERIFIED: 0 sorry, 0 custom axioms, 0 Classical.choice"
   IO.println "========================================================================"
+
+end DisplayedSelf.CLI
+
+def main (args : List String) : IO Unit := do
+  match args with
+  | [] => DisplayedSelf.CLI.runSummary
+  | ["--help"] | ["-h"] => DisplayedSelf.CLI.printUsage
+  | ["check", path] => DisplayedSelf.CLI.cmdCheck path
+  | ["eval", path]  => DisplayedSelf.CLI.cmdEval path
+  | ["erase", path] => DisplayedSelf.CLI.cmdErase path
+  | ["heap", path]  => DisplayedSelf.CLI.cmdHeap path
+  | _ =>
+      IO.eprintln s!"[ERROR] unrecognized arguments: {args}"
+      DisplayedSelf.CLI.printUsage
+      IO.Process.exit 1

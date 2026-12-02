@@ -1,0 +1,16 @@
+-- Usage-aware graded heap execution:
+-- 1. proofLinearUnpack allocates a 0-graded proof cell (@0 :^0) and a 1-graded
+--    linear Nat cell (@1 :^1), then consumes @1 (1 -> 0) without ever dereferencing @0.
+-- 2. dupBoxWithProof binds an erased equality proof (@0 :^0) and a linear Nat (@1 :^1),
+--    then catamorphically duplicates @1 via dupBox PolyNat (dereferencing @1 once).
+
+def proofLinearUnpack : Nat :=
+  let (pf :^0, n) =^1 pair^0 (Eq Nat 7 7, Nat) (refl 7, 7) motive Nat in
+  n
+
+def dupBoxWithProof : Nat * Nat :=
+  (fun (pf :^0 Eq Nat 1 1) =>
+    (fun (x :^1 Nat) => dupBox PolyNat x) 1) @0 (refl 1)
+
+eval proofLinearUnpack
+eval dupBoxWithProof

@@ -5,6 +5,7 @@ Copyright (c) 2026. All rights reserved.
 import DisplayedSelf.Audit.SelfTypesAreGreat
 import DisplayedSelf.Audit.PiSigmaSelf
 import DisplayedSelf.Audit.GradedMLTT
+import DisplayedSelf.Audit.NatByJ
 
 /-!
 # Part I Mechanized Audit Umbrella (`DisplayedSelf.Audit`)
@@ -13,6 +14,7 @@ Umbrella module for Part I of the mechanized audit, importing:
 - `DisplayedSelf.Audit.SelfTypesAreGreat` (`self_types_are_great.md`, gist `2678516b536fadd44f8c4836b1007bfe`, and December 1, 2025 self-propagating application rule)
 - `DisplayedSelf.Audit.PiSigmaSelf` (`pi_sigma_self.ml`, gist `22b1082094e7bfcd09c605db41c79f34`; `pi-sigma-self.md`, gist `1fc25bd5a03eb51d72ac8eb23e535c42`; and October 12, 2025 displayed pair rule)
 - `DisplayedSelf.Audit.GradedMLTT` (`graded_mltt.md`, gist `6b7769d070177e1bea46d1c7da56266f`)
+- `DisplayedSelf.Audit.NatByJ` (`nat_by_j.v`, gist `8ba5eebda8ae9d52f98801e7f6d925ee` — Awodey–Frey–Speight Hedberg-retract `Nat` via `J`)
 -/
 
 namespace DisplayedSelf.Audit
@@ -43,6 +45,16 @@ section VerifiedReferences
   example := @GradedMLTT.regularity_refuted
   example := @GradedMLTT.formation_grade_exact
   example := @GradedMLTT.regularity_refuted_any_type
+  example := @NatByJ.wrap_elim
+  example := @NatByJ.wrap_mod
+  example := @NatByJ.wrap_mod_self
+  example := @NatByJ.wrapInd_zero_std
+  example := @NatByJ.wrapInd_succ_std
+  example := @NatByJ.predicative_level_obstruction_natByJ
+  example := @NatByJ.prop_natByJ_collapses_under_PI
+  example := @NatByJ.decEq_total_comparisons_quadratic
+  example := @NatByJ.no_queryTree_decEq_nat_bool
+  example := @NatByJ.natByJ_vs_linear_box_contrast
 end VerifiedReferences
 
 /-- Structured summary `(theoremName, whatItEstablishes)` of all mechanized
@@ -72,6 +84,12 @@ def summary : List (String × String) :=
     , "In graded_mltt.md (gist 6b7769d070177e1bea46d1c7da56266f, lines 49-60), Π(a : Type $ 0) -> B allows codomain grade H = 1 + 1 while app scales Δ by 0, leaking two occurrences of z into B{a := z} at grade 0." )
   , ( "GradedMLTT.regularity_refuted & regularity_refuted_any_type"
     , "For ctx0 ⊢ M(z) : B{a := z} (with z at grade 0), typing B{a := z} against any type T requires z at semiring grade 2, refuting both general regularity (ctxT ≤ ctx0) and QTT 0-scaled regularity (ctx0 * 0)." )
+  , ( "NatByJ.wrap_elim & wrap_mod & wrapInd_succ_std"
+    , "Positive proof-relevant Type-u mechanization of nat_by_j.v (gist 8ba5eebda8ae9d52f98801e7f6d925ee): Hedberg-retract proof irrelevance and propositional Wrap-induction hold strictly from MLTT J with zero Axiom K." )
+  , ( "NatByJ.predicative_level_obstruction_natByJ & prop_natByJ_collapses_under_PI"
+    , "The C_Nat/W_Nat self-instantiation fails in any predicative hierarchy (u_A + 1 ≤ u_A); keeping Nat : Prop in default Rocq blocks Set/Type elimination and collapses zero = succ zero under consistent ProofIrrelevance." )
+  , ( "NatByJ.decEq_total_comparisons_quadratic & no_queryTree_decEq_nat_bool & natByJ_vs_linear_box_contrast"
+    , "Per-step c_next_dec incurs quadratic comparison cost, no well-founded QueryTree decides equality on Nat → Bool (blocking higher-order inductives), and Church C_Nat collapses under QTT linearity unlike box polyNat." )
   ]
 
 end DisplayedSelf.Audit

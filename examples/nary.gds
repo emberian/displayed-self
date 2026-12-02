@@ -1,0 +1,14 @@
+-- Definitional large elimination over Box PolyNat:
+-- arity-indexed linear function types (nary / naryId) and 0 != 1 discrimination.
+
+def unaryNatId : naryTy 1 Nat :=
+  naryId Nat
+
+def appliedUnary : Nat :=
+  unaryNatId 42
+
+def zeroDistinctFromOne : Eq Nat 0 1 -> Empty :=
+  zeroNeOne
+
+check nary : Nat -o U0 -> U0
+eval appliedUnary

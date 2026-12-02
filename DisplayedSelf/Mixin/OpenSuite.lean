@@ -663,4 +663,225 @@ theorem baseLedger_erasure_unboxed :
     mkField, baseClosedSuite, erase_natLit, isect_zero_cost_erasure.2.2.2.1, rTrue, trueB, erase,
     instEnv_closeSuite_var0 _ _ _ _ _ (show scopedBelow 0 baseSuiteGenClosed = true from rfl)]
 
+/-! ## 5. Parametric Open-Context Mixin Factory (`parametricLedgerObj`) -/
+
+/-- Ambient open context for a parametric ledger factory:
+- index `1`: linear initial state `s₀ :^1 natTy`,
+- index `0`: erased dependent positivity proof `pf₀ :^0 ledgerInvClosed s₀ selfTrue`. -/
+abbrev paramLedgerCtx : Ctx :=
+  [.app .zero (.app .zero ledgerInvClosed (.var 0)) selfTrue, natTy]
+
+/-- Ambient usage vector: `pf₀` is `0`-graded (erased), `s₀` is `1`-graded (linear custody). -/
+abbrev paramLedgerUsage : Usage := [.zero, .one]
+
+/-- Parametric 7-field open ledger object over `ledgerTele` in `paramLedgerCtx ; [.zero, .one]`:
+`"init"` consumes the ambient linear state `s₀` (`.var 2` at field depth 1), while `"init_ok"`
+references the ambient erased invariant proof `pf₀` (`.var 4` at field depth 4). -/
+def parametricLedgerObj : ObjVal :=
+  [ mkField "State" natTy
+  , mkField "init" (.var 2)
+  , mkField "flag" selfTrue
+  , mkField "inv" ledgerInvRaw
+  , mkField "init_ok" (.var 4)
+  , mkField "gen" baseSuiteGenRaw
+  , mkField "methods" (closeSuite (methodSuiteTy (.var 5)) (.var 0))
+  ]
+
+private theorem weakenClosed {σ : Mode} (Δ : Ctx) {t A : Term}
+    (ht_cl : scopedBelow 0 t = true) (hA_cl : scopedBelow 0 A = true)
+    (ht : HasQTypeM σ [] [] t A) :
+    HasQTypeM σ Δ (zeroVec Δ.length) t A := by
+  have hw := hasQTypeM_weaken_prefix Δ ht
+  simpa [rename_closed _ ht_cl, rename_closed _ hA_cl] using hw
+
+private theorem subUsage_right_of_add_omega {α β γ : Usage}
+    (h1 : α.length = β.length) (hsub : SubUsage (addVec (scaleVec .omega α) β) γ) :
+    SubUsage β γ := by
+  induction α generalizing β γ with
+  | nil =>
+    cases β with
+    | nil => exact hsub
+    | cons _ _ => cases h1
+  | cons a as ih =>
+    cases β with
+    | nil => cases h1
+    | cons b bs =>
+      cases γ with
+      | nil => cases hsub
+      | cons c cs =>
+        simp only [List.length_cons, Nat.succ.injEq] at h1
+        simp only [scaleVec, addVec] at hsub
+        cases hsub with
+        | cons hg hrest =>
+          refine SubUsage.cons ?_ (ih h1 hrest)
+          cases a <;> cases b <;> cases c <;> first | exact hg | exact Grade.subGrade_omega _ | cases hg
+
+private theorem paramLedgerProofTy_wf :
+    HasZeroType paramLedgerCtx (.app .zero (.app .zero ledgerInvClosed (.var 1)) selfTrue) (.univ 0) := by
+  have hinv : HasZeroType paramLedgerCtx ledgerInvClosed
+      (.pi .zero natTy (.pi .zero SelfTrueBool (.univ 0))) :=
+    weakenClosed paramLedgerCtx rfl rfl ledgerInvClosed_typed
+  have hs : HasZeroType paramLedgerCtx (.var 1) natTy :=
+    HasZeroType.varAt (i := 1) rfl rfl HasQTypeM.natTy_wf
+  have hfl : HasZeroType paramLedgerCtx selfTrue SelfTrueBool :=
+    weakenClosed paramLedgerCtx rfl rfl (demote_to_zero isect_zero_cost_erasure.2.1)
+  exact app0_closed rfl (app0_closed (by simp [psubst]) hinv hs) hfl
+
+/-- The parametric 7-field open ledger checks in `paramLedgerCtx ; [.zero, .one]`, consuming the
+ambient linear initial state `s₀` exactly once while keeping `pf₀` at erased grade `0`. -/
+theorem parametricLedger_wellTyped_open :
+    WellTypedObjIn paramLedgerCtx paramLedgerUsage ledgerTele parametricLedgerObj := by
+  refine ⟨wfTele_weaken_closed paramLedgerCtx ledgerTele_wf, by decide, ?_⟩
+  have hinit : HasQType paramLedgerCtx [.zero, .one] (.var 1) natTy :=
+    HasQType.varAt (Γ := paramLedgerCtx) (i := 1) (A₀ := natTy) rfl rfl HasQTypeM.natTy_wf
+  have hflag : HasQType paramLedgerCtx [.zero, .zero] selfTrue SelfTrueBool :=
+    weakenClosed paramLedgerCtx rfl rfl isect_zero_cost_erasure.2.1
+  have hinv : HasZeroType paramLedgerCtx ledgerInvClosed
+      (.pi .zero natTy (.pi .zero SelfTrueBool (.univ 0))) :=
+    weakenClosed paramLedgerCtx rfl rfl ledgerInvClosed_typed
+  have hok : HasZeroType paramLedgerCtx (.var 0)
+      (.app .zero (.app .zero ledgerInvClosed (.var 1)) selfTrue) :=
+    HasZeroType.varAt (Γ := paramLedgerCtx) (i := 0) rfl
+      (by simp [rename, rename_closed (· + 1) (show scopedBelow 0 ledgerInvClosed = true from rfl),
+        rename_closed (· + 1) (show scopedBelow 0 selfTrue = true from rfl)])
+      paramLedgerProofTy_wf
+  have hgen : HasQType paramLedgerCtx [.zero, .zero] baseSuiteGenClosed (openSuiteTy natMethodSuiteTy) :=
+    weakenClosed paramLedgerCtx rfl rfl baseSuiteGenClosed_typed
+  have hmeth : HasQType paramLedgerCtx [.zero, .zero] baseClosedSuite (.comp natMethodSuiteTy) :=
+    weakenClosed paramLedgerCtx rfl rfl (closeSuite_typed rfl (natMethodSuiteTy_wf []) baseSuiteGenClosed_typed)
+  dsimp only [WellTypedObjAuxIn, ledgerTele, parametricLedgerObj, mkField]
+  simp only [instEnv_nil, instEnv_box, instEnv_SelfTrueBool, instEnv_selfTrue,
+    instEnv_var_zero, instEnv_var_succ, instEnv_ledgerInvRaw, instEnv_ledgerInvTy,
+    instEnv_app, instEnv_openSuiteTy, instEnv_baseSuiteGenRaw, instEnv_methodsTy,
+    instEnv_closeSuite_var0 _ _ _ _ _ (show scopedBelow 0 baseSuiteGenClosed = true from rfl)]
+  exact ⟨trivial, rfl, rfl, [.zero, .zero], [.zero, .one], subUsage_refl _, HasQTypeM.natTy_wf,
+    trivial, rfl, rfl, [.zero, .one], [.zero, .zero], subUsage_refl _, hinit,
+    trivial, rfl, rfl, [.zero, .zero], [.zero, .zero], subUsage_refl _, hflag,
+    trivial, rfl, rfl, [.zero, .zero], [.zero, .zero], subUsage_refl _, hinv,
+    trivial, rfl, rfl, [.zero, .zero], [.zero, .zero], subUsage_refl _, hok,
+    trivial, rfl, rfl, [.zero, .zero], [.zero, .zero], subUsage_refl _, hgen,
+    trivial, rfl, rfl, [.zero, .zero], [.zero, .zero], subUsage_refl _, hmeth,
+    subUsage_refl _⟩
+
+/-- First-class open graded `Σ`-reification of `parametricLedgerObj` in `paramLedgerCtx ; [.zero, .one]`,
+with the `0`-graded ambient proof parameter `pf₀` (index `0`) provably absent from its erased code. -/
+theorem parametricLedger_reifies_to_sigma_open :
+    HasQType paramLedgerCtx paramLedgerUsage
+      (ObjVal.toPair ledgerTele parametricLedgerObj) ledgerTele.toSigma ∧
+    rFreeIn 0 (erase (ObjVal.toPair ledgerTele parametricLedgerObj)) = false := by
+  have hsig := wellTypedObj_reifies_to_sigma_open parametricLedger_wellTyped_open
+  exact ⟨hsig, erase_unused_of_zero_grade hsig 0 rfl⟩
+
+/-- Applying the disjoint `overrideGenHookMixin` (`doubleStepHookMixin`) to `parametricLedgerObj`
+*before* instantiating ambient `s₀`/`pf₀`:
+1. Frames `"init_ok"` in `paramLedgerCtx` without re-checking it (`dependent_mixin_frame_zero_open`),
+2. Incrementally typechecks the overridden open object in `paramLedgerCtx ; [.zero, .one]`
+   (`mixin_override_wellTyped_open`), and
+3. Certifies via `erased_fields_absent_at_runtime_open` that `"init_ok"` is absent at runtime,
+   `"init"` erases to `.rVar 1`, and the `0`-graded ambient proof `pf₀` never occurs free in `"init"`. -/
+theorem parametricLedger_override_frames_open :
+    let overriddenOpen := applyMixin parametricLedgerObj overrideGenHookMixin
+    (lookupInstField ledgerTele overriddenOpen "init_ok" =
+      some (.zero, .var 0, .app .zero (.app .zero ledgerInvClosed (.var 1)) selfTrue) ∧
+     HasZeroType paramLedgerCtx (.var 0)
+       (.app .zero (.app .zero ledgerInvClosed (.var 1)) selfTrue)) ∧
+    WellTypedObjIn paramLedgerCtx paramLedgerUsage ledgerTele overriddenOpen ∧
+    (lookupRObj (eraseObj ledgerTele overriddenOpen) "init_ok" = none ∧
+     lookupRObj (eraseObj ledgerTele overriddenOpen) "init" = some (.rVar 1) ∧
+     rFreeIn 0 (erase (.var 1)) = false) := by
+  dsimp only
+  have hframed := dependent_mixin_frame_zero_open parametricLedger_wellTyped_open
+    (show lookupInstField ledgerTele parametricLedgerObj "init_ok" =
+      some (.zero, .var 0, .app .zero (.app .zero ledgerInvClosed (.var 1)) selfTrue) from rfl)
+    (show fieldObligationCone ledgerTele parametricLedgerObj "init_ok" =
+      some ["init_ok", "inv", "State", "flag", "init"] from rfl)
+    (all_none_of_isNone (ovs := overrideGenHookMixin.overrides) (by decide))
+  have hov_gen : HasQType paramLedgerCtx [.zero, .zero] overriddenSuiteGenClosed (openSuiteTy natMethodSuiteTy) :=
+    weakenClosed paramLedgerCtx rfl rfl overriddenSuiteGenClosed_typed
+  have hov_meth : HasQType paramLedgerCtx [.zero, .zero] overriddenClosedSuite (.comp natMethodSuiteTy) :=
+    weakenClosed paramLedgerCtx rfl rfl (closeSuite_typed rfl (natMethodSuiteTy_wf []) overriddenSuiteGenClosed_typed)
+  have hwt_ov : WellTypedObjIn paramLedgerCtx paramLedgerUsage ledgerTele
+      (applyMixin parametricLedgerObj overrideGenHookMixin) := by
+    apply mixin_override_wellTyped_open overrideGenHookMixin rfl rfl parametricLedger_wellTyped_open
+    dsimp only [IncrementalMixinObligationsIn, WellTypedObjAuxIn, ledgerTele,
+      parametricLedgerObj, overrideGenHookMixin, mkField]
+    rw [ite_eq_left_of_eq_true _ _ (eq_true (by decide))]; intro _ _ _ _ h0; refine ⟨_, h0, ?_⟩
+    rw [ite_eq_left_of_eq_true _ _ (eq_true (by decide))]; intro _ _ _ _ h1; refine ⟨_, h1, ?_⟩
+    rw [ite_eq_left_of_eq_true _ _ (eq_true (by decide))]; intro _ _ _ _ h2; refine ⟨_, h2, ?_⟩
+    rw [ite_eq_left_of_eq_true _ _ (eq_true (by decide))]; intro _ _ _ _ h3; refine ⟨_, h3, ?_⟩
+    rw [ite_eq_left_of_eq_true _ _ (eq_true (by decide))]; intro _ _ _ _ h4; refine ⟨_, h4, ?_⟩
+    rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide))]
+    refine ⟨rfl, fun γ_hd5 γ_tl5 hlen_hd5 hlen_tl5 h5 => ?_⟩
+    refine ⟨[.zero, .zero], γ_tl5, ?_, hov_gen, ?_⟩
+    · have h5' := subUsage_right_of_add_omega (hlen_hd5.trans hlen_tl5.symm) h5
+      rcases γ_tl5 with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try cases hlen_tl5
+      have hz5 : addVec (scaleVec .omega [.zero, .zero]) [a, b] = [a, b] := by
+        cases a <;> cases b <;> rfl
+      rw [hz5]; exact h5'
+    · rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide))]
+      refine ⟨rfl, fun γ_hd6 γ_tl6 hlen_hd6 hlen_tl6 h6 => ?_⟩
+      refine ⟨[.zero, .zero], γ_tl6, ?_, ?_, fun hnil => hnil⟩
+      · have h6' := subUsage_right_of_add_omega (hlen_hd6.trans hlen_tl6.symm) h6
+        rcases γ_tl6 with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try cases hlen_tl6
+        have hz6 : addVec (scaleVec .omega [.zero, .zero]) [a, b] = [a, b] := by
+          cases a <;> cases b <;> rfl
+        rw [hz6]; exact h6'
+      · change HasQType paramLedgerCtx [.zero, .zero]
+          (instEnv [overriddenSuiteGenClosed, .var 0, ledgerInvClosed, selfTrue, .var 1, natTy]
+            (closeSuite (methodSuiteTy (.var 5)) (.var 0))) (.comp natMethodSuiteTy)
+        rw [instEnv_closeSuite_var0 _ _ _ _ _ rfl]
+        exact hov_meth
+  have her_ok := (erased_fields_absent_at_runtime_open hwt_ov hframed.1).1 rfl
+  have her_init := (erased_fields_absent_at_runtime_open hwt_ov
+    (show lookupInstField ledgerTele (applyMixin parametricLedgerObj overrideGenHookMixin) "init" =
+      some (.one, .var 1, natTy) from rfl)).2 (by decide)
+  exact ⟨hframed, hwt_ov, her_ok.1, her_init.1, her_init.2.2 0 rfl⟩
+
+/-- Universal factory instantiation via `wellTypedObjIn_substAt` + `wellTypedObjIn_subst`:
+supplying *any* closed linear initial state `s :^1 natTy` and *any* erased invariant proof
+`pf :^0 ledgerInvClosed s selfTrue` instantiates both `parametricLedgerObj` and its pre-overridden
+mixin layer into closed well-typed objects over `ledgerTele`. -/
+theorem parametricLedger_instantiate_any {s pf : Term}
+    (hs : HasQType [] [] s natTy)
+    (hpf : HasZeroType [] pf (.app .zero (.app .zero ledgerInvClosed s) selfTrue)) :
+    WellTypedObj ledgerTele (substObj pf (substObjAt 1 s parametricLedgerObj)) ∧
+    WellTypedObj ledgerTele (substObj pf (substObjAt 1 s (applyMixin parametricLedgerObj overrideGenHookMixin))) := by
+  have htele : substTele pf (substTeleAt 1 s ledgerTele) = ledgerTele := by
+    rw [substTeleAt_closed 1 s ledgerTele_wf, substTele, substTeleAt_closed 0 pf ledgerTele_wf]
+  have hinst : ∀ obj, WellTypedObjIn paramLedgerCtx paramLedgerUsage ledgerTele obj →
+      WellTypedObj ledgerTele (substObj pf (substObjAt 1 s obj)) := by
+    intro obj hopen
+    have hstep1 := wellTypedObjIn_substAt
+      (Γ₁ := [.app .zero (.app .zero ledgerInvClosed (.var 0)) selfTrue])
+      (Γ₂ := []) (γ₁ := [.zero]) (γ₂ := []) (γ_a := []) (q := .one) (A := natTy) (a := s)
+      rfl hopen hs
+    have hctx1 : substCtx s [.app .zero (.app .zero ledgerInvClosed (.var 0)) selfTrue] =
+        [.app .zero (.app .zero ledgerInvClosed s) selfTrue] := by
+      simp [substCtx, substAt, psubst, substAtSub,
+        psubst_closed _ (show scopedBelow 0 ledgerInvClosed = true from rfl)]
+    rw [hctx1] at hstep1
+    have hstep2 := wellTypedObjIn_subst (Γ := []) (γ := []) (γ_a := []) (q := .zero) hstep1 hpf
+    simp only [List.length_cons, List.length_nil, Nat.zero_add, addVec, scaleVec] at hstep2
+    rw [htele] at hstep2
+    exact wellTypedObj_iff_open_nil.mpr hstep2
+  exact ⟨hinst _ parametricLedger_wellTyped_open, hinst _ parametricLedger_override_frames_open.2.1⟩
+
+/-- Concrete instantiation of the parametric open-context factory at linear state `natLit 2` and
+erased proof `refl trueB`: recovers `baseLedger` and `applyMixin baseLedger overrideGenHookMixin`
+definitionally (`rfl`), certifying that open framing commutes with instantiation and dispatches
+`entry(2)` to `ret 5`. -/
+theorem parametricLedger_instantiate_closed :
+    let instBase := substObj (.refl trueB) (substObjAt 1 (natLit 2) parametricLedgerObj)
+    let instOver := substObj (.refl trueB)
+      (substObjAt 1 (natLit 2) (applyMixin parametricLedgerObj overrideGenHookMixin))
+    substTele (.refl trueB) (substTeleAt 1 (natLit 2) ledgerTele) = ledgerTele ∧
+    instBase = baseLedger ∧
+    instOver = applyMixin baseLedger overrideGenHookMixin ∧
+    WellTypedObj ledgerTele instBase ∧
+    WellTypedObj ledgerTele instOver ∧
+    Steps (callSuiteEntry overriddenClosedSuite (natLit 2)) (.ret (natLit 5)) := by
+  have ⟨hb, ho⟩ := parametricLedger_instantiate_any (HasQTypeM.natLit_typed 2)
+    (ledgerInitOk_typed_of_conv 2 (conv_of_cdIter (j := 10) (k := 0) rfl))
+  exact ⟨rfl, rfl, rfl, hb, ho, (ledger_entry_steps (natLit 2)).2⟩
+
 end DisplayedSelf.Mixin.OpenSuite

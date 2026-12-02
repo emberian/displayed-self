@@ -1,0 +1,18 @@
+-- Basics of λ_GDS: polymorphic linear identity, polynomial Bool conditional,
+-- and contraction-free catamorphic duplication via dupBox PolyNat.
+
+def polyId : Pi (A :^0 U0) (x :^1 A) -> A :=
+  fun (A :^0 U0) (x :^1 A) => x
+
+def idNatSeven : Nat :=
+  polyId @0 Nat 7
+
+def flipBool : Bool -o Bool :=
+  fun (b :^1 Bool) => ifBool Bool b false true
+
+def dupTwo : Nat * Nat :=
+  dupBox PolyNat 2
+
+eval idNatSeven
+eval flipBool true
+eval dupTwo

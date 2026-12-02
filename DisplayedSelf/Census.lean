@@ -82,6 +82,17 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Audit.GradedMLTT.regularity_refuted_of_grade_ne_two
   , `DisplayedSelf.Audit.GradedMLTT.regularity_refuted_any_type
   , `DisplayedSelf.Audit.GradedMLTT.regularity_refuted
+  , `DisplayedSelf.Audit.NatByJ.wrap_elim
+  , `DisplayedSelf.Audit.NatByJ.wrap_mod
+  , `DisplayedSelf.Audit.NatByJ.wrap_mod_self
+  , `DisplayedSelf.Audit.NatByJ.wrapInd_zero_std
+  , `DisplayedSelf.Audit.NatByJ.wrapInd_succ_std
+  , `DisplayedSelf.Audit.NatByJ.predicative_level_obstruction_natByJ
+  , `DisplayedSelf.Audit.NatByJ.prop_natByJ_collapses_under_PI
+  , `DisplayedSelf.Audit.NatByJ.decEq_total_comparisons_quadratic
+  , `DisplayedSelf.Audit.NatByJ.no_queryTree_decEq_nat_bool
+  , `DisplayedSelf.Audit.NatByJ.no_singleOracle_decEq_nat_bool
+  , `DisplayedSelf.Audit.NatByJ.natByJ_vs_linear_box_contrast
 
     -- Part II: Functorial Descriptions, Indexed Induction, Duality, Derivatives & Dilemma (DisplayedSelf.Functorial)
   , `DisplayedSelf.Functorial.Desc.initiality_implies_displayed_sections
@@ -233,6 +244,8 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Core.HeapSemantics.heap_preservation
   , `DisplayedSelf.Core.HeapSemantics.heap_preservation_trace
   , `DisplayedSelf.Core.HeapSemantics.heap_no_zero_deref
+  , `DisplayedSelf.Core.HeapSemantics.heap_progress
+  , `DisplayedSelf.Core.HeapSemantics.heap_type_safety
   , `DisplayedSelf.Core.HeapSemantics.zero_heap_noninterference
   , `DisplayedSelf.Core.HeapSemantics.single_pointer_consumption
   , `DisplayedSelf.Core.HeapSemantics.proofLinearUnpack_heap_witness
@@ -273,6 +286,16 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Mixin.Telescope.wfTele_toSigma
   , `DisplayedSelf.Mixin.Telescope.wellTypedObj_reifies_to_sigma
   , `DisplayedSelf.Mixin.Telescope.erase_toPair_unboxed
+  , `DisplayedSelf.Mixin.Telescope.wellTypedObj_iff_open_nil
+  , `DisplayedSelf.Mixin.Telescope.dependent_mixin_frame_open
+  , `DisplayedSelf.Mixin.Telescope.dependent_mixin_frame_zero_open
+  , `DisplayedSelf.Mixin.Telescope.dependent_mixin_frame_layers_open
+  , `DisplayedSelf.Mixin.Telescope.mixin_composition_wellTyped_open
+  , `DisplayedSelf.Mixin.Telescope.mixin_override_wellTyped_open
+  , `DisplayedSelf.Mixin.Telescope.wellTypedObj_reifies_to_sigma_open
+  , `DisplayedSelf.Mixin.Telescope.erased_fields_absent_at_runtime_open
+  , `DisplayedSelf.Mixin.Telescope.wellTypedObjIn_substAt
+  , `DisplayedSelf.Mixin.Telescope.wellTypedObjIn_subst
   , `DisplayedSelf.Mixin.OpenSuite.closeSuite_typed
   , `DisplayedSelf.Mixin.OpenSuite.callSuiteMethod_typed
   , `DisplayedSelf.Mixin.OpenSuite.callSuiteEntry_typed
@@ -287,6 +310,11 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Mixin.OpenSuite.stale_override_rejected
   , `DisplayedSelf.Mixin.OpenSuite.valid_override_accepted
   , `DisplayedSelf.Mixin.OpenSuite.baseLedger_erasure_unboxed
+  , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_wellTyped_open
+  , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_reifies_to_sigma_open
+  , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_override_frames_open
+  , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_instantiate_any
+  , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_instantiate_closed
 
     -- Cross-Part Synthesis (DisplayedSelf.Bridge)
   , `DisplayedSelf.Bridge.evalAuditGrade_hom
