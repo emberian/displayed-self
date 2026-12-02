@@ -233,6 +233,8 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Core.HeapSemantics.heap_preservation
   , `DisplayedSelf.Core.HeapSemantics.heap_preservation_trace
   , `DisplayedSelf.Core.HeapSemantics.heap_no_zero_deref
+  , `DisplayedSelf.Core.HeapSemantics.heap_progress
+  , `DisplayedSelf.Core.HeapSemantics.heap_type_safety
   , `DisplayedSelf.Core.HeapSemantics.zero_heap_noninterference
   , `DisplayedSelf.Core.HeapSemantics.single_pointer_consumption
   , `DisplayedSelf.Core.HeapSemantics.proofLinearUnpack_heap_witness
