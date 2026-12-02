@@ -1,0 +1,7 @@
+-- POSITIVE COMPANION to ill_linear_dup.gds: with grade w (omega), duplicating
+-- a variable into a pair is well-typed and certified by Core.Checker.
+
+def goodOmegaDup : Nat -> Nat * Nat :=
+  fun (x :^w Nat) => pair^1 (Nat, Nat) (x, x)
+
+eval goodOmegaDup @w 4

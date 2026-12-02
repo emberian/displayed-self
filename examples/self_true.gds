@@ -1,0 +1,19 @@
+-- Kopylov-Stump zero-cost dependent intersections (SelfTrueBool) and
+-- unboxed 0-graded Sigma proof packages.
+
+def refinedTrue : SelfTrueBool :=
+  selfTrue
+
+def baseBool : Bool :=
+  refinedTrue.base
+
+def fiberPkg : Sigma (p :^0 Eq Bool refinedTrue.base true) * Bool :=
+  refinedTrue.fiber
+
+def unpackZeroSigma : Nat :=
+  let (pf :^0, n) =^1 pair^0 (Eq Nat 5 5, Nat) (refl 5, 5) motive Nat in
+  n
+
+check selfStar : SelfUnit
+eval baseBool
+eval unpackZeroSigma

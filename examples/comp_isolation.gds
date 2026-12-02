@@ -1,0 +1,15 @@
+-- Lax partial computation modality (Comp): pure ret, linear sequential bind,
+-- and unrestricted omega-graded general recursion (fixComp) isolated inside Comp.
+
+def stepPipeline : Comp Nat :=
+  bind (x :^1 <- ret 3) in
+  bind (y :^1 <- ret (succ x)) in
+  ret (succ y)
+
+def omegaLoop : Nat -> Comp Nat :=
+  fun (n :^w Nat) =>
+    fix (self : Comp Nat) =>
+      bind (x :^w <- self) in ret n
+
+check omegaLoop : Nat -> Comp Nat
+eval stepPipeline

@@ -7,6 +7,7 @@ import DisplayedSelf.Core
 import DisplayedSelf.Mixin
 import DisplayedSelf.Bridge
 import DisplayedSelf.Census
+import DisplayedSelf.Surface
 
 /-!
 # Displayed Self: Root Umbrella Module (`DisplayedSelf`)
