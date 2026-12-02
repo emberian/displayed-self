@@ -9,29 +9,38 @@ import DisplayedSelf.Mixin.OpenSuite
 /-!
 # Sterling–Harper Phase-Separated Modules & First-Class Dependent Mixins (`DisplayedSelf.Mixin.PhaseModule`)
 
-Mechanizes Sterling–Harper (`ModTT` JACM 2021) phase separation, translucent `where type` signatures,
-zero-cost opaque sealing, invariant-carrying `RefinedLedgerState`, and first-class `DepMixin` values
-directly inside `DisplayedSelf.Core.Term` with **zero new AST constructors**:
+Mechanizes phase-separated translucent modules, manifest-to-abstract subsumption, parametric
+client representation-independence, invariant-carrying `RefinedLedgerState`, and first-class
+`DepMixin` values directly inside `DisplayedSelf.Core.Term` with **zero new AST constructors**:
 
 1. **Non-Destructive Static Projection (`projStatic`)**:
    Projects static components `A₀` out of linear existential modules `m :^1 Σ (T :^0 A₀), B(T)` at
    `Mode.zero` (`zeroVec` linear cost via `demote_to_zero`), reducing definitionally on `.pair .zero`
    while `erase (.pair .zero _ _ S impl) = erase impl` holds by `rfl`.
-2. **Manifest Type Sharing (`WhereStatic`) & Zero-Cost Opaque Sealing (`sealModule`)**:
-   `WhereStatic A₀ Pkg S := Refined Pkg (Eq A₀ (projStatic A₀ self) S)` with `rfl`-erased
-   introduction `inStatic`, $O(1)$ forgetful sealing `sealModule : WhereStatic A₀ Pkg S ⊸ Pkg`
-   (`erase = λ m. m` by `rfl`), and zero-usage sharing equality extraction.
+2. **Manifest Type Sharing (`WhereStatic`), Forgetful Subsumption (`forgetManifest`), & Parametric Abstraction**:
+   - `WhereStatic A₀ Pkg S := Refined Pkg (Eq A₀ (projStatic A₀ self) S)` with `rfl`-erased
+     introduction `inStatic`, $O(1)$ forgetful subsumption `forgetManifest : WhereStatic A₀ Pkg S ⊸ Pkg`
+     (`erase = λ m. m` by `rfl`), and zero-usage sharing equality extraction.
+   - Note honestly: because `λ_GDS` has no Sterling–Harper synthetic phase-sealing modality, `forgetManifest`
+     drops the manifest equality type-theoretically while preserving the underlying concrete β-reduct.
+     True representation abstraction is enforced at **parametric client boundaries** `Π (m :^1 CounterSig), Nat`:
+     we prove `counterClient_representation_independence` (one abstract client produces `2` identically
+     on both `natCounter` over `Nat` and `listCounter` over `ListBool`) and `client_cannot_leak_rep`
+     (returning `init : T` as `Nat` under an abstract `T : U₀` is uninhabited in `HasQTypeM`).
 3. **Invariant-Carrying Linear State (`RefinedLedgerState := { s :^1 Nat |^0 isPosNat s = true }`)**:
    Zero-cost positive-state increment `succRefinedState : RefinedLedgerState ⊸ RefinedLedgerState`,
    PLUS both checker rejection (`checkQType ... = false`) and **mathematical semantic impossibility**
    (`no_proof_isPosNat_zero` via `closed_eq_reflection` + `true_ne_false_conv`) showing returning `0`
    at `RefinedLedgerState` is uninhabited in `HasQTypeM` itself!
 4. **First-Class `DepMixin` Values Inside `Term` (`Π (St :^0 U₀), OpenObj St ⊸ OpenObj St`)**:
+   - Open-context typing (`compDepMixin_typed_open`, `applyDepMixin_typed_open`) over arbitrary `(Γ, γ)`.
    - Internal `Conv` monoid laws (`idDepMixin`, `compDepMixin` associativity & left/right identity).
-   - Intrinsic QTT linear custody framing (`liftSuiteMixin` passes `custody :^1 St` opaquely untouched).
+   - Intrinsic QTT linear custody framing (`doubleHookDepMixin` passes `custody :^1 St` opaquely untouched).
    - **Dynamic Runtime First-Class Mixin Selection** (`selectDepMixin : Bool ⊸ DepMixin`), executed
-     end-to-end on a live linear ledger in both `Steps` (`true ↦ ret 5`, `false ↦ ret 4`) and
-     the verified graded heap machine (`HeapSemantics.runHeapTrace` + `heap_type_safety`)!
+     end-to-end on a live linear open object in BOTH `Steps` over `RefinedLedgerState` (`true ↦ ret 5`,
+     `false ↦ ret 4`) AND on the verified graded heap machine (`runSelectedNatLedger` executing real
+     `selectDepMixin` + `OpenObj Nat` + `closeSuite` + `callSuiteMethod .entry` via `HeapSemantics.runHeapTrace`
+     + `heap_type_safety`)!
 -/
 
 namespace DisplayedSelf.Mixin.PhaseModule
@@ -88,9 +97,9 @@ theorem projStatic_beta_conv (A₀ B S impl : Term) :
     simpa [projStatic, subst2, psubst, consSub] using hb
   exact ⟨Steps.step hstep (.refl _), Conv.par hpar, rfl⟩
 
-/-! ## 2. Sterling–Harper Manifest Type Sharing (`WhereStatic`) & Zero-Cost Sealing (`sealModule`) -/
+/-! ## 2. Manifest Type Sharing (`WhereStatic`), Forgetful Subsumption (`forgetManifest`), & Parametric Abstraction -/
 
-/-- Sterling–Harper translucent module signature `Pkg where static = S`:
+/-- Translucent module signature `Pkg where static = S`:
 `WhereStatic A₀ Pkg S := Refined Pkg (Eq A₀ (projStatic A₀ self) S)`. -/
 def WhereStatic (A₀ Pkg S : Term) : Term :=
   Refined Pkg (.eqTy (rename (· + 1) A₀) (projStatic (rename (· + 1) A₀) (.var 0)) (rename (· + 1) S))
@@ -103,9 +112,10 @@ def inStatic (A₀ B S impl : Term) : Term :=
     (.eqTy (rename (· + 1) A₀) (projStatic (rename (· + 1) A₀) (.var 0)) (rename (· + 1) S))
     (.pair .zero A₀ B S impl) (.refl S)
 
-/-- Zero-cost opaque sealing coercion `(:> Pkg) : WhereStatic A₀ Pkg S ⊸ Pkg`.
-Erases by `rfl` to the runtime identity `λ m. m`! -/
-def sealModule (A₀ Pkg S : Term) : Term :=
+/-- Zero-cost manifest-to-abstract subsumption coercion `WhereStatic A₀ Pkg S ⊸ Pkg`.
+Drops the manifest sharing refinement from the module's type (erasing by `rfl` to `λ m. m`);
+true representation hiding is enforced at parametric client boundaries `Π (m :^1 Pkg), R`. -/
+def forgetManifest (A₀ Pkg S : Term) : Term :=
   .lam .one (WhereStatic A₀ Pkg S) (refineVal (.var 0))
 
 private theorem uMax_self_left (l₁ l₂ : Nat) : uMax (uMax l₁ l₂) l₁ = uMax l₁ l₂ := by
@@ -182,12 +192,12 @@ theorem inStatic_typed_and_zero_cost {σ : Mode} {Γ : Ctx} {γ : Usage} {A₀ B
     exact HasQTypeM.conv (HasQTypeM.refl hA₀ hS) hEq_wf hconv
   exact ⟨refineIntro_typed hPkg hP_wf hw hpf, rfl⟩
 
-theorem sealModule_typed_and_zero_cost {Γ : Ctx} {A₀ B S : Term} {l₁ l₂ : Nat}
+theorem forgetManifest_typed_and_zero_cost {Γ : Ctx} {A₀ B S : Term} {l₁ l₂ : Nat}
     (hA₀ : HasZeroType Γ A₀ (.univ l₁)) (hB : HasZeroType (A₀ :: Γ) B (.univ l₂))
     (hS : HasZeroType Γ S A₀) :
-    HasQType Γ (zeroVec Γ.length) (sealModule A₀ (.sigma .zero A₀ B) S)
+    HasQType Γ (zeroVec Γ.length) (forgetManifest A₀ (.sigma .zero A₀ B) S)
       (.pi .one (WhereStatic A₀ (.sigma .zero A₀ B) S) (rename (· + 1) (.sigma .zero A₀ B))) ∧
-    erase (sealModule A₀ (.sigma .zero A₀ B) S) = .rLam (.rVar 0) := by
+    erase (forgetManifest A₀ (.sigma .zero A₀ B) S) = .rLam (.rVar 0) := by
   let Pkg := Term.sigma .zero A₀ B
   let WS := WhereStatic A₀ Pkg S
   have hWS : HasZeroType Γ WS (.univ (uMax l₁ l₂)) := WhereStatic_wf hA₀ hB hS
@@ -240,6 +250,284 @@ theorem whereStatic_sharing_proof {σ : Mode} {Γ : Ctx} {γ : Usage} {A₀ B S 
       exact psubst_ext A₀ (fun _ => rfl)
     · exact (psubst_ext S (fun _ => rfl)).trans (psubst_varSub S)
   rwa [hsubP] at h
+
+/-! ### 2.1 Parametric Client Representation-Independence (`CounterSig`, `natCounter` vs `listCounter`) -/
+
+/-- Abstract linear counter signature body over an abstract representation `T = .var 0`:
+`T ⊗^1 ((T ⊸ T) ⊗^ω ((T ⊸ Nat) ⊗^ω Unit))`. -/
+def CounterBody : Term :=
+  .sigma .one (.var 0)
+    (.sigma .omega (.pi .one (.var 1) (.var 2))
+      (.sigma .omega (.pi .one (.var 2) natTy) .unitTy))
+
+/-- Existential linear counter module signature `Σ (T :^0 U₀), CounterBody T`. -/
+def CounterSig : Term :=
+  .sigma .zero (.univ 0) CounterBody
+
+/-- Parametric client written strictly against `CounterSig`: unpacks the existential module
+and computes `get (inc (inc init)) : Nat` without knowing `T`. -/
+def counterClient : Term :=
+  .lam .one CounterSig
+    (.letPair .zero .one natTy (.var 0)
+      (.letPair .one .one natTy (.var 0)
+        (.letPair .omega .one natTy (.var 0)
+          (.letPair .omega .one natTy (.var 0)
+            (.unitElim natTy (.var 0)
+              (.app .one (.var 1) (.app .one (.var 3) (.app .one (.var 3) (.var 5)))))))))
+
+theorem counterClient_typed : HasQType [] [] counterClient (.pi .one CounterSig natTy) :=
+  checkQType_sound (fuel := 140) (convFuel := 16) rfl
+
+/-- Counter implementation #1 (`Nat` representation: `init = 0`, `inc = succ`, `get = id`). -/
+def natCounter : Term :=
+  let opsTy := Term.sigma .omega (.pi .one natTy natTy) (.sigma .omega (.pi .one natTy natTy) .unitTy)
+  let impl := Term.pair .one natTy opsTy zeroNat
+    (.pair .omega (.pi .one natTy natTy) (.sigma .omega (.pi .one natTy natTy) .unitTy)
+      (.lam .one natTy (succNat (.var 0)))
+      (.pair .omega (.pi .one natTy natTy) .unitTy (.lam .one natTy (.var 0)) .star))
+  inStatic (.univ 0) CounterBody natTy impl
+
+/-- Counter implementation #2 (`ListBool` unary-tally representation: `init = []`, `inc = cons true`, `get = length`). -/
+def listCounter : Term :=
+  let opsTy := Term.sigma .omega (.pi .one ListBool ListBool) (.sigma .omega (.pi .one ListBool natTy) .unitTy)
+  let impl := Term.pair .one ListBool opsTy nilBool
+    (.pair .omega (.pi .one ListBool ListBool) (.sigma .omega (.pi .one ListBool natTy) .unitTy)
+      (.app .one consBoolFn trueB)
+      (.pair .omega (.pi .one ListBool natTy) .unitTy lenListBool .star))
+  inStatic (.univ 0) CounterBody ListBool impl
+
+theorem natCounter_typed :
+    HasQType [] [] natCounter (WhereStatic (.univ 0) CounterSig natTy) :=
+  checkQType_sound (fuel := 160) (convFuel := 16) rfl
+
+theorem listCounter_typed :
+    HasQType [] [] listCounter (WhereStatic (.univ 0) CounterSig ListBool) := by
+  have hBody_wf : HasZeroType [.univ 0] CounterBody (.univ 0) :=
+    checkZeroType_sound (fuel := 80) (convFuel := 12) rfl
+  have hconsT : HasQType [] [] (.app .one consBoolFn trueB) (.pi .one ListBool ListBool) := by
+    simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, zeroVec, subst0, psubst] using
+      HasQTypeM.app consBoolFn_typed HasQTypeM.trueB_typed
+  have hpiLL : HasZeroType [] (.pi .one ListBool ListBool) (.univ 0) :=
+    HasQTypeM.pi HasQTypeM.box HasQTypeM.box
+  have hpiLN : HasZeroType [] (.pi .one ListBool natTy) (.univ 0) :=
+    HasQTypeM.pi HasQTypeM.box HasQTypeM.natTy_wf
+  have hops2_wf : HasZeroType [.pi .one ListBool ListBool] (.sigma .omega (.pi .one ListBool natTy) .unitTy) (.univ 0) :=
+    HasQTypeM.sigma (HasQTypeM.pi HasQTypeM.box HasQTypeM.natTy_wf) HasQTypeM.unitTy
+  have hops1_wf : HasZeroType [ListBool] (.sigma .omega (.pi .one ListBool ListBool) (.sigma .omega (.pi .one ListBool natTy) .unitTy)) (.univ 0) :=
+    HasQTypeM.sigma (HasQTypeM.pi HasQTypeM.box HasQTypeM.box)
+      (HasQTypeM.sigma (HasQTypeM.pi HasQTypeM.box HasQTypeM.natTy_wf) HasQTypeM.unitTy)
+  have hp2 : HasQType [] [] (.pair .omega (.pi .one ListBool natTy) .unitTy lenListBool .star)
+      (.sigma .omega (.pi .one ListBool natTy) .unitTy) :=
+    HasQTypeM.pair (σ := .one) (q := .omega) hpiLN HasQTypeM.unitTy lenListBool_typed HasQTypeM.star
+  have hp1 : HasQType [] []
+      (.pair .omega (.pi .one ListBool ListBool) (.sigma .omega (.pi .one ListBool natTy) .unitTy)
+        (.app .one consBoolFn trueB) (.pair .omega (.pi .one ListBool natTy) .unitTy lenListBool .star))
+      (.sigma .omega (.pi .one ListBool ListBool) (.sigma .omega (.pi .one ListBool natTy) .unitTy)) :=
+    HasQTypeM.pair (σ := .one) (q := .omega) hpiLL hops2_wf hconsT hp2
+  have himpl : HasQType [] []
+      (.pair .one ListBool (.sigma .omega (.pi .one ListBool ListBool) (.sigma .omega (.pi .one ListBool natTy) .unitTy))
+        nilBool
+        (.pair .omega (.pi .one ListBool ListBool) (.sigma .omega (.pi .one ListBool natTy) .unitTy)
+          (.app .one consBoolFn trueB) (.pair .omega (.pi .one ListBool natTy) .unitTy lenListBool .star)))
+      (subst0 ListBool CounterBody) := by
+    have hp0 := HasQTypeM.pair (σ := .one) (q := .one) HasQTypeM.box hops1_wf nilBool_typed hp1
+    simpa [CounterBody, subst0, psubst, consSub, liftSub, rename, Mode.toGrade, scaleVec, addVec,
+      ListBool, natTy] using hp0
+  exact (inStatic_typed_and_zero_cost (HasQTypeM.univ 0) hBody_wf HasQTypeM.box himpl).1
+
+/-- General β-reduction law for `counterClient`: unpacking ANY `forgetManifest`-abstracted
+`inStatic` counter implementation `(T, (init, (inc, (get, ()))))` converts directly to
+`get (inc (inc init))`! -/
+private theorem counterClient_unpack_conv (T ops1 A1 B1 A2 B2 init inc get : Term)
+    (hinit : scopedBelow 0 init = true) (hinc : scopedBelow 0 inc = true) :
+    let impl := Term.pair .one T ops1 init (.pair .omega A1 B1 inc (.pair .omega A2 B2 get .star))
+    let mod  := Term.app .one (forgetManifest (.univ 0) CounterSig T) (inStatic (.univ 0) CounterBody T impl)
+    Conv (.app .one counterClient mod) (.app .one get (.app .one inc (.app .one inc init))) := by
+  intro impl mod
+  have h1 : Conv mod (.pair .zero (.univ 0) CounterBody T impl) :=
+    (Conv.par (by simpa [mod, forgetManifest, refineVal, inStatic, refineIntro, subst0, psubst, consSub] using
+      ParRed.appBeta (.refl (refineVal (.var 0))) (.refl (inStatic (.univ 0) CounterBody T impl)))).trans
+      (Conv.par (ParRed.isectBaseBeta (.refl _)))
+  have h2 : Conv (.app .one counterClient (.pair .zero (.univ 0) CounterBody T impl))
+      (.app .one get (.app .one inc (.app .one inc init))) := by
+    let b0 := Term.letPair .zero .one natTy (.var 0)
+      (.letPair .one .one natTy (.var 0)
+        (.letPair .omega .one natTy (.var 0)
+          (.letPair .omega .one natTy (.var 0)
+            (.unitElim natTy (.var 0)
+              (.app .one (.var 1) (.app .one (.var 3) (.app .one (.var 3) (.var 5))))))))
+    let b1 := Term.letPair .one .one natTy (.var 0)
+      (.letPair .omega .one natTy (.var 0)
+        (.letPair .omega .one natTy (.var 0)
+          (.unitElim natTy (.var 0)
+            (.app .one (.var 1) (.app .one (.var 3) (.app .one (.var 3) (.var 5)))))))
+    let b2 := Term.letPair .omega .one natTy (.var 0)
+      (.letPair .omega .one natTy (.var 0)
+        (.unitElim natTy (.var 0)
+          (.app .one (.var 1) (.app .one (.var 3) (.app .one (.var 3) (.var 5))))))
+    let b3 := Term.letPair .omega .one natTy (.var 0)
+      (.unitElim natTy (.var 0)
+        (.app .one (.var 1) (.app .one (.var 3) (.app .one (.var 3) init))))
+    let b4 := Term.unitElim natTy (.var 0)
+      (.app .one (.var 1) (.app .one inc (.app .one inc init)))
+    have p1 : ParRed (.app .one counterClient (.pair .zero (.univ 0) CounterBody T impl))
+        (.letPair .zero .one natTy (.pair .zero (.univ 0) CounterBody T impl) b1) := by
+      simpa [counterClient, b0, b1, subst0, psubst, consSub, liftSub, rename] using
+        ParRed.appBeta (.refl b0) (.refl (.pair .zero (.univ 0) CounterBody T impl))
+    have p2 : ParRed (.letPair .zero .one natTy (.pair .zero (.univ 0) CounterBody T impl) b1)
+        (.letPair .one .one natTy impl b2) := by
+      simpa [b1, b2, subst2, psubst, consSub, liftSub, rename] using ParRed.letPairBeta (.refl T) (.refl impl) (.refl b1)
+    have p3 : ParRed (.letPair .one .one natTy impl b2)
+        (.letPair .omega .one natTy (.pair .omega A1 B1 inc (.pair .omega A2 B2 get .star)) b3) := by
+      simpa [impl, b2, b3, subst2, psubst, consSub, liftSub, rename, rename_closed _ hinit] using
+        ParRed.letPairBeta (.refl init) (.refl (.pair .omega A1 B1 inc (.pair .omega A2 B2 get .star))) (.refl b2)
+    have p4 : ParRed (.letPair .omega .one natTy (.pair .omega A1 B1 inc (.pair .omega A2 B2 get .star)) b3)
+        (.letPair .omega .one natTy (.pair .omega A2 B2 get .star) b4) := by
+      simpa [b3, b4, subst2, psubst, consSub, liftSub, rename, psubst_closed _ hinit, rename_closed _ hinc] using
+        ParRed.letPairBeta (.refl inc) (.refl (.pair .omega A2 B2 get .star)) (.refl b3)
+    have p5 : ParRed (.letPair .omega .one natTy (.pair .omega A2 B2 get .star) b4)
+        (.unitElim natTy .star (.app .one get (.app .one inc (.app .one inc init)))) := by
+      simpa [b4, subst2, psubst, consSub, liftSub, rename, psubst_closed _ hinit, psubst_closed _ hinc] using
+        ParRed.letPairBeta (.refl get) (.refl .star) (.refl b4)
+    have p6 : ParRed (.unitElim natTy .star (.app .one get (.app .one inc (.app .one inc init))))
+        (.app .one get (.app .one inc (.app .one inc init))) := ParRed.unitElimBeta (.refl _)
+    exact (Conv.par p1).trans <| (Conv.par p2).trans <| (Conv.par p3).trans <|
+      (Conv.par p4).trans <| (Conv.par p5).trans (Conv.par p6)
+  exact (Conv.app_right counterClient h1).trans h2
+
+/-- **Parametric Client Representation-Independence Theorem**:
+The SAME abstract client `counterClient : CounterSig ⊸ Nat` runs identically (`natLit 2`) on TWO
+completely distinct module implementations (`natCounter` with `T = Nat` vs. `listCounter` with
+`T = ListBool`), each upcast via zero-cost `forgetManifest`! -/
+theorem counterClient_representation_independence :
+    let natAbs  := Term.app .one (forgetManifest (.univ 0) CounterSig natTy) natCounter
+    let listAbs := Term.app .one (forgetManifest (.univ 0) CounterSig ListBool) listCounter
+    HasQType [] [] (.app .one counterClient natAbs) natTy ∧
+    HasQType [] [] (.app .one counterClient listAbs) natTy ∧
+    Conv (.app .one counterClient natAbs) (natLit 2) ∧
+    Conv (.app .one counterClient listAbs) (natLit 2) := by
+  intro natAbs listAbs
+  have hBody_wf : HasZeroType [.univ 0] CounterBody (.univ 0) :=
+    checkZeroType_sound (fuel := 80) (convFuel := 12) rfl
+  have hSig_cl : scopedBelow 0 CounterSig = true := rfl
+  have hNatAbs : HasQType [] [] natAbs CounterSig := by
+    have hfm : HasQType [] (zeroVec 0) (forgetManifest (.univ 0) CounterSig natTy)
+        (.pi .one (WhereStatic (.univ 0) CounterSig natTy) (rename (· + 1) CounterSig)) :=
+      (forgetManifest_typed_and_zero_cost (HasQTypeM.univ 0) hBody_wf HasQTypeM.natTy_wf).1
+    rw [rename_closed _ hSig_cl] at hfm
+    simpa [natAbs, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, zeroVec, subst0,
+      psubst_closed _ hSig_cl] using HasQTypeM.app hfm natCounter_typed
+  have hListAbs : HasQType [] [] listAbs CounterSig := by
+    have hfm : HasQType [] (zeroVec 0) (forgetManifest (.univ 0) CounterSig ListBool)
+        (.pi .one (WhereStatic (.univ 0) CounterSig ListBool) (rename (· + 1) CounterSig)) :=
+      (forgetManifest_typed_and_zero_cost (HasQTypeM.univ 0) hBody_wf HasQTypeM.box).1
+    rw [rename_closed _ hSig_cl] at hfm
+    simpa [listAbs, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, zeroVec, subst0,
+      psubst_closed _ hSig_cl] using HasQTypeM.app hfm listCounter_typed
+  have hRunNat : HasQType [] [] (.app .one counterClient natAbs) natTy := by
+    simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, subst0, psubst] using
+      HasQTypeM.app counterClient_typed hNatAbs
+  have hRunList : HasQType [] [] (.app .one counterClient listAbs) natTy := by
+    simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, subst0, psubst] using
+      HasQTypeM.app counterClient_typed hListAbs
+  have hConvNat : Conv (.app .one counterClient natAbs) (natLit 2) :=
+    (counterClient_unpack_conv natTy _ _ _ _ _ zeroNat (.lam .one natTy (succNat (.var 0)))
+      (.lam .one natTy (.var 0)) rfl rfl).trans
+      (conv_of_cdIter (j := 4) (k := 0) rfl)
+  have hConvList : Conv (.app .one counterClient listAbs) (natLit 2) := by
+    have hu : Conv (.app .one counterClient listAbs)
+        (.app .one lenListBool (.app .one (.app .one consBoolFn trueB) (.app .one (.app .one consBoolFn trueB) nilBool))) :=
+      counterClient_unpack_conv ListBool _ _ _ _ _ nilBool (.app .one consBoolFn trueB)
+        lenListBool rfl rfl
+    have hc1 : Conv (.app .one (.app .one consBoolFn trueB) nilBool)
+        (consRawBool (.inl .unitTy .unitTy .star) nilBool) :=
+      conv_of_cdIter (j := 12) (k := 0) rfl
+    have hc2 : Conv (.app .one (.app .one consBoolFn trueB) (.app .one (.app .one consBoolFn trueB) nilBool))
+        (consRawBool (.inl .unitTy .unitTy .star) (consRawBool (.inl .unitTy .unitTy .star) nilBool)) :=
+      (Conv.app_right (.app .one consBoolFn trueB) hc1).trans (conv_of_cdIter (j := 12) (k := 0) rfl)
+    have hlen : Conv (.app .one lenListBool
+        (consRawBool (.inl .unitTy .unitTy .star) (consRawBool (.inl .unitTy .unitTy .star) nilBool)))
+        (natLit 2) :=
+      conv_of_cdIter (j := 24) (k := 0) rfl
+    exact hu.trans ((Conv.app_right lenListBool hc2).trans hlen)
+  exact ⟨hRunNat, hRunList, hConvNat, hConvList⟩
+
+/-- Ill-typed client that tries to break representation abstraction by returning `init : T` directly
+as `Nat` inside `CounterSig ⊸ Nat`. -/
+def leakyCounterClient : Term :=
+  .lam .one CounterSig
+    (.letPair .zero .one natTy (.var 0)
+      (.letPair .one .one natTy (.var 0)
+        (.letPair .omega .one natTy (.var 0)
+          (.letPair .omega .one natTy (.var 0)
+            (.unitElim natTy (.var 0) (.var 5))))))
+
+private theorem parRed_var_eq {i : Nat} {u : Term} (h : ParRed (.var i) u) : u = .var i := by
+  cases h; rfl
+
+private theorem parSteps_var_eq_aux {i : Nat} {t u : Term} (h : ParSteps t u) :
+    t = .var i → u = .var i := by
+  induction h with
+  | refl _ => intro ht; exact ht
+  | step h1 _ ih =>
+      intro ht; subst ht
+      exact ih (parRed_var_eq h1)
+
+private theorem parRed_box_eq {P : DisplayedSelf.Functorial.Dilemma.PolyDesc} {u : Term}
+    (h : ParRed (.box P) u) : u = .box P := by
+  cases h; rfl
+
+private theorem parSteps_box_eq_aux {P : DisplayedSelf.Functorial.Dilemma.PolyDesc} {t u : Term}
+    (h : ParSteps t u) : t = .box P → u = .box P := by
+  induction h with
+  | refl _ => intro ht; exact ht
+  | step h1 _ ih =>
+      intro ht; subst ht
+      exact ih (parRed_box_eq h1)
+
+private theorem not_conv_var_natTy (i : Nat) : ¬ Conv (.var i) natTy := by
+  intro h
+  obtain ⟨u, h1, h2⟩ := conv_confluence h
+  have e1 := parSteps_var_eq_aux h1 rfl
+  have e2 := parSteps_box_eq_aux h2 rfl
+  rw [e1] at e2
+  cases e2
+
+private theorem not_conv_univ_natTy (l : Nat) : ¬ Conv (.univ l) natTy := by
+  intro h
+  have heq := conv_typeHead_eq h (t₁ := .univ l) (t₂ := natTy) rfl rfl
+  cases heq
+
+private theorem not_hasQTypeM_var0_natTy_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t T : Term}
+    (h : HasQTypeM σ Γ γ t T) :
+    Γ = [.var 0, .univ 0] → t = .var 0 → Conv T natTy → False := by
+  induction h with
+  | var hlk _ =>
+      intro hΓ ht hconv
+      subst hΓ
+      cases ht
+      simp [lookupCtx] at hlk
+      subst hlk
+      exact not_conv_var_natTy 1 (by simpa [rename] using hconv)
+  | cumul _ _ =>
+      intro _ _ hconv
+      exact not_conv_univ_natTy _ hconv
+  | conv _ _ hc ih =>
+      intro hΓ ht hconv
+      exact ih hΓ ht (hc.trans hconv)
+  | subUsage _ _ ih =>
+      intro hΓ ht hconv
+      exact ih hΓ ht hconv
+  | _ => intro _ ht _; cases ht
+
+/-- **Parametric Client Abstraction Enforcement (`client_cannot_leak_rep`)**:
+1. The verified checker rejects `leakyCounterClient` at `CounterSig ⊸ Nat`.
+2. Semantically in `HasQTypeM`, under an abstract type parameter `T :^0 U₀` and value `init :^1 T`,
+   `init` can NEVER be typed at `Nat` for ANY usage vector `γ`! -/
+theorem client_cannot_leak_rep :
+    checkQType 100 12 [] [] leakyCounterClient (.pi .one CounterSig natTy) = false ∧
+    ∀ γ, ¬ HasQType [.var 0, .univ 0] γ (.var 0) natTy :=
+  ⟨rfl, fun _ h => not_hasQTypeM_var0_natTy_aux h rfl rfl (.refl _)⟩
 
 /-! ## 3. Invariant-Carrying Linear State (`RefinedLedgerState`) & Static Rejection of `0` -/
 
@@ -410,58 +698,113 @@ theorem DepMixin_wf (Γ : Ctx) : HasZeroType Γ DepMixin (.univ 1) := by
     HasQTypeM.pi (σ := .zero) hO hO1
   simpa [DepMixin, uMax] using HasQTypeM.pi (σ := .zero) (HasQTypeM.univ 0) hpi1
 
-/-- **Internal Composition Typing**: composing any two closed `DepMixin`s yields a `DepMixin`. -/
-theorem compDepMixin_typed {M₂ M₁ : Term}
-    (hM₂_cl : scopedBelow 0 M₂ = true) (hM₁_cl : scopedBelow 0 M₁ = true)
-    (hM₂ : HasQType [] [] M₂ DepMixin) (hM₁ : HasQType [] [] M₁ DepMixin) :
-    HasQType [] [] (compDepMixin M₂ M₁) DepMixin := by
-  let Γ₁ : Ctx := [.univ 0]
-  let Γ₂ : Ctx := [OpenObj (.var 0), .univ 0]
+private theorem addVec_zeroVec_right : (γ : Usage) → addVec γ (zeroVec γ.length) = γ
+  | [] => rfl
+  | g :: gs => by
+      simp only [List.length_cons, zeroVec, addVec, addVec_zeroVec_right gs]
+      cases g <;> rfl
+
+/-- **Open-Context Internal Composition Typing (`compDepMixin_typed_open`)**:
+Composing any two open `DepMixin`s in an arbitrary ambient context `(Γ, γ₂, γ₁)` yields a `DepMixin`
+at usage `addVec γ₂ γ₁` (no closedness restriction!). -/
+theorem compDepMixin_typed_open {Γ : Ctx} {γ₂ γ₁ : Usage} {M₂ M₁ : Term}
+    (hM₂ : HasQType Γ γ₂ M₂ DepMixin) (hM₁ : HasQType Γ γ₁ M₁ DepMixin) :
+    HasQType Γ (addVec γ₂ γ₁) (compDepMixin M₂ M₁) DepMixin := by
+  let Γ₁ : Ctx := .univ 0 :: Γ
+  let Γ₂ : Ctx := OpenObj (.var 0) :: .univ 0 :: Γ
   have hSt₁ : HasZeroType Γ₁ (.var 0) (.univ 0) := HasZeroType.varAt rfl rfl (HasQTypeM.univ 0)
   have hO₁ : HasZeroType Γ₁ (OpenObj (.var 0)) (.univ 0) := OpenObj_wf hSt₁
   have hO₂ : HasZeroType Γ₂ (rename (· + 1) (OpenObj (.var 0))) (.univ 0) := by
     simpa [Γ₂, Γ₁, HasZeroType, zeroVec, rename] using hasQTypeM_weaken0 (W := OpenObj (.var 0)) hO₁
   have hDep_cl : scopedBelow 0 DepMixin = true := rfl
-  have wkM : ∀ {M : Term}, scopedBelow 0 M = true → HasQType [] [] M DepMixin →
-      HasQType Γ₂ [.zero, .zero] (rename (· + 2) M) DepMixin := by
-    intro M hcl hM
-    have hw := hasQTypeM_weaken_prefix Γ₂ hM
+  have wkM : ∀ {γ : Usage} {M : Term}, HasQType Γ γ M DepMixin →
+      HasQType Γ₂ (.zero :: .zero :: γ) (rename (· + 2) M) DepMixin := by
+    intro γ M hM
+    have hw := hasQTypeM_weaken_prefix [OpenObj (.var 0), .univ 0] hM
     rw [rename_closed _ hDep_cl] at hw
     simpa [Γ₂, zeroVec] using hw
-  have hM₁' := wkM hM₁_cl hM₁
-  have hM₂' := wkM hM₂_cl hM₂
+  have hM₁' := wkM hM₁
+  have hM₂' := wkM hM₂
   have hv1 : HasZeroType Γ₂ (.var 1) (.univ 0) := HasZeroType.varAt rfl rfl (HasQTypeM.univ 0)
   have hsub_DM : subst0 (.var 1) (.pi .one (OpenObj (.var 0)) (rename (· + 1) (OpenObj (.var 0)))) =
       .pi .one (rename (· + 1) (OpenObj (.var 0))) (rename (· + 2) (OpenObj (.var 0))) := rfl
-  have ha1 : HasQType Γ₂ [.zero, .zero] (.app .zero (rename (· + 2) M₁) (.var 1))
+  have hlen₁ : γ₁.length = Γ.length := hasQTypeM_length hM₁
+  have hlen₂ : γ₂.length = Γ.length := hasQTypeM_length hM₂
+  have ha1 : HasQType Γ₂ (.zero :: .zero :: γ₁) (.app .zero (rename (· + 2) M₁) (.var 1))
       (.pi .one (rename (· + 1) (OpenObj (.var 0))) (rename (· + 2) (OpenObj (.var 0)))) := by
     have h := HasQTypeM.app (σ := .one) hM₁' (by simpa [Mode.ofGrade, Mode.mul, HasZeroType, zeroVec] using hv1)
     rw [hsub_DM] at h
-    simpa [Γ₂, Mode.toGrade, Grade.mul, scaleVec_zero, zeroVec, addVec, Grade.add] using h
-  have ha2 : HasQType Γ₂ [.zero, .zero] (.app .zero (rename (· + 2) M₂) (.var 1))
+    have hadd : addVec (.zero :: .zero :: γ₁) (zeroVec Γ₂.length) = .zero :: .zero :: γ₁ := by
+      simp [Γ₂, zeroVec, addVec, Grade.add, ← hlen₁, addVec_zeroVec_right]
+    simpa [Mode.toGrade, Grade.mul, scaleVec_zero, hadd] using h
+  have ha2 : HasQType Γ₂ (.zero :: .zero :: γ₂) (.app .zero (rename (· + 2) M₂) (.var 1))
       (.pi .one (rename (· + 1) (OpenObj (.var 0))) (rename (· + 2) (OpenObj (.var 0)))) := by
     have h := HasQTypeM.app (σ := .one) hM₂' (by simpa [Mode.ofGrade, Mode.mul, HasZeroType, zeroVec] using hv1)
     rw [hsub_DM] at h
-    simpa [Γ₂, Mode.toGrade, Grade.mul, scaleVec_zero, zeroVec, addVec, Grade.add] using h
-  have hv0 : HasQType Γ₂ [.one, .zero] (.var 0) (rename (· + 1) (OpenObj (.var 0))) := by
+    have hadd : addVec (.zero :: .zero :: γ₂) (zeroVec Γ₂.length) = .zero :: .zero :: γ₂ := by
+      simp [Γ₂, zeroVec, addVec, Grade.add, ← hlen₂, addVec_zeroVec_right]
+    simpa [Mode.toGrade, Grade.mul, scaleVec_zero, hadd] using h
+  have hv0 : HasQType Γ₂ (.one :: .zero :: zeroVec Γ.length) (.var 0) (rename (· + 1) (OpenObj (.var 0))) := by
     simpa [Γ₂, unitVec, zeroVec, Mode.toGrade] using
       HasQTypeM.var (σ := .one) (Γ := Γ₂) (i := 0) (A₀ := OpenObj (.var 0)) rfl hO₂
   have hsub21 : ∀ u, subst0 u (rename (· + 2) (OpenObj (.var 0))) = rename (· + 1) (OpenObj (.var 0)) := fun u => by
     rw [subst0, psubst_rename, rename_eq_psubst]
     exact psubst_ext (OpenObj (.var 0)) (fun _ => rfl)
-  have hb1 : HasQType Γ₂ [.one, .zero] (.app .one (.app .zero (rename (· + 2) M₁) (.var 1)) (.var 0))
+  have hb1 : HasQType Γ₂ (.one :: .zero :: γ₁) (.app .one (.app .zero (rename (· + 2) M₁) (.var 1)) (.var 0))
       (rename (· + 1) (OpenObj (.var 0))) := by
     have h := HasQTypeM.app (σ := .one) ha1 hv0
-    simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, Grade.add, hsub21] using h
-  have hb2 : HasQType Γ₂ [.one, .zero]
+    have hadd : addVec (.zero :: .zero :: γ₁) (.one :: .zero :: zeroVec Γ.length) = .one :: .zero :: γ₁ := by
+      simp [addVec, Grade.add, ← hlen₁, addVec_zeroVec_right]
+    simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_one, hadd, hsub21] using h
+  have hb2 : HasQType Γ₂ (.one :: .zero :: addVec γ₂ γ₁)
       (.app .one (.app .zero (rename (· + 2) M₂) (.var 1))
         (.app .one (.app .zero (rename (· + 2) M₁) (.var 1)) (.var 0)))
       (rename (· + 1) (OpenObj (.var 0))) := by
     have h := HasQTypeM.app (σ := .one) ha2 hb1
-    simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, Grade.add, hsub21] using h
+    have hadd : addVec (.zero :: .zero :: γ₂) (.one :: .zero :: γ₁) = .one :: .zero :: addVec γ₂ γ₁ := by
+      simp [addVec, Grade.add]
+    simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_one, hadd, hsub21] using h
   have hlam2 := HasQTypeM.lam (q := .one) hO₁ hO₂ (by simpa [Mode.toGrade, Grade.one_mul] using hb2)
   exact HasQTypeM.lam (q := .zero) (HasQTypeM.univ 0) (HasQTypeM.pi (σ := .zero) hO₁ hO₂)
     (by simpa [Mode.toGrade, Grade.mul] using hlam2)
+
+/-- Closed corollary of `compDepMixin_typed_open`. -/
+theorem compDepMixin_typed {M₂ M₁ : Term}
+    (hM₂ : HasQType [] [] M₂ DepMixin) (hM₁ : HasQType [] [] M₁ DepMixin) :
+    HasQType [] [] (compDepMixin M₂ M₁) DepMixin :=
+  compDepMixin_typed_open hM₂ hM₁
+
+private theorem subst0_OpenObj (S : Term) :
+    subst0 S (OpenObj (.var 0)) = OpenObj S := by
+  simp only [OpenObj, openSuiteTy, methodSuiteTy, stateMethodTy, subst0, psubst, rename, liftRen,
+    consSub, liftSub, rename_rename]
+
+private theorem subst0_DepMixinBody (S : Term) :
+    subst0 S (.pi .one (OpenObj (.var 0)) (rename (· + 1) (OpenObj (.var 0)))) =
+      .pi .one (OpenObj S) (rename (· + 1) (OpenObj S)) := by
+  have h1 : psubst (consSub S varSub) (OpenObj (.var 0)) = OpenObj S := subst0_OpenObj S
+  have h2 : psubst (liftSub (consSub S varSub)) (rename (· + 1) (OpenObj (.var 0))) = rename (· + 1) (OpenObj S) := by
+    rw [psubst_rename]
+    have hcomp : (fun i => liftSub (consSub S varSub) (i + 1)) = fun i => rename (· + 1) (consSub S varSub i) := rfl
+    rw [hcomp, ← rename_psubst, h1]
+  simp only [subst0, psubst, h1, h2]
+
+/-- **Open-Context Dependent Mixin Application Typing (`applyDepMixin_typed_open`)**:
+Applies any open `M : DepMixin` at any open static state type `St :^0 U₀` to any open `pkg : OpenObj St`. -/
+theorem applyDepMixin_typed_open {Γ : Ctx} {γ_m γ_p : Usage} {M St pkg : Term}
+    (hM : HasQType Γ γ_m M DepMixin) (hSt : HasZeroType Γ St (.univ 0))
+    (hpkg : HasQType Γ γ_p pkg (OpenObj St)) :
+    HasQType Γ (addVec γ_m γ_p) (applyDepMixin M St pkg) (OpenObj St) := by
+  have hlen_m : γ_m.length = Γ.length := hasQTypeM_length hM
+  have h0 : HasQType Γ γ_m (.app .zero M St) (.pi .one (OpenObj St) (rename (· + 1) (OpenObj St))) := by
+    have h := HasQTypeM.app (σ := .one) hM (by simpa [Mode.ofGrade, Mode.mul] using hSt)
+    rw [subst0_DepMixinBody] at h
+    have hadd : addVec γ_m (scaleVec (Grade.mul Mode.one.toGrade .zero) (zeroVec Γ.length)) = γ_m := by
+      simp only [Mode.toGrade, Grade.mul, scaleVec_zero, zeroVec_length, ← hlen_m, addVec_zeroVec_right]
+    rw [hadd] at h
+    exact h
+  have h1 := HasQTypeM.app (σ := .one) h0 hpkg
+  simpa [applyDepMixin, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_one, subst0_rename_one] using h1
 
 /-- **Internal Monoid Laws for `DepMixin` (`Conv` β-Conversion Inside `Core.Term`!)**:
 For any closed `M₁, M₂, M₃` and any `St, pkg`, `applyDepMixin (compDepMixin M₂ M₁) St pkg`
@@ -731,67 +1074,34 @@ def runSelectedLedger (cond : Term) : Term :=
           (callSuiteMethod .entry St (closeSuite (methodSuiteTy St) (.var 1)) (.var 3))
           (.ret (refineVal (.var 0))))))
 
-/-- Also provide the manifest-sealed pipeline `sealedObjOf` proving `inStatic` + `sealModule`
-roundtrips cleanly inside a live computation. -/
-def sealedObjOf (cond : Term) : Term :=
+/-- Also provide the manifest-to-abstract pipeline `abstractObjOf` proving `inStatic` +
+`forgetManifest` roundtrips cleanly inside a live computation. -/
+def abstractObjOf (cond : Term) : Term :=
   let Pkg := Term.sigma .zero (.univ 0) (OpenObj (.var 0))
   let transformed := applyDepMixin (.app .one selectDepMixin cond) RefinedLedgerState baseRefinedObj
-  .app .one (sealModule (.univ 0) Pkg RefinedLedgerState)
+  .app .one (forgetManifest (.univ 0) Pkg RefinedLedgerState)
     (inStatic (.univ 0) (OpenObj (.var 0)) RefinedLedgerState transformed)
 
-private theorem subst0_OpenObj_closed {S : Term} (hS : scopedBelow 0 S = true) :
-    subst0 S (OpenObj (.var 0)) = OpenObj S := by
-  have hr : ∀ ξ, rename ξ S = S := fun ξ => rename_closed ξ hS
-  simp [OpenObj, openSuiteTy, methodSuiteTy, stateMethodTy, subst0, psubst, liftSub, consSub, rename, liftRen, hr]
-
-private theorem scopedBelow_OpenObj_closed {S : Term} (hS : scopedBelow 0 S = true) :
-    scopedBelow 0 (OpenObj S) = true := by
-  have hr : ∀ ξ, rename ξ S = S := fun ξ => rename_closed ξ hS
-  have hm : ∀ k, scopedBelow k S = true := fun k => scopedBelow_mono_le S (Nat.zero_le k) hS
-  simp [OpenObj, openSuiteTy, methodSuiteTy, stateMethodTy, scopedBelow, rename, hr, hm]
-
-private theorem subst0_DepMixinBody_closed {S : Term} (hS : scopedBelow 0 S = true) :
-    subst0 S (.pi .one (OpenObj (.var 0)) (rename (· + 1) (OpenObj (.var 0)))) =
-      .pi .one (OpenObj S) (OpenObj S) := by
-  have h1 : psubst (consSub S varSub) (OpenObj (.var 0)) = OpenObj S := subst0_OpenObj_closed hS
-  have h2 : psubst (liftSub (consSub S varSub)) (rename (· + 1) (OpenObj (.var 0))) = OpenObj S := by
-    rw [psubst_rename]
-    have hcomp : (fun i => liftSub (consSub S varSub) (i + 1)) = fun i => rename (· + 1) (consSub S varSub i) := rfl
-    rw [hcomp]
-    have hren_ps : psubst (fun i => rename (· + 1) (consSub S varSub i)) (OpenObj (.var 0)) =
-        rename (· + 1) (psubst (consSub S varSub) (OpenObj (.var 0))) := (rename_psubst _ _ _).symm
-    rw [hren_ps, h1]
-    exact rename_closed (· + 1) (scopedBelow_OpenObj_closed hS)
-  simp only [subst0, psubst, h1, h2]
-
-theorem sealedObjOf_typed (cond : Term) (hcond : HasQType [] [] cond boolTy) :
-    HasQType [] [] (sealedObjOf cond) (.sigma .zero (.univ 0) (OpenObj (.var 0))) := by
+theorem abstractObjOf_typed (cond : Term) (hcond : HasQType [] [] cond boolTy) :
+    HasQType [] [] (abstractObjOf cond) (.sigma .zero (.univ 0) (OpenObj (.var 0))) := by
   have hsel : HasQType [] [] (.app .one selectDepMixin cond) DepMixin := by
     simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, subst0, psubst,
       psubst_closed _ (show scopedBelow 0 DepMixin = true from rfl)] using
       HasQTypeM.app selectDepMixin_typed hcond
   have hSt : HasZeroType [] RefinedLedgerState (.univ 0) := RefinedLedgerState_wf []
-  have hSt_cl : scopedBelow 0 RefinedLedgerState = true := rfl
-  have hDM_app0 : HasQType [] [] (.app .zero (.app .one selectDepMixin cond) RefinedLedgerState)
-      (.pi .one (OpenObj RefinedLedgerState) (OpenObj RefinedLedgerState)) := by
-    have h := HasQTypeM.app hsel (by simpa [Mode.ofGrade, Mode.mul] using hSt)
-    rw [subst0_DepMixinBody_closed hSt_cl] at h
-    simpa [Mode.toGrade, Grade.mul, scaleVec, addVec, zeroVec] using h
   have htrans : HasQType [] [] (applyDepMixin (.app .one selectDepMixin cond) RefinedLedgerState baseRefinedObj)
-      (OpenObj RefinedLedgerState) := by
-    have h := HasQTypeM.app hDM_app0 baseRefinedObj_typed
-    simpa [applyDepMixin, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, subst0,
-      psubst_closed _ (show scopedBelow 0 (OpenObj RefinedLedgerState) = true from rfl)] using h
+      (OpenObj RefinedLedgerState) :=
+    applyDepMixin_typed_open hsel hSt baseRefinedObj_typed
   have hO_wf : HasZeroType [.univ 0] (OpenObj (.var 0)) (.univ 0) :=
     OpenObj_wf (HasZeroType.varAt rfl rfl (HasQTypeM.univ 0))
   have hsub_O : subst0 RefinedLedgerState (OpenObj (.var 0)) = OpenObj RefinedLedgerState :=
-    subst0_OpenObj_closed hSt_cl
+    subst0_OpenObj RefinedLedgerState
   have hin := (inStatic_typed_and_zero_cost (HasQTypeM.univ 0) hO_wf hSt (hsub_O.symm ▸ htrans)).1
-  have hseal := (sealModule_typed_and_zero_cost (HasQTypeM.univ 0) hO_wf hSt).1
-  have happ := HasQTypeM.app hseal hin
+  have hfm := (forgetManifest_typed_and_zero_cost (HasQTypeM.univ 0) hO_wf hSt).1
+  have happ := HasQTypeM.app hfm hin
   have hPkg_cl : scopedBelow 0 (.sigma .zero (.univ 0) (OpenObj (.var 0))) = true := rfl
   rw [rename_closed _ hPkg_cl] at happ
-  simpa [sealedObjOf, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, zeroVec, subst0,
+  simpa [abstractObjOf, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, zeroVec, subst0,
     psubst_closed _ hPkg_cl] using happ
 
 theorem runSelectedLedger_typed (cond : Term) (hcond : HasQType [] [] cond boolTy) :
@@ -802,16 +1112,9 @@ theorem runSelectedLedger_typed (cond : Term) (hcond : HasQType [] [] cond boolT
       HasQTypeM.app selectDepMixin_typed hcond
   have hSt : HasZeroType [] RefinedLedgerState (.univ 0) := RefinedLedgerState_wf []
   have hSt_cl : scopedBelow 0 RefinedLedgerState = true := rfl
-  have hDM_app0 : HasQType [] [] (.app .zero (.app .one selectDepMixin cond) RefinedLedgerState)
-      (.pi .one (OpenObj RefinedLedgerState) (OpenObj RefinedLedgerState)) := by
-    have h := HasQTypeM.app hsel (by simpa [Mode.ofGrade, Mode.mul] using hSt)
-    rw [subst0_DepMixinBody_closed hSt_cl] at h
-    simpa [Mode.toGrade, Grade.mul, scaleVec, addVec, zeroVec] using h
   have htrans : HasQType [] [] (applyDepMixin (.app .one selectDepMixin cond) RefinedLedgerState baseRefinedObj)
-      (OpenObj RefinedLedgerState) := by
-    have h := HasQTypeM.app hDM_app0 baseRefinedObj_typed
-    simpa [applyDepMixin, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, subst0,
-      psubst_closed _ (show scopedBelow 0 (OpenObj RefinedLedgerState) = true from rfl)] using h
+      (OpenObj RefinedLedgerState) :=
+    applyDepMixin_typed_open hsel hSt baseRefinedObj_typed
   let St := RefinedLedgerState
   let body := Term.letPair .one .one (.comp natTy) (.var 0)
       (.letPair .omega .one (.comp natTy) (.var 0)
@@ -866,63 +1169,58 @@ theorem dynamic_mixin_selection_steps_and_conv :
   have hF_c : Conv vF (natLit 4) := conv_of_cdIter (j := 10) (k := 0) rfl
   exact ⟨⟨vT, hT_s, hT_c⟩, ⟨vF, hF_s, hF_c⟩⟩
 
-/-- **Verified Graded-Heap Machine Witness (`dynamic_mixin_heap_witness`)**:
-Executes BOTH dynamic runtime selection branches (`inl () ↦ 4`, `inr () ↦ 3`) packed inside a
-Sterling–Harper `WhereStatic` translucent module and sealed via zero-cost `sealModule`, running
-live on the verified graded heap machine (`runHeapTrace` + `heapTrace_of_runHeapTrace` +
-`heap_type_safety`)! Allocates `0`-graded static type cells and `1`-graded linear value cells,
-consumes the linear cells cleanly (`1 ↦ 0`), and leaves `0`-graded static cells untouched! -/
-def dynamicWhereStaticHeap (branch : Term) : Term :=
-  let Pkg := Term.sigma .zero (.univ 0) natTy
-  let val := Term.caseSum .one natTy .unitTy .unitTy branch
-    (.unitElim natTy (.var 0) (natLit 4))
-    (.unitElim natTy (.var 0) (natLit 3))
-  let ws := inStatic (.univ 0) natTy natTy val
-  let sealed := Term.app .one (sealModule (.univ 0) Pkg natTy) ws
-  .letPair .zero .one natTy sealed (.var 0)
+/-- **Verified Graded-Heap Machine Witness for Real Dynamic `DepMixin` Selection**:
+Instantiates the EXACT same polymorphic `selectDepMixin` (`doubleHookDepMixin` vs `idDepMixin`),
+`OpenObj Nat`, `closeSuite`, and `callSuiteMethod .entry` on the verified graded heap machine
+(`HeapSemantics.runHeapTrace` + `heapTrace_of_runHeapTrace` + `heap_type_safety`)!
+- `cond = true` dynamically selects `doubleHookDepMixin`, firing `closeSuite` + late-bound `self.hook`
+  twice on linear state `2` and terminating at `.ret (natLit 5)`!
+- `cond = false` dynamically selects `idDepMixin`, firing `closeSuite` + `self.hook` once on linear
+  state `2` and terminating at `.ret (natLit 4)`! -/
+def baseNatOpenObj : Term :=
+  .pair .one natTy (.sigma .omega (openSuiteTy natMethodSuiteTy) .unitTy)
+    (natLit 2)
+    (.pair .omega (openSuiteTy natMethodSuiteTy) .unitTy baseSuiteGenClosed .star)
 
-theorem dynamicWhereStaticHeap_typed (branch : Term)
-    (hbranch : HasQType [] [] branch (.sumTy .unitTy .unitTy)) :
-    HasQType [] [] (dynamicWhereStaticHeap branch) natTy := by
-  have hu0 : HasQType [.unitTy] [.one] (.var 0) .unitTy := by
-    simpa [unitVec, zeroVec, Mode.toGrade, rename] using
-      HasQTypeM.var (σ := .one) (Γ := [.unitTy]) (i := 0) (A₀ := .unitTy) rfl HasQTypeM.unitTy
-  have hbrL : HasQType [.unitTy] [.one] (.unitElim natTy (.var 0) (natLit 4)) natTy := by
-    have h := HasQTypeM.unitElim (σ := .one) HasQTypeM.natTy_wf hu0 (HasQTypeM.natLit_typed 4)
-    simpa [addVec, zeroVec, Grade.add, subst0, psubst] using h
-  have hbrR : HasQType [.unitTy] [.one] (.unitElim natTy (.var 0) (natLit 3)) natTy := by
-    have h := HasQTypeM.unitElim (σ := .one) HasQTypeM.natTy_wf hu0 (HasQTypeM.natLit_typed 3)
-    simpa [addVec, zeroVec, Grade.add, subst0, psubst] using h
-  have hval : HasQType [] []
-      (.caseSum .one natTy .unitTy .unitTy branch
-        (.unitElim natTy (.var 0) (natLit 4))
-        (.unitElim natTy (.var 0) (natLit 3))) natTy := by
-    have h := HasQTypeM.caseSum (σ := .one) (r := .one) (γ_br := []) (by decide)
-      HasQTypeM.unitTy HasQTypeM.unitTy HasQTypeM.natTy_wf hbranch
-      (by simpa [inlMotive, psubst, Mode.toGrade, Grade.mul] using hbrL)
-      (by simpa [inrMotive, psubst, Mode.toGrade, Grade.mul] using hbrR)
-    simpa [Mode.toGrade, Grade.mul, scaleVec, addVec, subst0, psubst] using h
-  have hin := (inStatic_typed_and_zero_cost (HasQTypeM.univ 0)
-    (HasQTypeM.natTy_wf (Γ := [.univ 0])) HasQTypeM.natTy_wf
-    (by simpa [subst0, psubst] using hval)).1
-  have hseal := (sealModule_typed_and_zero_cost (HasQTypeM.univ 0)
-    (HasQTypeM.natTy_wf (Γ := [.univ 0])) HasQTypeM.natTy_wf).1
-  have hsealed : HasQType [] []
-      (.app .one (sealModule (.univ 0) (.sigma .zero (.univ 0) natTy) natTy)
-        (inStatic (.univ 0) natTy natTy
-          (.caseSum .one natTy .unitTy .unitTy branch
-            (.unitElim natTy (.var 0) (natLit 4))
-            (.unitElim natTy (.var 0) (natLit 3)))))
-      (.sigma .zero (.univ 0) natTy) := by
-    have h := HasQTypeM.app hseal hin
-    simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, zeroVec, subst0, psubst, rename] using h
-  have hv0 : HasQType [natTy, .univ 0] [.one, .zero] (.var 0) natTy := by
-    simpa [unitVec, zeroVec, Mode.toGrade, rename] using
-      HasQTypeM.var (σ := .one) (Γ := [natTy, .univ 0]) (i := 0) (A₀ := natTy) rfl HasQTypeM.natTy_wf
-  have hlp := HasQTypeM.letPair (σ := .one) (q := .zero) (r := .one) (C := natTy) (by decide)
-    (HasQTypeM.univ 0) (HasQTypeM.natTy_wf (Γ := [.univ 0])) HasQTypeM.natTy_wf hsealed
-    (by simpa [pairMotive, psubst, Mode.toGrade, Grade.mul] using hv0)
-  simpa [dynamicWhereStaticHeap, Mode.toGrade, Grade.mul, scaleVec, addVec, subst0, psubst] using hlp
+theorem baseNatOpenObj_typed : HasQType [] [] baseNatOpenObj (OpenObj natTy) :=
+  checkQType_sound (fuel := 120) (convFuel := 12) rfl
+
+def runSelectedNatLedger (cond : Term) : Term :=
+  let transformed := applyDepMixin (.app .one selectDepMixin cond) natTy baseNatOpenObj
+  .letPair .one .one (.comp natTy)
+    transformed
+    (.letPair .omega .one (.comp natTy) (.var 0)
+      (.unitElim (.comp natTy) (.var 0)
+        (callSuiteMethod .entry natTy (closeSuite natMethodSuiteTy (.var 1)) (.var 3))))
+
+theorem runSelectedNatLedger_typed (cond : Term) (hcond : HasQType [] [] cond boolTy) :
+    HasQType [] [] (runSelectedNatLedger cond) (.comp natTy) := by
+  have hsel : HasQType [] [] (.app .one selectDepMixin cond) DepMixin := by
+    simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, subst0, psubst,
+      psubst_closed _ (show scopedBelow 0 DepMixin = true from rfl)] using
+      HasQTypeM.app selectDepMixin_typed hcond
+  have htrans : HasQType [] [] (applyDepMixin (.app .one selectDepMixin cond) natTy baseNatOpenObj)
+      (OpenObj natTy) :=
+    applyDepMixin_typed_open hsel HasQTypeM.natTy_wf baseNatOpenObj_typed
+  let body := Term.letPair .one .one (.comp natTy) (.var 0)
+      (.letPair .omega .one (.comp natTy) (.var 0)
+        (.unitElim (.comp natTy) (.var 0)
+          (callSuiteMethod .entry natTy (closeSuite natMethodSuiteTy (.var 1)) (.var 3))))
+  let runner := Term.lam .one (OpenObj natTy) body
+  have hrunner : HasQType [] [] runner (.pi .one (OpenObj natTy) (.comp natTy)) :=
+    checkQType_sound (fuel := 120) (convFuel := 12) rfl
+  have happ : HasQType [] [] (.app .one runner (applyDepMixin (.app .one selectDepMixin cond) natTy baseNatOpenObj))
+      (.comp natTy) := by
+    simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, subst0, psubst] using
+      HasQTypeM.app hrunner htrans
+  have hstep : Step (.app .one runner (applyDepMixin (.app .one selectDepMixin cond) natTy baseNatOpenObj))
+      (runSelectedNatLedger cond) := by
+    have hb : Step (.app .one runner (applyDepMixin (.app .one selectDepMixin cond) natTy baseNatOpenObj))
+        (subst0 (applyDepMixin (.app .one selectDepMixin cond) natTy baseNatOpenObj) body) := Step.appBeta
+    have hsub : subst0 (applyDepMixin (.app .one selectDepMixin cond) natTy baseNatOpenObj) body =
+        runSelectedNatLedger cond := rfl
+    rwa [hsub] at hb
+  exact subject_reductionM happ hstep
 
 private theorem heapTrace_to_steps' {cfg cfg' : HeapConfig} {evs : List HeapEvent}
     (h : HeapTrace cfg evs cfg') : HeapSteps cfg cfg' := by
@@ -930,34 +1228,39 @@ private theorem heapTrace_to_steps' {cfg cfg' : HeapConfig} {evs : List HeapEven
   | nil _ => exact .refl _
   | cons hs _ ih => exact .step ⟨_, hs⟩ ih
 
+/-- Precomputed verified heap traces for both branches of `runSelectedNatLedger`. -/
+def heapTraceSelectTrue : List HeapEvent × HeapConfig :=
+  runHeapTrace 76 ⟨[], runSelectedNatLedger trueB⟩
+
+def heapTraceSelectFalse : List HeapEvent × HeapConfig :=
+  runHeapTrace 50 ⟨[], runSelectedNatLedger falseB⟩
+
 theorem dynamic_mixin_heap_witness :
-    let brT := Term.inl .unitTy .unitTy .star
-    let brF := Term.inr .unitTy .unitTy .star
-    let cfgT0 : HeapConfig := ⟨[], dynamicWhereStaticHeap brT⟩
-    let cfgF0 : HeapConfig := ⟨[], dynamicWhereStaticHeap brF⟩
-    let resT := runHeapTrace 30 cfgT0
-    let resF := runHeapTrace 30 cfgF0
-    HeapConfigTyped cfgT0 natTy ∧
-    HeapConfigTyped cfgF0 natTy ∧
-    HeapTrace cfgT0 resT.1 resT.2 ∧
-    HeapTrace cfgF0 resF.1 resF.2 ∧
-    resT.2.term = natLit 4 ∧
-    resF.2.term = natLit 3 ∧
-    HeapConfigTyped resT.2 natTy ∧
-    HeapConfigTyped resF.2 natTy := by
-  intro brT brF cfgT0 cfgF0 resT resF
-  have hbrT : HasQType [] [] brT (.sumTy .unitTy .unitTy) :=
-    HasQTypeM.inl HasQTypeM.unitTy HasQTypeM.unitTy HasQTypeM.star
-  have hbrF : HasQType [] [] brF (.sumTy .unitTy .unitTy) :=
-    HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.unitTy HasQTypeM.star
-  have hT_ty : HeapConfigTyped cfgT0 natTy := initHeapConfig_typed (dynamicWhereStaticHeap_typed brT hbrT)
-  have hF_ty : HeapConfigTyped cfgF0 natTy := initHeapConfig_typed (dynamicWhereStaticHeap_typed brF hbrF)
-  have hT_tr : HeapTrace cfgT0 resT.1 resT.2 := heapTrace_of_runHeapTrace (Prod.eta _).symm
-  have hF_tr : HeapTrace cfgF0 resF.1 resF.2 := heapTrace_of_runHeapTrace (Prod.eta _).symm
-  have hT_val : resT.2.term = natLit 4 := rfl
-  have hF_val : resF.2.term = natLit 3 := rfl
-  have hT_safe : HeapConfigTyped resT.2 natTy := (heap_type_safety hT_ty (heapTrace_to_steps' hT_tr)).1
-  have hF_safe : HeapConfigTyped resF.2 natTy := (heap_type_safety hF_ty (heapTrace_to_steps' hF_tr)).1
+    let cfgT0 : HeapConfig := ⟨[], runSelectedNatLedger trueB⟩
+    let cfgF0 : HeapConfig := ⟨[], runSelectedNatLedger falseB⟩
+    HeapConfigTyped cfgT0 (.comp natTy) ∧
+    HeapConfigTyped cfgF0 (.comp natTy) ∧
+    HeapTrace cfgT0 heapTraceSelectTrue.1 heapTraceSelectTrue.2 ∧
+    HeapTrace cfgF0 heapTraceSelectFalse.1 heapTraceSelectFalse.2 ∧
+    substHeap heapTraceSelectTrue.2.heap heapTraceSelectTrue.2.term = .ret (natLit 5) ∧
+    substHeap heapTraceSelectFalse.2.heap heapTraceSelectFalse.2.term = .ret (natLit 4) ∧
+    HeapConfigTyped heapTraceSelectTrue.2 (.comp natTy) ∧
+    HeapConfigTyped heapTraceSelectFalse.2 (.comp natTy) := by
+  intro cfgT0 cfgF0
+  have hT_ty : HeapConfigTyped cfgT0 (.comp natTy) :=
+    initHeapConfig_typed (runSelectedNatLedger_typed trueB HasQTypeM.trueB_typed)
+  have hF_ty : HeapConfigTyped cfgF0 (.comp natTy) :=
+    initHeapConfig_typed (runSelectedNatLedger_typed falseB HasQTypeM.falseB_typed)
+  have hT_tr : HeapTrace cfgT0 heapTraceSelectTrue.1 heapTraceSelectTrue.2 :=
+    heapTrace_of_runHeapTrace (Prod.eta _).symm
+  have hF_tr : HeapTrace cfgF0 heapTraceSelectFalse.1 heapTraceSelectFalse.2 :=
+    heapTrace_of_runHeapTrace (Prod.eta _).symm
+  have hT_val : substHeap heapTraceSelectTrue.2.heap heapTraceSelectTrue.2.term = .ret (natLit 5) := by decide
+  have hF_val : substHeap heapTraceSelectFalse.2.heap heapTraceSelectFalse.2.term = .ret (natLit 4) := by decide
+  have hT_safe : HeapConfigTyped heapTraceSelectTrue.2 (.comp natTy) :=
+    (heap_type_safety hT_ty (heapTrace_to_steps' hT_tr)).1
+  have hF_safe : HeapConfigTyped heapTraceSelectFalse.2 (.comp natTy) :=
+    (heap_type_safety hF_ty (heapTrace_to_steps' hF_tr)).1
   exact ⟨hT_ty, hF_ty, hT_tr, hF_tr, hT_val, hF_val, hT_safe, hF_safe⟩
 
 end DisplayedSelf.Mixin.PhaseModule

@@ -282,9 +282,17 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Core.Refinement.v2l_typed_and_zero_cost
   , `DisplayedSelf.Core.Refinement.l2v_typed_and_zero_cost
   , `DisplayedSelf.Core.Refinement.appL2appV_typed_and_zero_cost
+  , `DisplayedSelf.Core.Refinement.listBoolElim_typed
+  , `DisplayedSelf.Core.Refinement.lenAppProof_typed
+  , `DisplayedSelf.Core.Refinement.appL2appV_unconditional
   , `DisplayedSelf.Core.Refinement.vunconsWithProof_typed
+  , `DisplayedSelf.Core.Refinement.repackUnrollProof_typed
+  , `DisplayedSelf.Core.Refinement.vuncons_typed
   , `DisplayedSelf.Core.Refinement.vunconsTrueFalse_typed
   , `DisplayedSelf.Core.Refinement.vunconsTrueFalse_head_and_tail_steps
+  , `DisplayedSelf.Core.Refinement.isectWidthSubLin_typed_and_zero_cost
+  , `DisplayedSelf.Core.Refinement.isect_additive_choice_typed
+  , `DisplayedSelf.Core.Refinement.additive_both_projections_require_omega
 
     -- Part IIIb: Graded Modal Dependent Mixins (DisplayedSelf.Mixin)
   , `DisplayedSelf.Mixin.Telescope.composeMixin_assoc
@@ -329,38 +337,40 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_override_frames_open
   , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_instantiate_any
   , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_instantiate_closed
-  , `DisplayedSelf.Mixin.KopylovRecord.SingleField_wf
-  , `DisplayedSelf.Mixin.KopylovRecord.selField_typed
-  , `DisplayedSelf.Mixin.KopylovRecord.recWidthSubLin_typed_and_zero_cost
-  , `DisplayedSelf.Mixin.KopylovRecord.hetRaw_typed
-  , `DisplayedSelf.Mixin.KopylovRecord.hetFieldWitness_erase_eq
-  , `DisplayedSelf.Mixin.KopylovRecord.hetDepRecord_typed
-  , `DisplayedSelf.Mixin.KopylovRecord.hetDepRecord_beta_selection
-  , `DisplayedSelf.Mixin.KopylovRecord.diamondRecord_typed
-  , `DisplayedSelf.Mixin.KopylovRecord.kopylov_pi_record_forces_omega
-  , `DisplayedSelf.Mixin.KopylovRecord.kopylov_pi_record_no_linear_projection_pair
   , `DisplayedSelf.Mixin.PhaseModule.projStatic_typed
   , `DisplayedSelf.Mixin.PhaseModule.projStatic_beta_conv
   , `DisplayedSelf.Mixin.PhaseModule.WhereStatic_wf
   , `DisplayedSelf.Mixin.PhaseModule.inStatic_typed_and_zero_cost
-  , `DisplayedSelf.Mixin.PhaseModule.sealModule_typed_and_zero_cost
+  , `DisplayedSelf.Mixin.PhaseModule.forgetManifest_typed_and_zero_cost
   , `DisplayedSelf.Mixin.PhaseModule.whereStatic_sharing_proof
+  , `DisplayedSelf.Mixin.PhaseModule.counterClient_typed
+  , `DisplayedSelf.Mixin.PhaseModule.natCounter_typed
+  , `DisplayedSelf.Mixin.PhaseModule.listCounter_typed
+  , `DisplayedSelf.Mixin.PhaseModule.counterClient_representation_independence
+  , `DisplayedSelf.Mixin.PhaseModule.client_cannot_leak_rep
   , `DisplayedSelf.Mixin.PhaseModule.mkPosState_typed
   , `DisplayedSelf.Mixin.PhaseModule.succRefinedState_typed_and_zero_cost
   , `DisplayedSelf.Mixin.PhaseModule.reject_zero_state_checker
   , `DisplayedSelf.Mixin.PhaseModule.no_proof_isPosNat_zero
   , `DisplayedSelf.Mixin.PhaseModule.reject_zero_state_refinement
   , `DisplayedSelf.Mixin.PhaseModule.idDepMixin_typed
+  , `DisplayedSelf.Mixin.PhaseModule.compDepMixin_typed_open
   , `DisplayedSelf.Mixin.PhaseModule.compDepMixin_typed
+  , `DisplayedSelf.Mixin.PhaseModule.applyDepMixin_typed_open
   , `DisplayedSelf.Mixin.PhaseModule.compDepMixin_monoid_laws
   , `DisplayedSelf.Mixin.PhaseModule.doubleHookDepMixin_typed
   , `DisplayedSelf.Mixin.PhaseModule.baseRefinedObj_typed
   , `DisplayedSelf.Mixin.PhaseModule.selectDepMixin_typed
-  , `DisplayedSelf.Mixin.PhaseModule.sealedObjOf_typed
+  , `DisplayedSelf.Mixin.PhaseModule.abstractObjOf_typed
   , `DisplayedSelf.Mixin.PhaseModule.runSelectedLedger_typed
   , `DisplayedSelf.Mixin.PhaseModule.dynamic_mixin_selection_steps_and_conv
-  , `DisplayedSelf.Mixin.PhaseModule.dynamicWhereStaticHeap_typed
+  , `DisplayedSelf.Mixin.PhaseModule.baseNatOpenObj_typed
+  , `DisplayedSelf.Mixin.PhaseModule.runSelectedNatLedger_typed
   , `DisplayedSelf.Mixin.PhaseModule.dynamic_mixin_heap_witness
+  , `DisplayedSelf.Mixin.TelescopeBridge.reify_applyMixin_commutes_steps
+  , `DisplayedSelf.Mixin.TelescopeBridge.reify_applyMixin_commutes_conv
+  , `DisplayedSelf.Mixin.TelescopeBridge.compiledLedgerPolyMixin_typed
+  , `DisplayedSelf.Mixin.TelescopeBridge.ledger_commuting_square
 
     -- Cross-Part Synthesis (DisplayedSelf.Bridge)
   , `DisplayedSelf.Bridge.evalAuditGrade_hom

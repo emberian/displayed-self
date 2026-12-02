@@ -88,8 +88,9 @@ section VerifiedCoreReferences
   example := @DisplayedSelf.Core.Refinement.refine_zero_cost_erasure
   example := @DisplayedSelf.Core.Refinement.v2l_typed_and_zero_cost
   example := @DisplayedSelf.Core.Refinement.l2v_typed_and_zero_cost
-  example := @DisplayedSelf.Core.Refinement.appL2appV_typed_and_zero_cost
-  example := @DisplayedSelf.Core.Refinement.vunconsWithProof_typed
+  example := @DisplayedSelf.Core.Refinement.appL2appV_unconditional
+  example := @DisplayedSelf.Core.Refinement.vuncons_typed
+  example := @DisplayedSelf.Core.Refinement.additive_both_projections_require_omega
 end VerifiedCoreReferences
 
 /-- Structured summary `(theoremName, whatItEstablishes)` for Part IIIa (`DisplayedSelf.Core`). -/
@@ -118,8 +119,8 @@ def coreSummary : List (String × String) :=
     , "Two-mode progress and stuck-freedom, closed observable WHNF evaluation, actual divergence in Comp Empty, no polymorphic Comp escape, and constancy of polynomial observers." )
   , ( "Core.Parametricity.linear_church_numeral_collapse & linear_pair_combinators_s2 & naryApply"
     , "Linear Church numeral collapse (sharp bound) separating box polyNat from linear Church numerals, linear swap and S₂ pair classification, and definitional arity-indexed Nary large elimination." )
-  , ( "Core.Refinement.refine_zero_cost_erasure & v2l/l2v/appL2appV & vunconsWithProof_typed"
-    , "Universal zero-cost linear refinements ({ x :^1 A |^0 P(x) }), Diehl–Firsov–Stump VecBool ornaments with rfl identity erasure, zero-cost append lifting, and safe linear vuncons via indBox + eqElim." )
+  , ( "Core.Refinement.refine_zero_cost_erasure & appL2appV_unconditional & vuncons_typed & additive_both_projections_require_omega"
+    , "Universal zero-cost linear refinements ({ x :^1 A |^0 P(x) }), unconditional Diehl–Firsov–Stump VecBool ornaments (lenApp & repack∘unroll proved internally via indBox), and additive (&) vs multiplicative (Σ^1) separation." )
   ]
 
 def printSection (title : String) (entries : List (String × String)) : IO Unit := do
@@ -130,49 +131,102 @@ def printSection (title : String) (entries : List (String × String)) : IO Unit 
     IO.println s!"         {desc}"
 
 def printUsage : IO Unit := do
-  IO.println "Usage: displayed-self [command] [file.gds]"
+  IO.println "Usage: displayed-self [command] [--prelude <lib.gds>] [file.gds]"
   IO.println ""
   IO.println "Commands:"
   IO.println "  (no args)          Run the full mechanized verification summary"
   IO.println "  check <file.gds>   Parse, elaborate, and certify via verified Core.Checker"
-  IO.println "  eval  <file.gds>   Typecheck and evaluate via Core.EvalCheck.runSteps"
+  IO.println "  eval  <file.gds>   Typecheck and evaluate (deep value normalization)"
   IO.println "  erase <file.gds>   Typecheck and print zero-cost erased Core.RTerm"
   IO.println "  heap  <file.gds>   Typecheck and trace on the graded heap machine (Core.HeapSemantics)"
   IO.println "  --help, -h         Show this help message"
 
-def readAndCheck (path : String) : IO (List DisplayedSelf.Surface.CheckedDecl) := do
-  let src ← IO.FS.readFile path
-  match DisplayedSelf.Surface.checkSource src with
+/-- Resolves an `import "path"` relative to the importing file's directory or current directory. -/
+def resolveImportPath (importerPath importTarget : String) : IO System.FilePath := do
+  let target : System.FilePath := importTarget
+  if target.isAbsolute || (← target.pathExists) then
+    pure target
+  else
+    let baseDir := (System.FilePath.mk importerPath).parent.getD "."
+    let rel := baseDir / target
+    if ← rel.pathExists then pure rel else pure target
+
+/-- Recursively parses a `.gds` file and expands any `import "..."` declarations (deduped, fuel-bounded). -/
+def loadProgramWithImports (fuel : Nat) (visited : List String) (path : String) :
+    IO (Except String (DisplayedSelf.Surface.SProgram × List String)) := do
+  match fuel with
+  | 0 => pure (.error s!"import depth limit exceeded while loading '{path}'")
+  | k + 1 =>
+      if visited.contains path then
+        pure (.ok ([], visited))
+      else
+        let src ← IO.FS.readFile path
+        match DisplayedSelf.Surface.parseProgram src with
+        | .error err => pure (.error s!"{path}: {err}")
+        | .ok decls =>
+            let mut acc : DisplayedSelf.Surface.SProgram := []
+            let mut vis := path :: visited
+            for d in decls do
+              match d with
+              | .importDecl imp =>
+                  let impPath ← resolveImportPath path imp
+                  match ← loadProgramWithImports k vis impPath.toString with
+                  | .error err => return .error err
+                  | .ok (impDecls, vis') =>
+                      acc := acc ++ impDecls
+                      vis := vis'
+              | other =>
+                  acc := acc ++ [other]
+            pure (.ok (acc, vis))
+
+def readAndCheck (prelude? : Option String) (path : String) : IO (List DisplayedSelf.Surface.CheckedDecl) := do
+  let mut allDecls : DisplayedSelf.Surface.SProgram := []
+  let mut visited : List String := []
+  if let some pPath := prelude? then
+    match ← loadProgramWithImports 16 visited pPath with
+    | .error err =>
+        IO.eprintln s!"[ERROR] {err}"
+        IO.Process.exit 1
+    | .ok (pDecls, vis') =>
+        allDecls := allDecls ++ pDecls
+        visited := vis'
+  match ← loadProgramWithImports 16 visited path with
+  | .error err =>
+      IO.eprintln s!"[ERROR] {err}"
+      IO.Process.exit 1
+  | .ok (decls, _) =>
+      allDecls := allDecls ++ decls
+  match DisplayedSelf.Surface.checkProgram allDecls with
   | .ok decls => pure decls
   | .error err =>
       IO.eprintln s!"[ERROR] {path}: {err}"
       IO.Process.exit 1
 
-def cmdCheck (path : String) : IO Unit := do
-  let decls ← readAndCheck path
+def cmdCheck (prelude? : Option String) (path : String) : IO Unit := do
+  let decls ← readAndCheck prelude? path
   IO.println s!"[CHECK OK] {path} ({decls.length} declaration(s) verified by Core.Checker)"
   for d in decls do
     IO.println s!"  [OK] {d.label} : {DisplayedSelf.Surface.prettyTerm d.ty}  (usage {DisplayedSelf.Surface.prettyUsage d.usage})"
 
-def cmdEval (path : String) : IO Unit := do
-  let decls ← readAndCheck path
+def cmdEval (prelude? : Option String) (path : String) : IO Unit := do
+  let decls ← readAndCheck prelude? path
   let targets := DisplayedSelf.Surface.selectRunTargets decls
   IO.println s!"[EVAL] {path} ({targets.length} target(s), fuel={DisplayedSelf.Surface.cliEvalFuel})"
   for d in targets do
-    let (steps, res) := DisplayedSelf.Surface.evalWithCount DisplayedSelf.Surface.cliEvalFuel d.term
+    let (steps, res) := DisplayedSelf.Surface.evalDeepWithCount DisplayedSelf.Surface.cliEvalFuel d.term
     IO.println s!"  {d.label} : {DisplayedSelf.Surface.prettyTerm d.ty}"
     IO.println s!"    = ({steps} step(s)) {DisplayedSelf.Surface.prettyTerm res}"
 
-def cmdErase (path : String) : IO Unit := do
-  let decls ← readAndCheck path
+def cmdErase (prelude? : Option String) (path : String) : IO Unit := do
+  let decls ← readAndCheck prelude? path
   IO.println s!"[ERASE] {path} ({decls.length} declaration(s))"
   for d in decls do
     let erased := DisplayedSelf.Core.erase d.term
     IO.println s!"  {d.label} : {DisplayedSelf.Surface.prettyTerm d.ty}"
     IO.println s!"    erase ↦ {DisplayedSelf.Surface.prettyRTerm erased}"
 
-def cmdHeap (path : String) : IO Unit := do
-  let decls ← readAndCheck path
+def cmdHeap (prelude? : Option String) (path : String) : IO Unit := do
+  let decls ← readAndCheck prelude? path
   let targets := DisplayedSelf.Surface.selectRunTargets decls
   IO.println s!"[HEAP] {path} ({targets.length} target(s), fuel={DisplayedSelf.Surface.cliEvalFuel})"
   for d in targets do
@@ -223,10 +277,14 @@ def main (args : List String) : IO Unit := do
   match args with
   | [] => DisplayedSelf.CLI.runSummary
   | ["--help"] | ["-h"] => DisplayedSelf.CLI.printUsage
-  | ["check", path] => DisplayedSelf.CLI.cmdCheck path
-  | ["eval", path]  => DisplayedSelf.CLI.cmdEval path
-  | ["erase", path] => DisplayedSelf.CLI.cmdErase path
-  | ["heap", path]  => DisplayedSelf.CLI.cmdHeap path
+  | ["check", path] => DisplayedSelf.CLI.cmdCheck none path
+  | ["check", "--prelude", prel, path] => DisplayedSelf.CLI.cmdCheck (some prel) path
+  | ["eval", path]  => DisplayedSelf.CLI.cmdEval none path
+  | ["eval", "--prelude", prel, path] => DisplayedSelf.CLI.cmdEval (some prel) path
+  | ["erase", path] => DisplayedSelf.CLI.cmdErase none path
+  | ["erase", "--prelude", prel, path] => DisplayedSelf.CLI.cmdErase (some prel) path
+  | ["heap", path]  => DisplayedSelf.CLI.cmdHeap none path
+  | ["heap", "--prelude", prel, path] => DisplayedSelf.CLI.cmdHeap (some prel) path
   | _ =>
       IO.eprintln s!"[ERROR] unrecognized arguments: {args}"
       DisplayedSelf.CLI.printUsage

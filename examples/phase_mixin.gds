@@ -1,28 +1,48 @@
--- Sterling–Harper Phase-Separated Modules & First-Class Dependent Mixins in λ_GDS
+-- Phase-Separated Translucent Modules, Parametric Abstraction & First-Class Mixins in λ_GDS
 -- Demonstrates:
--- 1. Translucent signature `WhereStatic U0 (Sigma (T :^0 U0) * Nat) Nat` + `inStatic`
---    and zero-cost opaque sealing `sealModule` (`erase = λ m. m` by `rfl`).
--- 2. Bidirectional omitted-annotation `let (T :^0, n) =^1 ... in ...` & `pair^0`.
--- 3. First-class `DepMixin` composition (`compDepMixin`) and dynamic runtime mixin
---    selection (`selectDepMixin : Bool -o DepMixin`) over `RefinedLedgerState`.
+-- 1. `import "stdlib/prelude.gds"` (first-class `OpenObj` / `DepMixin` written in `.gds`, not keywords!).
+-- 2. Translucent signature `WhereStatic` + `inStatic` + zero-cost `forgetManifest` (`erase = λ m. m`).
+-- 3. Parametric client representation-independence: ONE abstract `counterClient : CounterSig -o Nat`
+--    producing `2` identically on BOTH `natCounter` (`T = Nat`) and `listCounter` (`T = ListBool`).
+-- 4. First-class `DepMixin` composition and dynamic runtime selection (`selectDepMixin`).
 
-def manifestPkg : WhereStatic U0 (Sigma (T :^0 U0) * Nat) Nat :=
-  inStatic U0 (T => Nat) Nat 42
+import "stdlib/prelude.gds"
 
-def sealedPkg : Sigma (T :^0 U0) * Nat :=
-  sealModule U0 (Sigma (T :^0 U0) * Nat) Nat manifestPkg
+-- 1. Parametric Counter Signature & Two Distinct Implementations (`Nat` vs `ListBool`)
+def CounterSig : U1 :=
+  Sigma (T :^0 U0) * (T * (T -o T) *^w (T -o Nat) *^w Unit)
 
--- Non-destructive static projection `projStatic` + linear unpack via bidirectional `let`:
-def unpackSealedNat : Nat :=
-  let (T :^0, n) =^1 sealedPkg in
-  n
+def natCounter : WhereStatic U0 CounterSig Nat :=
+  inStatic U0 (T => T * (T -o T) *^w (T -o Nat) *^w Unit) Nat
+    (pair (0, pair^w (fun n => succ n, pair^w (fun n => n, ()))))
 
--- Bidirectional omitted-annotation proof-carrying pair + unpack:
+def listCounter : WhereStatic U0 CounterSig ListBool :=
+  inStatic U0 (T => T * (T -o T) *^w (T -o Nat) *^w Unit) ListBool
+    (pair (nilBool, pair^w (consBool true, pair^w (lenListBool, ()))))
+
+-- One abstract client polymorphic in the hidden representation `T`:
+def counterClient : CounterSig -o Nat :=
+  fun m =>
+    let (T :^0, body) = m in
+    let (init, ops) = body in
+    let (inc :^w, ops2) = ops in
+    let (get :^w, u) = ops2 in
+    let () = u in
+    get (inc (inc init))
+
+def runNatCounter : Nat :=
+  counterClient (forgetManifest U0 CounterSig Nat natCounter)
+
+def runListCounter : Nat :=
+  counterClient (forgetManifest U0 CounterSig ListBool listCounter)
+
+-- 2. Bidirectional omitted-annotation proof-carrying pair + plain `let`:
 def proofPairVal : Nat :=
   let (pf :^0, n) =^1 pair^0 (refl 7, 7) in
-  n
+  let doubled = addNat n 0 in
+  doubled
 
--- First-class `DepMixin` composition and dynamic runtime selection:
+-- 3. First-class `DepMixin` composition and dynamic runtime selection (from `stdlib/prelude.gds`):
 def composedMixin : DepMixin :=
   compDepMixin doubleHookDepMixin idDepMixin
 
@@ -32,13 +52,13 @@ def selectedTrue : OpenObj RefinedLedgerState :=
 def selectedFalse : OpenObj RefinedLedgerState :=
   applyDepMixin (selectDepMixin false) RefinedLedgerState baseRefinedObj
 
--- Extract the linear positive initial state via bidirectional nested `let`:
 def selectedInitVal : Nat :=
   let (st, rest) = selectedTrue in
   let (gen :^w, u) = rest in
   let () = u in
   st.val
 
-eval unpackSealedNat
+eval runNatCounter
+eval runListCounter
 eval proofPairVal
 eval selectedInitVal

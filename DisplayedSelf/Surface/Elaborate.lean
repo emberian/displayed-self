@@ -43,7 +43,44 @@ open DisplayedSelf.Mixin.PhaseModule
 def elabCheckFuel : Nat := 256
 
 /-- Default conversion fuel for bidirectional WHNF head inspection. -/
-def elabConvFuel : Nat := 16
+def elabConvFuel : Nat := 24
+
+/-- Counts free occurrences of de Bruijn variable `k` in a `Core.Term` (structural, 0 `partial`). -/
+private def countVarOcc (k : Nat) : Term → Nat
+  | .var i => if i == k then 1 else 0
+  | .univ _ | .empty | .unitTy | .star | .box _ => 0
+  | .pi _ A B | .lam _ A B | .sigma _ A B | .isect A B =>
+      countVarOcc k A + countVarOcc (k + 1) B
+  | .app _ f a | .absurd f a | .sumTy f a =>
+      countVarOcc k f + countVarOcc k a
+  | .pair _ A B a b | .isectIntro A B a b =>
+      countVarOcc k A + countVarOcc (k + 1) B + countVarOcc k a + countVarOcc k b
+  | .letPair _ _ C s b =>
+      countVarOcc (k + 1) C + countVarOcc k s + countVarOcc (k + 2) b
+  | .eqTy A x y | .inl A x y | .inr A x y =>
+      countVarOcc k A + countVarOcc k x + countVarOcc k y
+  | .refl x | .roll _ x | .isectBase x | .isectFiber x | .comp x | .ret x =>
+      countVarOcc k x
+  | .eqElim A C r x y p =>
+      countVarOcc k A + countVarOcc (k + 1) C + countVarOcc k r +
+        countVarOcc k x + countVarOcc k y + countVarOcc k p
+  | .unitElim C u b =>
+      countVarOcc (k + 1) C + countVarOcc k u + countVarOcc k b
+  | .caseSum _ C A B s l r =>
+      countVarOcc (k + 1) C + countVarOcc k A + countVarOcc k B + countVarOcc k s +
+        countVarOcc (k + 1) l + countVarOcc (k + 1) r
+  | .indBox _ M st s =>
+      countVarOcc (k + 1) M + countVarOcc k st + countVarOcc k s
+  | .bindComp _ m b =>
+      countVarOcc k m + countVarOcc (k + 1) b
+  | .fixComp A b =>
+      countVarOcc k A + countVarOcc (k + 1) b
+
+/-- Infers a term's type in `Mode.one`, falling back to `Mode.zero` (for type-level / erased functions). -/
+private def inferTypeAnyMode (checkFuel convFuel : Nat) (Γ : Ctx) (t : Term) : Option (Usage × Term) :=
+  match inferTypeM checkFuel convFuel .one Γ t with
+  | some r => some r
+  | none   => inferTypeM checkFuel convFuel .zero Γ t
 
 /-- Finds the innermost de Bruijn index of `x` in binder stack `env`. -/
 private def lookupLocal : List String → String → Option Nat
@@ -102,10 +139,22 @@ def elabTermBi (defs : List (String × Term)) (env : List String) (Γ : Ctx)
         | none => none
       let b' ← elabTermBi defs (x :: env) (a' :: Γ) bodyExp? checkFuel convFuel body
       pure (.lam q a' b')
+  | .lamInferred x q? body => do
+      match expected? with
+      | some E =>
+          match whnfCheck convFuel E with
+          | .pi qPi A B =>
+              let q := q?.getD qPi
+              let b' ← elabTermBi defs (x :: env) (A :: Γ) (some B) checkFuel convFuel body
+              pure (.lam q A b')
+          | _ =>
+              .error s!"elaboration error: cannot infer domain type for unannotated 'fun {x} => ...'; expected type is not a Pi type"
+      | none =>
+          .error s!"elaboration error: cannot infer domain type for unannotated 'fun {x} => ...'; add an expected Pi type or annotate '({x} : A)'"
   | .app q f a => do
       let f' ← elabTermBi defs env Γ none checkFuel convFuel f
       let argExp? :=
-        match inferTypeM checkFuel convFuel .one Γ f' with
+        match inferTypeAnyMode checkFuel convFuel Γ f' with
         | some (_, fTy) =>
             match whnfCheck convFuel fTy with
             | .pi _ A _ => some A
@@ -113,6 +162,36 @@ def elabTermBi (defs : List (String × Term)) (env : List String) (Γ : Ctx)
         | none => none
       let a' ← elabTermBi defs env Γ argExp? checkFuel convFuel a
       pure (.app q f' a')
+  | .appInferred f a => do
+      let f' ← elabTermBi defs env Γ none checkFuel convFuel f
+      let (q, argExp?) :=
+        match inferTypeAnyMode checkFuel convFuel Γ f' with
+        | some (_, fTy) =>
+            match whnfCheck convFuel fTy with
+            | .pi qPi A _ => (qPi, some A)
+            | _           => (.one, none)
+        | none => (.one, none)
+      let a' ← elabTermBi defs env Γ argExp? checkFuel convFuel a
+      pure (.app q f' a')
+  | .letVal x q? val body => do
+      let v' ← elabTermBi defs env Γ none checkFuel convFuel val
+      let (valUsage, valTy) ← match inferTypeAnyMode checkFuel convFuel Γ v' with
+        | some (γ, t') => pure (γ, t')
+        | none => .error s!"elaboration error: cannot infer type of let-bound '{x}'; add a type annotation 'let {x} : A = ...'"
+      let bodyExp? := expected?.map (rename (· + 1))
+      let body' ← elabTermBi defs (x :: env) (valTy :: Γ) bodyExp? checkFuel convFuel body
+      let q := match q? with
+        | some g => g
+        | none =>
+            let occ := countVarOcc 0 body'
+            if occ > 1 && valUsage.all (· == .zero) then .omega else .one
+      pure (.app q (.lam q valTy body') v')
+  | .letValTyped x q ty val body => do
+      let t' ← elabTermBi defs env Γ none checkFuel convFuel ty
+      let v' ← elabTermBi defs env Γ (some t') checkFuel convFuel val
+      let bodyExp? := expected?.map (rename (· + 1))
+      let body' ← elabTermBi defs (x :: env) (t' :: Γ) bodyExp? checkFuel convFuel body
+      pure (.app q (.lam q t' body') v')
   | .sigma x q A B => do
       let a' ← elabTermBi defs env Γ none checkFuel convFuel A
       let b' ← elabTermBi defs (x :: env) (a' :: Γ) none checkFuel convFuel B
@@ -241,11 +320,33 @@ def elabTermBi (defs : List (String × Term)) (env : List String) (Γ : Ctx)
       let bTy ← elabTermBi defs env Γ none checkFuel convFuel B
       let a'  ← elabTermBi defs env Γ (some aTy) checkFuel convFuel a
       pure (.inl aTy bTy a')
+  | .inlInferred a => do
+      match expected? with
+      | some E =>
+          match whnfCheck convFuel E with
+          | .sumTy aTy bTy =>
+              let a' ← elabTermBi defs env Γ (some aTy) checkFuel convFuel a
+              pure (.inl aTy bTy a')
+          | _ =>
+              .error "elaboration error: cannot infer sum type for unannotated 'inl'; expected type is not 'A + B'"
+      | none =>
+          .error "elaboration error: cannot infer sum type for unannotated 'inl'; provide an expected type or write 'inl A B a'"
   | .inr A B b => do
       let aTy ← elabTermBi defs env Γ none checkFuel convFuel A
       let bTy ← elabTermBi defs env Γ none checkFuel convFuel B
       let b'  ← elabTermBi defs env Γ (some bTy) checkFuel convFuel b
       pure (.inr aTy bTy b')
+  | .inrInferred b => do
+      match expected? with
+      | some E =>
+          match whnfCheck convFuel E with
+          | .sumTy aTy bTy =>
+              let b' ← elabTermBi defs env Γ (some bTy) checkFuel convFuel b
+              pure (.inr aTy bTy b')
+          | _ =>
+              .error "elaboration error: cannot infer sum type for unannotated 'inr'; expected type is not 'A + B'"
+      | none =>
+          .error "elaboration error: cannot infer sum type for unannotated 'inr'; provide an expected type or write 'inr A B b'"
   | .caseSum r z C A B scrut xl l xr b => do
       let aTy    ← elabTermBi defs env Γ none checkFuel convFuel A
       let bTy    ← elabTermBi defs env Γ none checkFuel convFuel B
@@ -377,6 +478,18 @@ def elabTermBi (defs : List (String × Term)) (env : List String) (Γ : Ctx)
       let w' ← elabTermBi defs env Γ (some a') checkFuel convFuel w
       let h' ← elabTermBi defs env Γ (some (subst0 w' p')) checkFuel convFuel h
       pure (refineIntro a' p' w' h')
+  | .refineIntroInferred w h => do
+      match expected? with
+      | some E =>
+          match whnfCheck convFuel E with
+          | .isect aTy (.sigma .zero pTy _) =>
+              let w' ← elabTermBi defs env Γ (some aTy) checkFuel convFuel w
+              let h' ← elabTermBi defs env Γ (some (subst0 w' pTy)) checkFuel convFuel h
+              pure (refineIntro aTy pTy w' h')
+          | _ =>
+              .error "elaboration error: cannot infer Refined type for 2-argument 'refineIntro w h'; expected type is not 'Refined A (x => P)'"
+      | none =>
+          .error "elaboration error: cannot infer Refined type for 2-argument 'refineIntro w h'; provide an expected type or write 'refineIntro A (x => P) w h'"
   | .refineVal m => do
       let m' ← elabTermBi defs env Γ none checkFuel convFuel m
       pure (refineVal m')
@@ -405,9 +518,14 @@ def elabTermBi (defs : List (String × Term)) (env : List String) (Γ : Ctx)
       let n' ← elabTermBi defs env Γ (some natTy) checkFuel convFuel n
       pure (v2l n')
   | .l2v => .ok l2v
-  | .vecTrueFalse => .ok vecTrueFalse
-  | .vunconsTrueFalse => .ok vunconsTrueFalse
-  -- Sterling–Harper phase-separated modules & first-class `DepMixin` (`Mixin.PhaseModule`):
+  | .vuncons n => do
+      let n' ← elabTermBi defs env Γ (some natTy) checkFuel convFuel n
+      pure (vuncons n')
+  | .appL2appV n m => do
+      let n' ← elabTermBi defs env Γ (some natTy) checkFuel convFuel n
+      let m' ← elabTermBi defs env Γ (some natTy) checkFuel convFuel m
+      pure (appL2appVUncond n' m')
+  -- Phase-separated translucent modules (`Mixin.PhaseModule`):
   | .projStatic A₀ m => do
       let a' ← elabTermBi defs env Γ none checkFuel convFuel A₀
       let m' ← elabTermBi defs env Γ none checkFuel convFuel m
@@ -423,30 +541,11 @@ def elabTermBi (defs : List (String × Term)) (env : List String) (Γ : Ctx)
       let s'    ← elabTermBi defs env Γ (some a') checkFuel convFuel S
       let impl' ← elabTermBi defs env Γ (some (subst0 s' b')) checkFuel convFuel impl
       pure (inStatic a' b' s' impl')
-  | .sealModule A₀ Pkg S => do
+  | .forgetManifest A₀ Pkg S => do
       let a'   ← elabTermBi defs env Γ none checkFuel convFuel A₀
       let pkg' ← elabTermBi defs env Γ none checkFuel convFuel Pkg
       let s'   ← elabTermBi defs env Γ (some a') checkFuel convFuel S
-      pure (sealModule a' pkg' s')
-  | .refinedLedgerState => .ok RefinedLedgerState
-  | .succRefinedState => .ok succRefinedState
-  | .openObj St => do
-      let st' ← elabTermBi defs env Γ none checkFuel convFuel St
-      pure (OpenObj st')
-  | .depMixin => .ok DepMixin
-  | .idDepMixin => .ok idDepMixin
-  | .compDepMixin M₂ M₁ => do
-      let m₂' ← elabTermBi defs env Γ (some DepMixin) checkFuel convFuel M₂
-      let m₁' ← elabTermBi defs env Γ (some DepMixin) checkFuel convFuel M₁
-      pure (compDepMixin m₂' m₁')
-  | .applyDepMixin M St pkg => do
-      let m'   ← elabTermBi defs env Γ (some DepMixin) checkFuel convFuel M
-      let st'  ← elabTermBi defs env Γ none checkFuel convFuel St
-      let pkg' ← elabTermBi defs env Γ (some (OpenObj st')) checkFuel convFuel pkg
-      pure (applyDepMixin m' st' pkg')
-  | .doubleHookDepMixin => .ok doubleHookDepMixin
-  | .baseRefinedObj => .ok baseRefinedObj
-  | .selectDepMixin => .ok selectDepMixin
+      pure (forgetManifest a' pkg' s')
 
 /-- Backward-compatible single-term elaborator (with empty typing context). -/
 def elabTerm (defs : List (String × Term)) (env : List String) (t : STerm) : Except String Term :=
@@ -465,6 +564,7 @@ def elabProgram (decls : SProgram) : Except String (List ElabDecl) := do
   let rec go (defs : List (String × Term)) (acc : List ElabDecl) :
       List SDecl → Except String (List ElabDecl)
     | [] => .ok acc.reverse
+    | .importDecl _ :: rest => go defs acc rest
     | .defDecl name ty? body :: rest => do
         let ty' ← match ty? with
           | none    => pure none
