@@ -275,6 +275,16 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Mixin.Telescope.wfTele_toSigma
   , `DisplayedSelf.Mixin.Telescope.wellTypedObj_reifies_to_sigma
   , `DisplayedSelf.Mixin.Telescope.erase_toPair_unboxed
+  , `DisplayedSelf.Mixin.Telescope.wellTypedObj_iff_open_nil
+  , `DisplayedSelf.Mixin.Telescope.dependent_mixin_frame_open
+  , `DisplayedSelf.Mixin.Telescope.dependent_mixin_frame_zero_open
+  , `DisplayedSelf.Mixin.Telescope.dependent_mixin_frame_layers_open
+  , `DisplayedSelf.Mixin.Telescope.mixin_composition_wellTyped_open
+  , `DisplayedSelf.Mixin.Telescope.mixin_override_wellTyped_open
+  , `DisplayedSelf.Mixin.Telescope.wellTypedObj_reifies_to_sigma_open
+  , `DisplayedSelf.Mixin.Telescope.erased_fields_absent_at_runtime_open
+  , `DisplayedSelf.Mixin.Telescope.wellTypedObjIn_substAt
+  , `DisplayedSelf.Mixin.Telescope.wellTypedObjIn_subst
   , `DisplayedSelf.Mixin.OpenSuite.closeSuite_typed
   , `DisplayedSelf.Mixin.OpenSuite.callSuiteMethod_typed
   , `DisplayedSelf.Mixin.OpenSuite.callSuiteEntry_typed
@@ -289,6 +299,11 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Mixin.OpenSuite.stale_override_rejected
   , `DisplayedSelf.Mixin.OpenSuite.valid_override_accepted
   , `DisplayedSelf.Mixin.OpenSuite.baseLedger_erasure_unboxed
+  , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_wellTyped_open
+  , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_reifies_to_sigma_open
+  , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_override_frames_open
+  , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_instantiate_any
+  , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_instantiate_closed
 
     -- Cross-Part Synthesis (DisplayedSelf.Bridge)
   , `DisplayedSelf.Bridge.evalAuditGrade_hom

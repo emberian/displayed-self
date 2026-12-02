@@ -22,13 +22,20 @@ namespace DisplayedSelf.Mixin
 
 export DisplayedSelf.Mixin.Telescope
   (Tele WfTele NoDupLabels FieldEntry mkField ObjVal WellTypedField WellTypedObj
+   WellTypedFieldIn WellTypedObjAuxIn WellTypedObjIn wellTypedObj_iff_open_nil wellTypedObjIn_lookup
+   envSub_ge instEnv_eq_of_coneOfTerm_disjoint_open
    lookupInstField computeObligationCones fieldObligationCone MixinLayer extendTele applyMixin
    identityMixin composeMixin composeMixins composeMixin_assoc applyMixin_compose extendTele_compose
    applyMixin_identity identity_composeMixin composeMixin_identity applyMixin_composeMixins extendTele_composeMixins
    dependent_mixin_frame dependent_mixin_frame_zero dependent_mixin_frame_layers eraseObj_frame_layers
+   dependent_mixin_frame_open dependent_mixin_frame_zero_open dependent_mixin_frame_layers_open
    IncrementalMixinObligations mixin_composition_wellTyped mixin_override_wellTyped
-   RObjVal eraseObj lookupRObj erased_fields_absent_at_runtime
-   wfTele_toSigma wellTypedObj_reifies_to_sigma runtimeFieldsToRPair erase_toPair_unboxed)
+   IncrementalMixinObligationsIn mixin_composition_wellTyped_open mixin_override_wellTyped_open
+   RObjVal eraseObj lookupRObj erased_fields_absent_at_runtime erased_fields_absent_at_runtime_open
+   wfTele_toSigma wellTypedObj_reifies_to_sigma wellTypedObj_reifies_to_sigma_open
+   runtimeFieldsToRPair erase_toPair_unboxed
+   substTeleAt substTele substObjAt substObj wfTele_subst wellTypedObjIn_substAt wellTypedObjIn_subst
+   wfTele_weaken_closed substTeleAt_closed)
 
 export DisplayedSelf.Mixin.OpenSuite
   (openSuiteTy mixinGenTy composeMixinGen closeSuite closeSuite_typed
@@ -45,7 +52,11 @@ export DisplayedSelf.Mixin.OpenSuite
    baseLedger_wellTyped baseLedger_reifies_to_sigma
    override_hook_late_binds_entry_and_frames_init_ok
    upstream_disjoint_override_frames_downstream_proof
-   stale_override_rejected valid_override_accepted baseLedger_erasure_unboxed)
+   stale_override_rejected valid_override_accepted baseLedger_erasure_unboxed
+   paramLedgerCtx paramLedgerUsage parametricLedgerObj
+   parametricLedger_wellTyped_open parametricLedger_reifies_to_sigma_open
+   parametricLedger_override_frames_open parametricLedger_instantiate_any
+   parametricLedger_instantiate_closed)
 
 /-- Dependent object and method results displayed by the project executable. -/
 def summary : List (String × String) :=
@@ -53,10 +64,14 @@ def summary : List (String × String) :=
      "Mixin composition is associative with a two-sided identity and acts on telescopes and object values.")
   , ("Telescope.dependent_mixin_frame_layers & eraseObj_frame_layers",
      "Any finite sequence of overrides disjoint from a field’s transitive dependencies preserves its instantiated field and its runtime lookup.")
+  , ("Telescope.dependent_mixin_frame_layers_open & wellTypedObjIn_subst",
+     "Open-context polymorphic objects support multi-layer proof framing, incremental checking, Σ-reification, ambient erasure, and graded factory instantiation.")
   , ("Telescope.wellTypedObj_reifies_to_sigma & erase_toPair_unboxed",
      "Well-typed objects elaborate to graded dependent tuples. Erasing a tuple gives the spine of its runtime fields.")
   , ("OpenSuite.baseLedger_wellTyped & baseLedger_erasure_unboxed",
      "The ledger combines a polynomial natural, a boolean refined by equality, a dependent invariant and a linear method suite. Erasure removes the evidence.")
+  , ("OpenSuite.parametricLedger_override_frames_open & parametricLedger_instantiate_closed",
+     "The open-context parametric ledger frames and composes overrides before instantiating its linear state and erased proof parameters, recovering the closed ledger definitionally.")
   , ("OpenSuite.ledger_entry_steps",
      "For every state s, replacing the hook makes the unchanged entry method return three successors of s in place of two.")
   , ("OpenSuite.mutual_override_typed & mutual_override_dispatch & mutual_override_erasure",
