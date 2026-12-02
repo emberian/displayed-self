@@ -168,7 +168,11 @@
   ]
   #v(9pt)
   #text(size: 10.6pt, weight: "semibold")[Ember Arlynx]
-  #v(9pt)
+  #v(2pt)
+  #text(size: 8.8pt, fill: luma(85))[
+    December 2026 #h(6pt) · #h(6pt) #link("https://github.com/emberian/displayed-self")[`github.com/emberian/displayed-self`]
+  ]
+  #v(8pt)
 ]
 
 #block(
