@@ -1,0 +1,35 @@
+-- Zero-Cost Linear Refinements & Diehl–Firsov–Stump Ornaments in λ_GDS
+-- Demonstrates:
+-- 1. Universal zero-cost linear refinement `Refined A (x => P)` + `.val` projection.
+-- 2. Zero-cost `VecBool n` ornaments (`v2l`, `l2v`) erasing to runtime identity `λ xs. xs`.
+-- 3. Bidirectional omitted-annotation `pair^1 (a, b)` and `let (h, t) = ... in ...`.
+-- 4. O(n) contextual top-level `def` chaining (no exponential AST blowup!).
+
+def refinedSeven : Refined Nat (n => Eq Nat n 7) :=
+  refineIntro Nat (n => Eq Nat n 7) 7 (refl 7)
+
+def extractSeven : Nat :=
+  refinedSeven.val
+
+def forgetVecLen : Nat :=
+  lenListBool (v2l 2 vecTrueFalse)
+
+def enrichList : VecBool 1 :=
+  l2v (consBool true nilBool)
+
+-- Bidirectional omitted-motive `letPair` over `vunconsTrueFalse : Bool * VecBool 1`:
+def unconsHeadAndTailLen : Bool * Nat :=
+  let (hd, tl) = vunconsTrueFalse in
+  pair^1 (hd, lenListBool (v2l 1 tl))
+
+-- Linear O(n) chained definitions (each checked once in contextual Γ_defs):
+def c1 : Nat := addNat 1 1
+def c2 : Nat := addNat c1 c1
+def c3 : Nat := addNat c2 c2
+def c4 : Nat := addNat c3 c3
+def c5 : Nat := addNat c4 c4
+
+eval extractSeven
+eval forgetVecLen
+eval unconsHeadAndTailLen
+eval c3

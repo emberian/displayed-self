@@ -43,8 +43,12 @@ inductive STerm where
   | sigma (x : String) (q : Grade) (fst snd : STerm)
   /-- Graded dependent pair introduction `pair^q (x : A, B) (a, b)`. -/
   | pair (q : Grade) (A : STerm) (x : String) (B : STerm) (a b : STerm)
+  /-- Bidirectional pair introduction `pair^q (a, b)` (component types checked/synthesized). -/
+  | pairInferred (q : Grade) (a b : STerm)
   /-- Graded pair elimination `let (x :^q, y) =^r scrut motive (z => C) in body`. -/
   | letPair (q r : Grade) (z : String) (C : STerm) (x y : String) (scrut body : STerm)
+  /-- Bidirectional non-dependent pair elimination `let (x :^q, y) =^r scrut in body`. -/
+  | letPairInferred (q r : Grade) (x y : String) (scrut body : STerm)
   /-- Intensional equality type `Eq A x y`. -/
   | eqTy (A x y : STerm)
   /-- Reflexivity proof `refl x`. -/
@@ -61,6 +65,8 @@ inductive STerm where
   | star
   /-- Linear unit eliminator `let () = u motive (z => C) in body`. -/
   | unitElim (z : String) (C u body : STerm)
+  /-- Bidirectional non-dependent unit eliminator `let () = u in body`. -/
+  | unitElimInferred (u body : STerm)
   /-- Coproduct type `A + B`. -/
   | sumTy (A B : STerm)
   /-- Left injection `inl A B a`. -/
@@ -69,6 +75,8 @@ inductive STerm where
   | inr (A B b : STerm)
   /-- Dependent sum elimination `case^r scrut motive (z => C) : A + B of inl x => l | inr y => b`. -/
   | caseSum (r : Grade) (z : String) (C A B scrut : STerm) (xl : String) (l : STerm) (xr : String) (b : STerm)
+  /-- Bidirectional non-dependent sum elimination `case^r scrut of inl x => l | inr y => b`. -/
+  | caseSumInferred (r : Grade) (scrut : STerm) (xl : String) (l : STerm) (xr : String) (b : STerm)
   /-- Strictly positive polynomial initial algebra `Box P`. -/
   | box (P : PolyDesc)
   /-- Initial-algebra constructor `roll P arg`. -/
@@ -126,6 +134,68 @@ inductive STerm where
   | naryId (A : STerm)
   /-- Direct `indBox` discrimination witness `zeroNeOne : Eq Nat 0 1 -> Empty`. -/
   | zeroNeOne
+  -- Zero-cost linear refinements & Diehl–Firsov–Stump ornaments (`Core.Refinement`):
+  /-- Zero-cost linear refinement type `Refined A (x => P)`. -/
+  | refined (A : STerm) (x : String) (P : STerm)
+  /-- Zero-cost refinement introduction `refineIntro A (x => P) w h`. -/
+  | refineIntro (A : STerm) (x : String) (P w h : STerm)
+  /-- Zero-cost runtime projection `refineVal m` / `m.val`. -/
+  | refineVal (m : STerm)
+  /-- Zero-usage static certificate extraction `refineProof (x => P) m`. -/
+  | refineProof (x : String) (P m : STerm)
+  /-- Linear boolean list `ListBool := Box PolyListBool`. -/
+  | listBool
+  /-- Empty `ListBool`. -/
+  | nilBool
+  /-- Linear cons `consBool : Bool -o ListBool -o ListBool`. -/
+  | consBool
+  /-- Linear length `lenListBool : ListBool -o Nat`. -/
+  | lenListBool
+  /-- Static `0`-grade length `lenListBool0 : ListBool -0> Nat`. -/
+  | lenListBool0
+  /-- Linear list append `appListBool : ListBool -o ListBool -o ListBool`. -/
+  | appListBool
+  /-- Linear natural addition `addNat : Nat -o Nat -o Nat`. -/
+  | addNat
+  /-- Zero-cost ornamented vector `VecBool n`. -/
+  | vecBool (n : STerm)
+  /-- Zero-cost forgetful coercion `v2l n : VecBool n -o ListBool`. -/
+  | v2l (n : STerm)
+  /-- Zero-cost enriching coercion `l2v : Pi (xs :^1 ListBool) -> VecBool (lenListBool0 @0 xs)`. -/
+  | l2v
+  /-- Concrete ornamented vector `[true, false] : VecBool 2`. -/
+  | vecTrueFalse
+  /-- Safe linear `vuncons` applied to `vecTrueFalse : Bool * VecBool 1`. -/
+  | vunconsTrueFalse
+  -- Sterling–Harper phase-separated modules & first-class `DepMixin` (`Mixin.PhaseModule`):
+  /-- Non-destructive static projection `projStatic A0 m`. -/
+  | projStatic (A₀ m : STerm)
+  /-- Translucent sharing signature `WhereStatic A0 Pkg S`. -/
+  | whereStatic (A₀ Pkg S : STerm)
+  /-- Manifest module introduction `inStatic A0 (x => B) S impl`. -/
+  | inStatic (A₀ : STerm) (x : String) (B S impl : STerm)
+  /-- Zero-cost opaque sealing `sealModule A0 Pkg S`. -/
+  | sealModule (A₀ Pkg S : STerm)
+  /-- Positive linear state `RefinedLedgerState := { s :^1 Nat |^0 isPosNat s = true }`. -/
+  | refinedLedgerState
+  /-- Zero-cost positive-state successor `succRefinedState : RefinedLedgerState -o RefinedLedgerState`. -/
+  | succRefinedState
+  /-- Phase-factored open object type `OpenObj St`. -/
+  | openObj (St : STerm)
+  /-- First-class dependent mixin type `DepMixin`. -/
+  | depMixin
+  /-- Identity dependent mixin `idDepMixin : DepMixin`. -/
+  | idDepMixin
+  /-- Composition of two first-class dependent mixins `compDepMixin M2 M1`. -/
+  | compDepMixin (M₂ M₁ : STerm)
+  /-- Application of a dependent mixin `applyDepMixin M St pkg`. -/
+  | applyDepMixin (M St pkg : STerm)
+  /-- Double-hook first-class dependent mixin `doubleHookDepMixin : DepMixin`. -/
+  | doubleHookDepMixin
+  /-- Base refined linear open object `baseRefinedObj : OpenObj RefinedLedgerState`. -/
+  | baseRefinedObj
+  /-- Dynamic runtime first-class mixin selector `selectDepMixin : Bool -o DepMixin`. -/
+  | selectDepMixin
   deriving DecidableEq, Repr, Inhabited
 
 /-- Top-level declaration in a `.gds` source file. -/

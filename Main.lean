@@ -85,6 +85,11 @@ section VerifiedCoreReferences
   example := @DisplayedSelf.Core.Parametricity.nary_typed
   example := @DisplayedSelf.Core.Parametricity.naryId_typed
   example := @DisplayedSelf.Core.Parametricity.naryApply
+  example := @DisplayedSelf.Core.Refinement.refine_zero_cost_erasure
+  example := @DisplayedSelf.Core.Refinement.v2l_typed_and_zero_cost
+  example := @DisplayedSelf.Core.Refinement.l2v_typed_and_zero_cost
+  example := @DisplayedSelf.Core.Refinement.appL2appV_typed_and_zero_cost
+  example := @DisplayedSelf.Core.Refinement.vunconsWithProof_typed
 end VerifiedCoreReferences
 
 /-- Structured summary `(theoremName, whatItEstablishes)` for Part IIIa (`DisplayedSelf.Core`). -/
@@ -113,6 +118,8 @@ def coreSummary : List (String × String) :=
     , "Two-mode progress and stuck-freedom, closed observable WHNF evaluation, actual divergence in Comp Empty, no polymorphic Comp escape, and constancy of polynomial observers." )
   , ( "Core.Parametricity.linear_church_numeral_collapse & linear_pair_combinators_s2 & naryApply"
     , "Linear Church numeral collapse (sharp bound) separating box polyNat from linear Church numerals, linear swap and S₂ pair classification, and definitional arity-indexed Nary large elimination." )
+  , ( "Core.Refinement.refine_zero_cost_erasure & v2l/l2v/appL2appV & vunconsWithProof_typed"
+    , "Universal zero-cost linear refinements ({ x :^1 A |^0 P(x) }), Diehl–Firsov–Stump VecBool ornaments with rfl identity erasure, zero-cost append lifting, and safe linear vuncons via indBox + eqElim." )
   ]
 
 def printSection (title : String) (entries : List (String × String)) : IO Unit := do

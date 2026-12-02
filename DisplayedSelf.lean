@@ -4,6 +4,7 @@ Copyright (c) 2026. All rights reserved.
 import DisplayedSelf.Audit
 import DisplayedSelf.Functorial
 import DisplayedSelf.Core
+import DisplayedSelf.Core.Refinement
 import DisplayedSelf.Mixin
 import DisplayedSelf.Bridge
 import DisplayedSelf.Census

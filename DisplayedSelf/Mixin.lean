@@ -3,6 +3,8 @@ Copyright (c) 2026. All rights reserved.
 -/
 import DisplayedSelf.Mixin.Telescope
 import DisplayedSelf.Mixin.OpenSuite
+import DisplayedSelf.Mixin.KopylovRecord
+import DisplayedSelf.Mixin.PhaseModule
 
 /-!
 # Part III (Mixin Layer): Graded Modal Dependent Mixins (`DisplayedSelf.Mixin`)
@@ -58,6 +60,29 @@ export DisplayedSelf.Mixin.OpenSuite
    parametricLedger_override_frames_open parametricLedger_instantiate_any
    parametricLedger_instantiate_closed)
 
+export DisplayedSelf.Mixin.KopylovRecord
+  (SingleField selField RecConcat recWidthSubLin recWidthSub
+   SingleField_wf selField_typed selField_natLit_typed recWidthSubLin_typed_and_zero_cost
+   recFieldTy hetRaw hetRaw_typed hetFieldWitness hetFieldWitness_erase_eq hetFieldWitness_typed
+   Rec0 Rec01 Rec012 hetDepRecord hetDepRecord_typed hetDepRecord_erase hetDepRecord_beta_selection
+   DiamondSharedLabelTy diamondRecord diamondRecord_typed
+   twoFieldConsumer kopylov_pi_record_forces_omega kopylov_pi_record_no_linear_projection_pair)
+
+export DisplayedSelf.Mixin.PhaseModule
+  (projStatic projStatic_typed projStatic_beta_conv
+   WhereStatic inStatic sealModule WhereStatic_wf inStatic_typed_and_zero_cost
+   sealModule_typed_and_zero_cost whereStatic_sharing_proof
+   RefinedLedgerState RefinedLedgerState_wf isPosNat_succ_conv mkPosState mkPosState_typed
+   succRefinedState succRefinedState_typed_and_zero_cost
+   reject_zero_state_checker no_proof_isPosNat_zero reject_zero_state_refinement
+   OpenObj DepMixin idDepMixin compDepMixin applyDepMixin
+   idDepMixin_typed DepMixin_wf compDepMixin_typed applyDepMixin_comp_steps applyDepMixin_id_steps
+   compDepMixin_monoid_laws doubleHookDepMixin doubleHookDepMixin_typed
+   baseRefinedSuiteGen baseRefinedObj baseRefinedObj_typed
+   selectDepMixin selectDepMixin_typed runSelectedLedger runSelectedLedger_typed
+   sealedObjOf sealedObjOf_typed dynamic_mixin_selection_steps_and_conv
+   dynamicWhereStaticHeap dynamicWhereStaticHeap_typed dynamic_mixin_heap_witness)
+
 /-- Dependent object and method results displayed by the project executable. -/
 def summary : List (String × String) :=
   [ ("Telescope.composeMixin_assoc",
@@ -78,6 +103,10 @@ def summary : List (String × String) :=
      "The two linear boolean methods call one another through self. Replacing either changes its caller’s result, in the source calculus and after erasure.")
   , ("OpenSuite.stale_override_rejected & valid_override_accepted",
      "Changing the initial state to zero invalidates its retained proof. Replacing the state and proof together gives a well-typed override.")
+  , ("KopylovRecord.hetDepRecord_typed & diamondRecord_typed & kopylov_pi_record_no_linear_projection_pair",
+     "Heterogeneous dependent Kopylov records and diamond inheritance typecheck with rfl erasure sharing, while projecting two runtime fields from a Π-record forces ω-grade (proving linear state requires Σ^1 + Refined).")
+  , ("PhaseModule.WhereStatic & compDepMixin_monoid_laws & no_proof_isPosNat_zero & dynamic_mixin_heap_witness",
+     "Sterling–Harper phase-separated translucent modules, zero-cost sealing, uninhabited zero-state refinement, and first-class DepMixin values with dynamic runtime selection certified down to HeapSemantics.")
   ]
 
 end DisplayedSelf.Mixin

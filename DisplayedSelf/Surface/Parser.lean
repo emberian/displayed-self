@@ -206,6 +206,10 @@ private def reservedKeywords : List String :=
   , "Box", "roll", "indBox", "Isect", "isectIntro"
   , "Comp", "ret", "bind", "fix"
   , "succ", "dupBox", "foldBox", "ifBool", "naryTy", "naryId"
+  , "Refined", "refineIntro", "refineVal", "refineProof"
+  , "VecBool", "v2l"
+  , "projStatic", "WhereStatic", "inStatic", "sealModule"
+  , "OpenObj", "compDepMixin", "applyDepMixin"
   ]
 
 private def isReserved (s : String) : Bool :=
@@ -368,23 +372,28 @@ private def parseMotiveArg : Nat → Parser (String × STerm)
           let (C, st1) ← parseAtom fuel st
           pure (("_", C), st1)
 
-/-- Parses `let () = u motive C in body` or `let (x :^q, y) =^r scrut motive C in body`. -/
+/-- Parses `let () = u [motive C] in body` or `let (x :^q, y) =^r scrut [motive C] in body`. -/
 private def parseLet : Nat → Parser STerm
   | 0, st => .error s!"{(peekTok st).pos}: parser fuel exhausted in let"
   | fuel + 1, st => do
       let (_, st1) ← expectKw "let" st
       let (_, st2) ← expectKind .lparen "'('" st1
       if (peekTok st2).kind == .rparen then
-        -- `let () = u motive ... in body`
+        -- `let () = u [motive ...] in body`
         let (_, st3) := nextTok st2
         let (_, st4) ← expectKind .eqSign "'='" st3
         let (u, st5) ← parseExpr fuel st4
-        let ((z, C), st6) ← parseMotive fuel st5
-        let (_, st7) ← expectKw "in" st6
-        let (body, st8) ← parseExpr fuel st7
-        pure (.unitElim z C u body, st8)
+        if (peekTok st5).kind == .ident "motive" then
+          let ((z, C), st6) ← parseMotive fuel st5
+          let (_, st7) ← expectKw "in" st6
+          let (body, st8) ← parseExpr fuel st7
+          pure (.unitElim z C u body, st8)
+        else
+          let (_, st6) ← expectKw "in" st5
+          let (body, st7) ← parseExpr fuel st6
+          pure (.unitElimInferred u body, st7)
       else
-        -- `let (x :^q, y) =^r scrut motive ... in body`
+        -- `let (x :^q, y) =^r scrut [motive ...] in body`
         let (x, st3) ← expectIdent st2
         let (q, st4) ←
           if (peekTok st3).kind == .colon then parseColonGrade .one st3
@@ -395,35 +404,54 @@ private def parseLet : Nat → Parser STerm
         let (_, st8) ← expectKind .eqSign "'='" st7
         let (r, st9) ← parseOptCaretGrade .one st8
         let (scrut, st10) ← parseExpr fuel st9
-        let ((z, C), st11) ← parseMotive fuel st10
-        let (_, st12) ← expectKw "in" st11
-        let (body, st13) ← parseExpr fuel st12
-        pure (.letPair q r z C x y scrut body, st13)
+        if (peekTok st10).kind == .ident "motive" then
+          let ((z, C), st11) ← parseMotive fuel st10
+          let (_, st12) ← expectKw "in" st11
+          let (body, st13) ← parseExpr fuel st12
+          pure (.letPair q r z C x y scrut body, st13)
+        else
+          let (_, st11) ← expectKw "in" st10
+          let (body, st12) ← parseExpr fuel st11
+          pure (.letPairInferred q r x y scrut body, st12)
 
-/-- Parses `case^r scrut motive C : A + B of inl x => l | inr y => b`. -/
+/-- Parses `case^r scrut [motive C : A + B] of inl x => l | inr y => b`. -/
 private def parseCase : Nat → Parser STerm
   | 0, st => .error s!"{(peekTok st).pos}: parser fuel exhausted in case"
   | fuel + 1, st => do
       let (_, st1) ← expectKw "case" st
       let (r, st2) ← parseOptCaretGrade .one st1
       let (scrut, st3) ← parseExpr fuel st2
-      let ((z, C), st4) ← parseMotive fuel st3
-      let (_, st5) ← expectKind .colon "':'" st4
-      let (A, st6) ← parseProd fuel st5
-      let (_, st7) ← expectKind .plus "'+'" st6
-      let (B, st8) ← parseProd fuel st7
-      let (_, st9) ← expectKw "of" st8
-      let st10 := if (peekTok st9).kind == .pipe then (nextTok st9).2 else st9
-      let (_, st11) ← expectKw "inl" st10
-      let (xl, st12) ← expectIdent st11
-      let (_, st13) ← expectKind .fatArrow "'=>'" st12
-      let (l, st14) ← parseExpr fuel st13
-      let (_, st15) ← expectKind .pipe "'|'" st14
-      let (_, st16) ← expectKw "inr" st15
-      let (xr, st17) ← expectIdent st16
-      let (_, st18) ← expectKind .fatArrow "'=>'" st17
-      let (b, st19) ← parseExpr fuel st18
-      pure (.caseSum r z C A B scrut xl l xr b, st19)
+      if (peekTok st3).kind == .ident "motive" then
+        let ((z, C), st4) ← parseMotive fuel st3
+        let (_, st5) ← expectKind .colon "':'" st4
+        let (A, st6) ← parseProd fuel st5
+        let (_, st7) ← expectKind .plus "'+'" st6
+        let (B, st8) ← parseProd fuel st7
+        let (_, st9) ← expectKw "of" st8
+        let st10 := if (peekTok st9).kind == .pipe then (nextTok st9).2 else st9
+        let (_, st11) ← expectKw "inl" st10
+        let (xl, st12) ← expectIdent st11
+        let (_, st13) ← expectKind .fatArrow "'=>'" st12
+        let (l, st14) ← parseExpr fuel st13
+        let (_, st15) ← expectKind .pipe "'|'" st14
+        let (_, st16) ← expectKw "inr" st15
+        let (xr, st17) ← expectIdent st16
+        let (_, st18) ← expectKind .fatArrow "'=>'" st17
+        let (b, st19) ← parseExpr fuel st18
+        pure (.caseSum r z C A B scrut xl l xr b, st19)
+      else
+        let (_, st4) ← expectKw "of" st3
+        let st5 := if (peekTok st4).kind == .pipe then (nextTok st4).2 else st4
+        let (_, st6) ← expectKw "inl" st5
+        let (xl, st7) ← expectIdent st6
+        let (_, st8) ← expectKind .fatArrow "'=>'" st7
+        let (l, st9) ← parseExpr fuel st8
+        let (_, st10) ← expectKind .pipe "'|'" st9
+        let (_, st11) ← expectKw "inr" st10
+        let (xr, st12) ← expectIdent st11
+        let (_, st13) ← expectKind .fatArrow "'=>'" st12
+        let (b, st14) ← parseExpr fuel st13
+        pure (.caseSumInferred r scrut xl l xr b, st14)
 
 /-- Parses `Isect (x : A) . B`. -/
 private def parseIsect : Nat → Parser STerm
@@ -634,34 +662,111 @@ private def parseApp : Nat → Parser STerm
           let (_, st1) := nextTok st
           let (A, st2) ← parseAtom fuel st1
           parseAppTail fuel (.naryId A) st2
+      | .ident "Refined" => do
+          let (_, st1) := nextTok st
+          let (A, st2) ← parseAtom fuel st1
+          let ((x, P), st3) ← parseMotiveArg fuel st2
+          pure (.refined A x P, st3)
+      | .ident "refineIntro" => do
+          let (_, st1) := nextTok st
+          let (A, st2) ← parseAtom fuel st1
+          let ((x, P), st3) ← parseMotiveArg fuel st2
+          let (w, st4) ← parseAtom fuel st3
+          let (h, st5) ← parseAtom fuel st4
+          pure (.refineIntro A x P w h, st5)
+      | .ident "refineVal" => do
+          let (_, st1) := nextTok st
+          let (m, st2) ← parseAtom fuel st1
+          parseAppTail fuel (.refineVal m) st2
+      | .ident "refineProof" => do
+          let (_, st1) := nextTok st
+          let ((x, P), st2) ← parseMotiveArg fuel st1
+          let (m, st3) ← parseAtom fuel st2
+          pure (.refineProof x P m, st3)
+      | .ident "VecBool" => do
+          let (_, st1) := nextTok st
+          let (n, st2) ← parseAtom fuel st1
+          pure (.vecBool n, st2)
+      | .ident "v2l" => do
+          let (_, st1) := nextTok st
+          let (n, st2) ← parseAtom fuel st1
+          parseAppTail fuel (.v2l n) st2
+      | .ident "projStatic" => do
+          let (_, st1) := nextTok st
+          let (A₀, st2) ← parseAtom fuel st1
+          let (m, st3) ← parseAtom fuel st2
+          pure (.projStatic A₀ m, st3)
+      | .ident "WhereStatic" => do
+          let (_, st1) := nextTok st
+          let (A₀, st2) ← parseAtom fuel st1
+          let (Pkg, st3) ← parseAtom fuel st2
+          let (S, st4) ← parseAtom fuel st3
+          pure (.whereStatic A₀ Pkg S, st4)
+      | .ident "inStatic" => do
+          let (_, st1) := nextTok st
+          let (A₀, st2) ← parseAtom fuel st1
+          let ((x, B), st3) ← parseMotiveArg fuel st2
+          let (S, st4) ← parseAtom fuel st3
+          let (impl, st5) ← parseAtom fuel st4
+          pure (.inStatic A₀ x B S impl, st5)
+      | .ident "sealModule" => do
+          let (_, st1) := nextTok st
+          let (A₀, st2) ← parseAtom fuel st1
+          let (Pkg, st3) ← parseAtom fuel st2
+          let (S, st4) ← parseAtom fuel st3
+          parseAppTail fuel (.sealModule A₀ Pkg S) st4
+      | .ident "OpenObj" => do
+          let (_, st1) := nextTok st
+          let (St, st2) ← parseAtom fuel st1
+          pure (.openObj St, st2)
+      | .ident "compDepMixin" => do
+          let (_, st1) := nextTok st
+          let (M₂, st2) ← parseAtom fuel st1
+          let (M₁, st3) ← parseAtom fuel st2
+          parseAppTail fuel (.compDepMixin M₂ M₁) st3
+      | .ident "applyDepMixin" => do
+          let (_, st1) := nextTok st
+          let (M, st2) ← parseAtom fuel st1
+          let (St, st3) ← parseAtom fuel st2
+          let (pkg, st4) ← parseAtom fuel st3
+          parseAppTail fuel (.applyDepMixin M St pkg) st4
       | _ => do
           let (head, st1) ← parseAtom fuel st
           parseAppTail fuel head st1
 
-/-- Parses `pair^q (x : A, B) (a, b)` or `pair^q (A, B) (a, b)` (default `q = 1`). -/
+/-- Parses `pair^q (x : A, B) (a, b)`, `pair^q (A, B) (a, b)`, or bidirectional `pair^q (a, b)`. -/
 private def parsePair : Nat → Parser STerm
   | 0, st => .error s!"{(peekTok st).pos}: parser fuel exhausted in pair"
   | fuel + 1, st => do
       let (_, st1) ← expectKw "pair" st
       let (q, st2) ← parseOptCaretGrade .one st1
       let (_, st3) ← expectKind .lparen "'('" st2
-      let ((x, A), st4) ←
-        match st3 with
-        | { kind := .ident nm, .. } :: { kind := .colon, .. } :: rest => do
-            let (A, stA) ← parseExpr fuel rest
-            pure ((nm, A), stA)
-        | _ => do
-            let (A, stA) ← parseExpr fuel st3
-            pure (("_", A), stA)
-      let (_, st5) ← expectKind .comma "','" st4
-      let (B, st6) ← parseExpr fuel st5
-      let (_, st7) ← expectKind .rparen "')'" st6
-      let (_, st8) ← expectKind .lparen "'('" st7
-      let (a, st9) ← parseExpr fuel st8
-      let (_, st10) ← expectKind .comma "','" st9
-      let (b, st11) ← parseExpr fuel st10
-      let (_, st12) ← expectKind .rparen "')'" st11
-      pure (.pair q A x B a b, st12)
+      match st3 with
+      | { kind := .ident nm, .. } :: { kind := .colon, .. } :: rest => do
+          let (A, stA) ← parseExpr fuel rest
+          let (_, st5) ← expectKind .comma "','" stA
+          let (B, st6) ← parseExpr fuel st5
+          let (_, st7) ← expectKind .rparen "')'" st6
+          let (_, st8) ← expectKind .lparen "'('" st7
+          let (a, st9) ← parseExpr fuel st8
+          let (_, st10) ← expectKind .comma "','" st9
+          let (b, st11) ← parseExpr fuel st10
+          let (_, st12) ← expectKind .rparen "')'" st11
+          pure (.pair q A nm B a b, st12)
+      | _ => do
+          let (e1, st4) ← parseExpr fuel st3
+          let (_, st5) ← expectKind .comma "','" st4
+          let (e2, st6) ← parseExpr fuel st5
+          let (_, st7) ← expectKind .rparen "')'" st6
+          if (peekTok st7).kind == .lparen then
+            let (_, st8) := nextTok st7
+            let (a, st9) ← parseExpr fuel st8
+            let (_, st10) ← expectKind .comma "','" st9
+            let (b, st11) ← parseExpr fuel st10
+            let (_, st12) ← expectKind .rparen "')'" st11
+            pure (.pair q e1 "_" e2 a b, st12)
+          else
+            pure (.pairInferred q e1 e2, st7)
 
 /-- Parses zero or more application arguments (`@q arg` or bare linear `arg`). -/
 private def parseAppTail : Nat → STerm → Parser STerm
@@ -693,6 +798,8 @@ private def parsePostfix : Nat → STerm → Parser STerm
           parsePostfix fuel (.isectBase t) rest
       | { kind := .dot, .. } :: { kind := .ident "fiber", .. } :: rest =>
           parsePostfix fuel (.isectFiber t) rest
+      | { kind := .dot, .. } :: { kind := .ident "val", .. } :: rest =>
+          parsePostfix fuel (.refineVal t) rest
       | _ => .ok (t, st)
 
 private def parseAtomCore : Nat → Parser STerm
@@ -725,6 +832,23 @@ private def parseAtomCore : Nat → Parser STerm
       | .ident "selfTrue"     => .ok (.selfTrue, rest)
       | .ident "nary"         => .ok (.nary, rest)
       | .ident "zeroNeOne"    => .ok (.zeroNeOne, rest)
+      | .ident "ListBool"     => .ok (.listBool, rest)
+      | .ident "nilBool"      => .ok (.nilBool, rest)
+      | .ident "consBool"     => .ok (.consBool, rest)
+      | .ident "lenListBool"  => .ok (.lenListBool, rest)
+      | .ident "lenListBool0" => .ok (.lenListBool0, rest)
+      | .ident "appListBool"  => .ok (.appListBool, rest)
+      | .ident "addNat"       => .ok (.addNat, rest)
+      | .ident "l2v"          => .ok (.l2v, rest)
+      | .ident "vecTrueFalse" => .ok (.vecTrueFalse, rest)
+      | .ident "vunconsTrueFalse" => .ok (.vunconsTrueFalse, rest)
+      | .ident "RefinedLedgerState" => .ok (.refinedLedgerState, rest)
+      | .ident "succRefinedState" => .ok (.succRefinedState, rest)
+      | .ident "DepMixin"     => .ok (.depMixin, rest)
+      | .ident "idDepMixin"   => .ok (.idDepMixin, rest)
+      | .ident "doubleHookDepMixin" => .ok (.doubleHookDepMixin, rest)
+      | .ident "baseRefinedObj" => .ok (.baseRefinedObj, rest)
+      | .ident "selectDepMixin" => .ok (.selectDepMixin, rest)
       | .ident s =>
           match parseUnivIdent s with
           | some l => .ok (.univ l, rest)
