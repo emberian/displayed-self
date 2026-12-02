@@ -3,31 +3,43 @@ Copyright (c) 2026. All rights reserved.
 -/
 import DisplayedSelf.FIP.CreditStore
 import DisplayedSelf.FIP.DerivativeFIP
+import DisplayedSelf.FIP.Compile
+import DisplayedSelf.FIP.Conversion
+import DisplayedSelf.FIP.Closure
 
 /-!
-# Two Verified Zero-Allocation Programs (`DisplayedSelf.FIP.Examples`)
+# Verified Zero-Allocation Programs (`DisplayedSelf.FIP.Examples`)
 
 One signature, three data types, each indexed both by a size and by its logical contents:
 
 * vectors `Vec n xs`, with `VCons` carrying the erased Fordism equation `idx = n + 1`;
-* binary trees `Tree n t`, with `Node` carrying the erased equation `idx = a + b + 1`;
+* binary trees `Tree n t`, whose `Node` carries the erased equation `idx = a + b + 1` and
+  the fact that the child indices are the sizes of the children;
 * tree zippers `Zip h root z`, whose frames `NodeL`/`NodeR` are the derivative of `Node`.
 
 Every erased field costs nothing: the constructor cells have the widths computed from the
 graded descriptions of `GIDesc` and from their derivative (`sig_arities`).
 
+The typing here is semantic: the indices of a type are logical values, and the guard, the
+output index and the field types of each constructor are written by hand and checked by the
+proofs below, not computed from the descriptions. What is derived from the descriptions is
+the *width* of every cell (see `DisplayedSelf.FIP.Compile`).
+
 **Witness 1, `vrev`.** Tail-recursive reversal `Vec m xs → Vec k acc → Vec (m + k)
-(reverse xs ++ acc)`. Each `VCons` cell of the input is freed by a destructive match and
-overwritten, at the same address, by the `VCons` cell of the accumulator.
+(reverse xs ++ acc)`, with measure `m`. Each `VCons` cell of the input is freed by a
+destructive match and overwritten, at the same address, by the `VCons` cell of the
+accumulator. `vrev_fip_total`: it terminates, allocates nothing, and is correct.
 
-**Witness 2, `zipEdit`.** Descend into the left child of a `Node`, update the key at the
-focus, and ascend. The `Node` cell is overwritten in place by its zipper frame `NodeL`, a
-value of a different type; on the way up the frame is overwritten in place by `Node`.
+**Witness 2, `descend` and `ascend`.** Two mutually independent tail-recursive loops over
+trees and zipper spines of arbitrary depth. `descend` walks the left spine, overwriting each
+`Node` cell in place by its frame `NodeL` (a value of a different type); `ascend` pops the
+spine, overwriting each frame in place by the `Node` it suspended and applying `f` to the key
+on the way. `tree_zipper_fip_total`: from any typed store, both runs terminate, the store
+keeps its cells and words, and the result reads back as the tree with `f` mapped over the
+keys of its left spine.
 
-For each program: it is well-typed in the calculus of `CreditStore`; hence every execution
-from a well-typed store conserves cells and words and never gets stuck; and any result
-decodes, by reading the final store, to the value the specification names. A concrete run
-of each shows the addresses.
+A concrete run of each shows the addresses. A third program reads through a borrow, and a
+fourth shows what aliasing does on the machine.
 -/
 
 namespace DisplayedSelf.FIP.Examples
@@ -37,6 +49,9 @@ open DisplayedSelf.FIP.CreditStore
 open DisplayedSelf.FIP.CreditStore.PhysStore
 open DisplayedSelf.FIP.GIDesc
 open DisplayedSelf.FIP.DerivativeFIP
+open DisplayedSelf.FIP.Compile
+open DisplayedSelf.FIP.Conversion
+open DisplayedSelf.FIP.Closure
 
 /-! ## Logical contents -/
 
@@ -72,6 +87,57 @@ theorem encT_injective : ∀ {t₁ t₂ : BTree}, encT t₁ = encT t₂ → t₁
     simp only [encT, LVal.con.injEq, List.cons.injEq, LVal.nat.injEq, true_and, and_true] at h
     rw [h.1, encT_injective h.2.1, encT_injective h.2.2]
 
+/-- Size of a tree: the value of its index. -/
+def BTree.size : BTree → Nat
+  | .leaf => 0
+  | .node _ l r => l.size + r.size + 1
+
+/-- The logical content of a zipper: a stack of frames, each recording the key and the
+sibling subtree of the node it suspends. -/
+inductive BCtx where
+  | top
+  | nodeL (key : Nat) (right : BTree) (up : BCtx)
+  | nodeR (key : Nat) (left : BTree) (up : BCtx)
+
+/-- Number of frames. -/
+def BCtx.depth : BCtx → Nat
+  | .top => 0
+  | .nodeL _ _ up => up.depth + 1
+  | .nodeR _ _ up => up.depth + 1
+
+/-- A zipper context, as a logical value. A frame also records the size of its sibling,
+which is the erased index its constructor carries. -/
+def encZ : BCtx → LVal
+  | .top => .con 0 []
+  | .nodeL k r up => .con 1 [.nat k, encT r, encZ up, .nat r.size]
+  | .nodeR k l up => .con 2 [.nat k, encT l, encZ up, .nat l.size]
+
+theorem encZ_injective : ∀ {C₁ C₂ : BCtx}, encZ C₁ = encZ C₂ → C₁ = C₂
+  | .top, .top, _ => rfl
+  | .top, .nodeL _ _ _, h => by simp [encZ] at h
+  | .top, .nodeR _ _ _, h => by simp [encZ] at h
+  | .nodeL _ _ _, .top, h => by simp [encZ] at h
+  | .nodeR _ _ _, .top, h => by simp [encZ] at h
+  | .nodeL _ _ _, .nodeR _ _ _, h => by simp [encZ] at h
+  | .nodeR _ _ _, .nodeL _ _ _, h => by simp [encZ] at h
+  | .nodeL k₁ r₁ u₁, .nodeL k₂ r₂ u₂, h => by
+    simp only [encZ, LVal.con.injEq, List.cons.injEq, LVal.nat.injEq, true_and, and_true] at h
+    rw [h.1, encT_injective h.2.1, encZ_injective h.2.2.1]
+  | .nodeR k₁ r₁ u₁, .nodeR k₂ r₂ u₂, h => by
+    simp only [encZ, LVal.con.injEq, List.cons.injEq, LVal.nat.injEq, true_and, and_true] at h
+    rw [h.1, encT_injective h.2.1, encZ_injective h.2.2.1]
+
+/-- Plug a focus into a context, applying `f` to the key of every left frame crossed. -/
+def BCtx.plug (f : Nat → Nat) : BCtx → BTree → BTree
+  | .top, t => t
+  | .nodeL k r up, t => up.plug f (.node (f k) t r)
+  | .nodeR k l up, t => up.plug f (.node k l t)
+
+/-- The context left behind by descending the left spine of `t` from `C`. -/
+def descC : BTree → BCtx → BCtx
+  | .leaf, C => C
+  | .node k l r, C => descC l (.nodeL k r C)
+
 /-- The `i`-th erased field of a constructor instance. -/
 def g (gw : List LVal) (i : Nat) : LVal := gw.getD i .unit
 
@@ -106,10 +172,13 @@ def treeLeaf : CtorSig where
   out := fun _ => [.nat 0, encT .leaf]
 
 /-- `Node`. Erased: the size `idx`, the subtree sizes `a` and `b`, the equation
-`idx = a + b + 1`, and the logical key and subtrees. Stored: key, left, right. Three words. -/
+`idx = a + b + 1`, the logical key and subtrees, and the facts that the size indices of the
+children are the sizes of their contents (so a tree typed at an index has that index as its
+size). Stored: key, left, right. Three words. -/
 def treeNode : CtorSig where
   ghosts := 6
-  guard := fun gw => ∃ a b k l r, gw = [.nat (a + b + 1), .nat a, .nat b, k, l, r]
+  guard := fun gw => ∃ (a b : Nat) (k : LVal) (lt rt : BTree),
+    gw = [.nat (a + b + 1), .nat a, .nat b, k, encT lt, encT rt] ∧ a = lt.size ∧ b = rt.size
   fields :=
     [ fun gw => .own (.scalar fun v => LVal.nat v = g gw 3)
     , fun gw => .own (.data 1 [g gw 1, g gw 4])
@@ -165,10 +234,51 @@ theorem sig_arities :
     [zipTop.arity, zipNodeL.arity, zipNodeR.arity] = (ZipGIDesc (TreeG Nat) ()).arities :=
   ⟨rfl, rfl, rfl⟩
 
-/-- A frame of the tree zipper is exactly as wide as a `Node`: an instance of the general
-frame theorem. -/
+/-- The `Node` branch of the tree description `TreeG`. -/
+def nodeBranch : GIBranch Unit PUnit.{1} :=
+  .field .uniq (fun _ => Nat) <|
+    .recur (fun _ => ()) <| .recur (fun _ => ()) <| .done fun _ => ()
+
+theorem nodeBranch_mem : nodeBranch ∈ (TreeG Nat).branches :=
+  List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl)
+
+/-- The recursive positions of `Node`: its left and right child. -/
+def nodeLPos : RecPos nodeBranch := .under .here
+
+def nodeRPos : RecPos nodeBranch := .under (.skip .here)
+
+/-- `treeNode`, as a realization of the `Node` branch: three stored fields. -/
+def RNode : Realization nodeBranch where
+  ghosts := treeNode.ghosts
+  guard := treeNode.guard
+  slots := treeNode.fields
+  out := treeNode.out
+  slots_len := rfl
+
+/-- `zipNodeL`, as a realization of the frame of `Node` at its left child. The proof that
+it has the right number of words is `frame_arity`. -/
+def RNodeL : Realization (frame nodeBranch nodeLPos) :=
+  RNode.frame nodeLPos zipNodeL.ghosts zipNodeL.guard zipNodeL.fields zipNodeL.out rfl
+
+def RNodeR : Realization (frame nodeBranch nodeRPos) :=
+  RNode.frame nodeRPos zipNodeR.ghosts zipNodeR.guard zipNodeR.fields zipNodeR.out rfl
+
+theorem RNode_compile : RNode.compile = treeNode := rfl
+theorem RNodeL_compile : RNodeL.compile = zipNodeL := rfl
+theorem RNodeR_compile : RNodeR.compile = zipNodeR := rfl
+
+/-- **The frames of `Node` are as wide as `Node`, by the general theorem.** Not a numeral
+coincidence: `zipNodeL` and `zipNodeR` are realizations of `frame nodeBranch` at the two
+positions, and `frame_arity` is what makes their field lists the right length. -/
 theorem zipNodeL_arity_eq_node : zipNodeL.arity = treeNode.arity ∧ zipNodeR.arity = treeNode.arity :=
-  ⟨rfl, rfl⟩
+  ⟨compile_frame_arity nodeBranch nodeLPos RNode RNodeL,
+   compile_frame_arity nodeBranch nodeRPos RNode RNodeR⟩
+
+/-- The frames are constructors of the zipper description of trees. -/
+theorem frames_in_zipper_desc :
+    frame nodeBranch nodeLPos ∈ zipFrames (TreeG Nat) ∧
+    frame nodeBranch nodeRPos ∈ zipFrames (TreeG Nat) :=
+  ⟨frame_mem_zipFrames _ _ nodeBranch_mem _, frame_mem_zipFrames _ _ nodeBranch_mem _⟩
 
 /-! ## Witness 1: in-place reversal of a length-indexed vector -/
 
@@ -200,6 +310,7 @@ def vrevSig : FunSig where
   params := fun gw => [.own (.data 0 [g gw 0, g gw 2]), .own (.data 0 [g gw 1, g gw 3])]
   post := fun gw ss => ∃ m k xs acc, gw = [.nat m, .nat k, encL xs, encL acc] ∧
     ss = [.own (vecT (m + k) (xs.reverse ++ acc))]
+  measure := fun gw => natOf (g gw 0)
 
 /-- `vrev` is well-typed. The length index is transported by erased arithmetic
 (`n + (k + 1) = (n + 1) + k`), and the contents index by `reverse`. -/
@@ -232,7 +343,7 @@ theorem vrev_typed : ProgTyped exSig [vrevSig] [vrevBody] := by
         refine HasTy.reuse (c := vecCons) (m := 1) (noBor_of_all rfl) rfl rfl rfl rfl
           ⟨k, .nat h, encL acc, rfl⟩ (.scalar rfl (fun _ h => h) (.move rfl .nil)) ?_
         refine HasTy.call (sig := vrevSig) rfl rfl ⟨n, k + 1, tl, h :: acc, rfl⟩
-          (.move rfl (.move rfl .nil)) ?_
+          (by show n < n + 1; omega) (.move rfl (.move rfl .nil)) ?_
         rintro ss ⟨m', k', xs', acc', heq, rfl⟩
         have heq' : [LVal.nat n, .nat (k + 1), encL tl, encL (h :: acc)] =
             [.nat m', .nat k', encL xs', encL acc'] := heq
@@ -317,7 +428,7 @@ theorem vrev_fip {S : PhysStore} {F : List Nat} {wx wa : PhysWord} {m k : Nat}
   obtain rfl : vrevBody = body := by simpa using hb
   have hc₀ : CfgTyped exSig [vrevSig]
       (vrevSig.post [.nat m, .nat k, encL xs, encL acc]) ⟨S, [wx, wa], vrevBody⟩ :=
-    ⟨_, F, _, _, h₀, hbody _ rfl ⟨m, k, xs, acc, rfl⟩, fun _ h => h⟩
+    ⟨_, _, F, _, _, h₀, hbody _ rfl ⟨m, k, xs, acc, rfl⟩, fun _ h => h⟩
   obtain ⟨h1, h2, hcf, h4⟩ := fip_store_conservation vrev_typed hc₀ hrun
   refine ⟨h1, h2, h4, ?_⟩
   intro rs hrs
@@ -332,6 +443,27 @@ theorem vrev_fip {S : PhysStore} {F : List Nat} {wx wa : PhysWord} {m k : Nat}
   refine ⟨w, hl, ?_⟩
   have := readList_of_repr (xs.reverse ++ acc) hw
   simpa using this
+
+/-- **Witness 1, total correctness.** From any store holding vectors `Vec m xs` and
+`Vec k acc`, `vrev` terminates (its measure is the length index `m`), allocates and frees
+nothing, and returns `reverse xs ++ acc`. -/
+theorem vrev_fip_total {S : PhysStore} {F : List Nat} {wx wa : PhysWord} {m k : Nat}
+    {xs acc : List Nat}
+    (h₀ : StoreTyped exSig S F [wx, wa] [.own (vecT m xs), .own (vecT k acc)]) :
+    ∃ (c_f : Config) (rs : List Nat) (w : PhysWord),
+      FIPSteps [vrevBody] ⟨S, [wx, wa], vrevBody⟩ c_f ∧ c_f.code = .ret rs ∧
+      lookupAll c_f.env rs = some [w] ∧
+      readList c_f.store (xs.length + acc.length) w = some (xs.reverse ++ acc) ∧
+      storeCells c_f.store = storeCells S ∧ storeWords c_f.store = storeWords S := by
+  obtain ⟨body, hb, hbody⟩ := vrev_typed 0 vrevSig rfl
+  obtain rfl : vrevBody = body := by simpa using hb
+  have hc₀ : CfgTyped exSig [vrevSig]
+      (vrevSig.post [.nat m, .nat k, encL xs, encL acc]) ⟨S, [wx, wa], vrevBody⟩ :=
+    ⟨_, _, F, _, _, h₀, hbody _ rfl ⟨m, k, xs, acc, rfl⟩, fun _ h => h⟩
+  obtain ⟨c_f, rs, hrun, hret, -, h1, h2⟩ := fip_total vrev_typed hc₀
+  obtain ⟨-, -, -, hread⟩ := vrev_fip h₀ hrun
+  obtain ⟨w, hl, hr⟩ := hread rs hret
+  exact ⟨c_f, rs, w, hrun, hret, hl, hr, h1, h2⟩
 
 /-- A concrete store: the vector `[10, 20, 30]` in three 2-word cells at addresses 0, 1, 2. -/
 def vrevStore₀ : PhysStore :=
@@ -389,7 +521,105 @@ theorem vrev_erased_same_run :
       d.env = (runFuel [vrevBody] 10 vrevCfg₀).env :=
   erased_program_same_store (runFuel_steps [vrevBody] 10 vrevCfg₀)
 
-/-! ## Witness 2: descend, edit at the focus, ascend, through the derivative zipper -/
+/-- `vrev` with the credit register in the recursive call's erased index replaced by the
+canonical credit `★ 2`. -/
+def vrevBodyStar : Expr :=
+  .dmatch 0 fun
+    | 0 => .ret [1]
+    | _ =>
+      .reuse 2 0 1 [.op succOp (.var 1), .var 1, .var 6, .var 3] [3, 1] <|
+        .call 0
+          [.var 5, .op succOp (.var 1), .var 7, .roll 1 (.star 2) (.tcons (.var 6) (.var 3))]
+          [4, 5]
+
+/-- **Credits are irrelevant to typing, as a rule.** The two programs are convertible at
+mode `0` (`Conv₀`: a credit register of size 2 is `★ 2`), so by `hasTy_conv` the program
+with the canonical credit is typed whenever `vrev` is. -/
+theorem vrev_star_typed : ProgTyped exSig [vrevSig] [vrevBodyStar] := by
+  refine progTyped_conv (Γc := [.dead, .dead, .own (.credit 2)]) vrev_typed ?_
+  intro f body hb
+  cases f with
+  | succ f => simp at hb
+  | zero =>
+    obtain rfl : vrevBody = body := by simpa using hb
+    refine ⟨vrevBodyStar, rfl, .dmatch 0 fun t => ?_⟩
+    match t with
+    | 0 => exact .ret _
+    | t + 1 =>
+      exact .reuse 2 0 1 [3, 1] (ConvArgs.refl _ _)
+        (.call 0 [4, 5]
+          (.cons (.refl _) (.cons (.refl _) (.cons (.refl _)
+            (.cons (roll_credit_register_conv_star rfl 1 _) .nil)))))
+
+/-! ## Many-shot closures and the closure lock -/
+
+/-- A closure over one shared scalar `n`. -/
+def adderSig : CtorSig where
+  ghosts := 1
+  guard := fun gw => ∃ n, gw = [.nat n]
+  fields := [fun gw => .shr (.scalar fun v => LVal.nat v = g gw 0)]
+  out := fun gw => gw
+
+/-- A closure over one owned vector. -/
+def ownedCapSig : CtorSig where
+  ghosts := 1
+  guard := fun gw => ∃ n, gw = [.nat n]
+  fields := [fun _ => .own (vecT 0 [])]
+  out := fun gw => gw
+
+def closSig : Sig := [[adderSig]]
+
+def ownedClosSig : Sig := [[ownedCapSig]]
+
+/-- The shared-capture closure type is many-shot. -/
+theorem adder_many : ManyClosure closSig 0 := by
+  intro tag c hc gw
+  match tag, hc with
+  | 0, hc =>
+    obtain rfl : adderSig = c := by simpa [closSig, Sig.ctor] using hc
+    refine (capture_many_iff _).mpr ?_
+    intro s hs
+    simp only [CtorSig.slots, adderSig, List.map_cons, List.map_nil, List.mem_singleton] at hs
+    subst hs
+    exact ⟨_, rfl⟩
+  | tag + 1, hc => simp [closSig, Sig.ctor] at hc
+
+/-- The owned-capture closure type is not: the lock rejects it. -/
+theorem owned_not_many : ¬ ManyClosure ownedClosSig 0 :=
+  fun h => capture_many_rejects_owned (T := vecT 0 []) (ss := ownedCapSig.slots [])
+    (by simp [CtorSig.slots, ownedCapSig]) (h 0 ownedCapSig rfl [])
+
+/-- Call a many-shot closure: read the captured scalar. -/
+def getBody : Expr := .bmatch 0 fun _ => .ret [1]
+
+def getSig : FunSig where
+  ghosts := 1
+  pre := fun gw => ∃ n, gw = [.nat n]
+  params := fun gw => [.shr (.data 0 [g gw 0])]
+  post := fun gw ss => ∃ n, gw = [.nat n] ∧ ss = [.shr (.scalar fun v => LVal.nat v = .nat n)]
+
+/-- `get` is typed by `hasTy_callMany`, against the declared captured entry: the shared
+scalar. -/
+theorem get_typed : ProgTyped closSig [getSig] [getBody] := by
+  intro fn sig hf
+  match fn with
+  | fn + 1 => simp at hf
+  | 0 =>
+    obtain rfl : getSig = sig := by simpa using hf
+    refine ⟨getBody, rfl, ?_⟩
+    rintro gw - ⟨n, rfl⟩
+    refine hasTy_callMany (idx := [.nat n]) rfl adder_many ?_
+    intro tag c gw' hc _ hg ho
+    match tag, hc with
+    | 0, hc =>
+      obtain rfl : adderSig = c := by simpa [closSig, Sig.ctor] using hc
+      obtain ⟨m, rfl⟩ := hg
+      obtain rfl : m = n := by simpa [adderSig] using ho
+      exact HasTy.ret (ss := [.shr (.scalar fun v => LVal.nat v = .nat m)])
+        (.share rfl .nil) ⟨m, rfl, rfl⟩
+    | tag + 1, hc => simp [closSig, Sig.ctor] at hc
+
+/-! ## Witness 2: pointer reversal through the derivative zipper, to any depth -/
 
 def fOp (f : Nat → Nat) : List LVal → LVal
   | [.nat n] => .nat (f n)
@@ -399,153 +629,237 @@ def addSucc : List LVal → LVal
   | [.nat x, .nat y] => .nat (x + y + 1)
   | _ => .unit
 
-/-- `zipEdit f t z`: `t` is a `Node` whose left child is a `Node`, and `z` is the zipper
-above `t`. Registers: `0 = t`, `1 = z`.
+def predOp : List LVal → LVal
+  | [.nat n] => .nat (n - 1)
+  | _ => .unit
 
-* `dmatch 0` frees the root cell: `2` its credit, `3` key, `4` left, `5` right.
-* `reuse 2` writes the frame `NodeL key right z` into that slot (register `6`): the cell
-  that was a `Tree` is now a `Zip`. The focus is register `4`.
-* `dmatch 4` frees the focus cell (`7` credit, `8` key, `9`, `10` children); `prim` computes
-  the new key (`11`); `reuse 7` rebuilds the focus in its own slot (`12`).
-* `dmatch 6` frees the frame (`13` credit, `14` key, `15` right, `16` parent zipper);
-  `reuse 13` writes `Node key focus right` back into the root's slot (`17`).
+theorem encZ_eq_con0 {C : BCtx} (h : encZ C = .con 0 []) : C = .top := by
+  cases C <;> simp [encZ] at h ⊢
 
-The branches for `Leaf`, `Top` and `NodeR` are unreachable, and the typing derivation
-discharges them from the indices alone. -/
-def zipEditBody (f : Nat → Nat) : Expr :=
+theorem encZ_eq_con1 {C : BCtx} {k r up b : LVal} (h : encZ C = .con 1 [k, r, up, b]) :
+    ∃ k' r' C', C = .nodeL k' r' C' ∧ k = .nat k' ∧ r = encT r' ∧ up = encZ C' ∧
+      b = .nat r'.size := by
+  cases C with
+  | top => simp [encZ] at h
+  | nodeR _ _ _ => simp [encZ] at h
+  | nodeL k' r' C' =>
+    simp only [encZ, LVal.con.injEq, List.cons.injEq, true_and, and_true] at h
+    obtain ⟨h1, h2, h3, h4⟩ := h
+    exact ⟨k', r', C', rfl, h1.symm, h2.symm, h3.symm, h4.symm⟩
+
+theorem encZ_eq_con2 {C : BCtx} {k l up a : LVal} (h : encZ C = .con 2 [k, l, up, a]) :
+    ∃ k' l' C', C = .nodeR k' l' C' ∧ k = .nat k' ∧ l = encT l' ∧ up = encZ C' ∧
+      a = .nat l'.size := by
+  cases C with
+  | top => simp [encZ] at h
+  | nodeL _ _ _ => simp [encZ] at h
+  | nodeR k' l' C' =>
+    simp only [encZ, LVal.con.injEq, List.cons.injEq, true_and, and_true] at h
+    obtain ⟨h1, h2, h3, h4⟩ := h
+    exact ⟨k', l', C', rfl, h1.symm, h2.symm, h3.symm, h4.symm⟩
+
+/-- `descend t z`: walk down the left spine of `t`, overwriting each `Node` cell, in place,
+by its zipper frame `NodeL key right parent`. Registers: `0 = t`, `1 = z`. In the `Node`
+branch `2` is the credit for the cell just consumed, `3` the key, `4` the left child and `5`
+the right child; `6` is the new frame, written into that very slot. The ghost context
+there is the function's `n, root, ctx, t` (indices `0..3`) followed by the matched node's
+`idx, a, b, key, l, r` (`4..9`). -/
+def descendBody : Expr :=
   .dmatch 0 fun
+    | 0 => .atom 1 0 [] (.ret [3, 1])
     | 1 =>
-      .reuse 2 2 1 [.var 7, .var 8, .var 1, .var 9, .var 11, .var 2] [3, 5, 1] <|
-      .dmatch 4 fun
-        | 1 =>
-          .prim f 8 <|
-          .reuse 7 1 1
-            [.var 12, .var 13, .var 14, .op (fOp f) (.var 15), .var 16, .var 17] [11, 9, 10] <|
-          .dmatch 6 fun
-            | 1 =>
-              .reuse 13 1 1
-                [ .op addSucc (.tcons (.var 18) (.var 19)), .var 18, .var 19, .var 21
-                , .roll 1 (.cvar 7)
-                    (.tcons (.op (fOp f) (.var 15)) (.tcons (.var 16) (.var 17)))
-                , .var 22 ]
-                [14, 12, 15] <|
-              .ret [17, 16]
-            | _ => .ret []
-        | _ => .ret []
+      .reuse 2 2 1 [.var 5, .var 6, .var 1, .var 7, .var 9, .var 2] [3, 5, 1] <|
+        .call 0
+          [ .var 5, .var 1
+          , .roll 1 (.cvar 2) (.tcons (.var 7) (.tcons (.var 9) (.tcons (.var 2) (.var 6))))
+          , .var 8 ]
+          [4, 6]
     | _ => .ret []
 
-/-- `zipEdit f : Tree n (node key (node k' ll lr) r) → Zip n root Z →
-Tree n (node key (node (f k') ll lr) r) × Zip n root Z`. -/
-def zipEditSig (f : Nat → Nat) : FunSig where
-  ghosts := 6
-  pre := fun gw => ∃ n root Z key k' ll lr r,
-    gw = [.nat n, root, Z, .nat key, encT (.node k' ll lr), encT r]
-  params := fun gw =>
-    [ .own (.data 1 [g gw 0, .con 1 [g gw 3, g gw 4, g gw 5]])
-    , .own (.data 2 [g gw 0, g gw 1, g gw 2]) ]
-  post := fun gw ss => ∃ n root Z key k' ll lr r,
-    gw = [.nat n, root, Z, .nat key, encT (.node k' ll lr), encT r] ∧
-    ss = [.own (treeT n (.node key (.node (f k') ll lr) r)), .own (zipT n root Z)]
+/-- `descend : Tree n t → Zip n root C → Tree 0 leaf × Zip 0 root (descC t C)`. The measure
+is the size index `n`. -/
+def descendSig : FunSig where
+  ghosts := 4
+  pre := fun gw => ∃ n root C t, gw = [.nat n, root, encZ C, encT t]
+  params := fun gw => [.own (.data 1 [g gw 0, g gw 3]), .own (.data 2 [g gw 0, g gw 1, g gw 2])]
+  post := fun gw ss => ∃ n root C t, gw = [.nat n, root, encZ C, encT t] ∧
+    ss = [.own (treeT 0 .leaf), .own (zipT 0 root (encZ (descC t C)))]
+  measure := fun gw => natOf (g gw 0)
 
-/-- `zipEdit` is well-typed: a `Node` cell is retyped in place as a `NodeL` frame and back,
-the size equations are carried by erased arithmetic, and the three impossible branches are
-refuted by the indices. -/
-theorem zipEdit_typed (f : Nat → Nat) : ProgTyped exSig [zipEditSig f] [zipEditBody f] := by
+/-- `ascend f focus z`: pop the zipper, overwriting each frame, in place, by the `Node` it
+suspended; on the way up a left frame applies `f` to its key. In the `NodeL` branch the
+registers are `2` credit, `3` key, `4` right sibling, `5` parent; `6` is `f key` and `7` the
+rebuilt node. The ghost context is the function's `h, root, ctx, t, depth` (`0..4`) followed
+by the matched frame's `a, b, root, key, sibling, up` (`5..10`). The measure is the depth of
+the zipper, carried as a ghost. -/
+def ascendBody (f : Nat → Nat) : Expr :=
+  .dmatch 1 fun
+    | 0 => .ret [0]
+    | 1 =>
+      .prim f 3 <|
+      .reuse 2 1 1
+        [ .op addSucc (.tcons (.var 5) (.var 6)), .var 5, .var 6, .op (fOp f) (.var 8)
+        , .var 3, .var 9 ]
+        [6, 0, 4] <|
+      .call 1
+        [ .op addSucc (.tcons (.var 5) (.var 6)), .var 1, .var 10
+        , .roll 1 (.cvar 2) (.tcons (.op (fOp f) (.var 8)) (.tcons (.var 3) (.var 9)))
+        , .op predOp (.var 4) ]
+        [7, 5]
+    | 2 =>
+      .reuse 2 1 1
+        [ .op addSucc (.tcons (.var 5) (.var 6)), .var 5, .var 6, .var 8, .var 9, .var 3 ]
+        [3, 4, 0] <|
+      .call 1
+        [ .op addSucc (.tcons (.var 5) (.var 6)), .var 1, .var 10
+        , .roll 1 (.cvar 2) (.tcons (.var 8) (.tcons (.var 9) (.var 3)))
+        , .op predOp (.var 4) ]
+        [6, 5]
+    | _ => .ret []
+
+/-- `ascend f : Tree h t → Zip h root C → Tree root (C.plug f t)`, for a focus whose index
+is its size. The measure is the depth of `C`. -/
+def ascendSig (_f : Nat → Nat) : FunSig where
+  ghosts := 5
+  pre := fun gw => ∃ h root C t,
+    gw = [.nat h, root, encZ C, encT t, .nat C.depth] ∧ h = t.size
+  params := fun gw => [.own (.data 1 [g gw 0, g gw 3]), .own (.data 2 [g gw 0, g gw 1, g gw 2])]
+  post := fun gw ss => ∃ h root C t,
+    gw = [.nat h, root, encZ C, encT t, .nat C.depth] ∧ ss = [.own (.data 1 [root, encT (C.plug _f t)])]
+  measure := fun gw => natOf (g gw 4)
+
+/-- The two functions: index `0` is `descend`, index `1` is `ascend`. -/
+def zipFns (f : Nat → Nat) : List FunSig := [descendSig, ascendSig f]
+
+def zipProg (f : Nat → Nat) : List Expr := [descendBody, ascendBody f]
+
+/-- Both walkers are well-typed, at every depth. Each `Node` cell is retyped in place as a
+`NodeL` frame on the way down and back as a `Node` on the way up; the size equations are
+carried by erased arithmetic, and the branches that cannot occur are refuted by the
+indices. -/
+theorem zipper_typed (f : Nat → Nat) : ProgTyped exSig (zipFns f) (zipProg f) := by
   intro fn sig hf
-  cases fn with
-  | succ fn => simp at hf
-  | zero =>
-    obtain rfl : zipEditSig f = sig := by simpa using hf
-    refine ⟨zipEditBody f, rfl, ?_⟩
-    rintro gw - ⟨n, root, Z, key, k', ll, lr, r, rfl⟩
-    refine HasTy.dmatch
-      (e := .own (.data 1 [.nat n, .con 1 [.nat key, encT (.node k' ll lr), encT r]]))
-      (tn := 1) (idx := [.nat n, .con 1 [.nat key, encT (.node k' ll lr), encT r]])
-      (noBor_of_all rfl) rfl rfl rfl ?_
-    intro tag c gw₁ hc _ hgu hout
+  match fn with
+  | fn + 2 => simp [zipFns] at hf
+  | 0 =>
+    obtain rfl : descendSig = sig := by simpa [zipFns] using hf
+    refine ⟨descendBody, rfl, ?_⟩
+    rintro gw - ⟨n, root, C, t, rfl⟩
+    refine HasTy.dmatch (e := .own (.data 1 [.nat n, encT t])) (tn := 1)
+      (idx := [.nat n, encT t]) (noBor_of_all rfl) rfl rfl rfl ?_
+    intro tag c gw' hc _ hgu hout
     match tag, hc with
+    | tag + 2, hc => simp [Sig.ctor, exSig] at hc
     | 0, hc =>
       obtain rfl : treeLeaf = c := by simpa [Sig.ctor, exSig] using hc
-      simp [treeLeaf, encT] at hout
-    | tag + 2, hc => simp [Sig.ctor, exSig] at hc
+      obtain ⟨hn, ht⟩ : 0 = n ∧ encT .leaf = encT t := by simpa [treeLeaf] using hout
+      subst hn
+      obtain rfl := encT_injective ht
+      refine HasTy.atom (c := treeLeaf) rfl rfl rfl trivial ?_
+      exact HasTy.ret (ss := [.own (treeT 0 .leaf), .own (zipT 0 root (encZ C))])
+        (.move rfl (.move rfl .nil)) ⟨0, root, C, .leaf, rfl, rfl⟩
     | 1, hc =>
       obtain rfl : treeNode = c := by simpa [Sig.ctor, exSig] using hc
-      obtain ⟨a, b, k, l, r₁, rfl⟩ := hgu
-      obtain ⟨rfl, rfl, rfl, rfl⟩ :
-          a + b + 1 = n ∧ k = .nat key ∧ l = encT (.node k' ll lr) ∧ r₁ = encT r := by
-        simpa [treeNode, g] using hout
-      refine HasTy.reuse (c := zipNodeL) (m := 2) (noBor_of_all rfl) rfl rfl rfl rfl
-        ⟨a, b, root, .nat key, encT r, Z, rfl⟩
-        (.scalar rfl (fun _ h => h) (.move rfl (.move rfl .nil))) ?_
-      refine HasTy.dmatch (e := .own (.data 1 [.nat a, encT (.node k' ll lr)])) (tn := 1)
-        (idx := [.nat a, encT (.node k' ll lr)]) (noBor_of_all rfl) rfl rfl rfl ?_
-      intro tag c gw₂ hc _ hgu hout
-      match tag, hc with
-      | 0, hc =>
-        obtain rfl : treeLeaf = c := by simpa [Sig.ctor, exSig] using hc
-        simp [treeLeaf, encT] at hout
-      | tag + 2, hc => simp [Sig.ctor, exSig] at hc
-      | 1, hc =>
-        obtain rfl : treeNode = c := by simpa [Sig.ctor, exSig] using hc
-        obtain ⟨a₂, b₂, k₂, l₂, r₂, rfl⟩ := hgu
-        obtain ⟨rfl, rfl, rfl, rfl⟩ :
-            a₂ + b₂ + 1 = a ∧ k₂ = .nat k' ∧ l₂ = encT ll ∧ r₂ = encT lr := by
+      obtain ⟨a, b, k, lt, rt, rfl, rfl, rfl⟩ := hgu
+      cases t with
+      | leaf => simp [treeNode, encT] at hout
+      | node key lt' rt' =>
+        obtain ⟨hn, hk, h1, h2⟩ :
+            lt.size + rt.size + 1 = n ∧ k = .nat key ∧ encT lt = encT lt' ∧
+              encT rt = encT rt' := by
           simpa [treeNode, g, encT] using hout
-        show HasTy exSig [zipEditSig f] _
-          [ .dead, .dead, .dead, .own (.scalar fun v => LVal.nat v = .nat key), .dead, .dead
-          , .own (.data 2 [.nat (a₂ + b₂ + 1), root, .con 1 [.nat key, encT r, Z, .nat b]])
-          , .own (.credit 3), .own (.scalar fun v => LVal.nat v = .nat k')
-          , .own (.data 1 [.nat a₂, encT ll]), .own (.data 1 [.nat b₂, encT lr]) ] _ _
-        refine HasTy.prim (P := fun v => LVal.nat v = .nat k')
-          (P' := fun v => LVal.nat v = .nat (f k')) rfl
-          (fun v hv => by obtain rfl : v = k' := LVal.nat.inj hv; rfl) ?_
-        refine HasTy.reuse (c := treeNode) (m := 2) (noBor_of_all rfl) rfl rfl rfl rfl
-          ⟨a₂, b₂, .nat (f k'), encT ll, encT lr, rfl⟩
+        subst hn hk
+        obtain rfl := encT_injective h1
+        obtain rfl := encT_injective h2
+        refine hasTy_reuse_of_frame (R := RNode) (R' := RNodeL) (m := 2)
+          (noBor_of_all rfl) rfl rfl rfl rfl
+          ⟨lt.size, rt.size, root, .nat key, encT rt, encZ C, rfl⟩
           (.scalar rfl (fun _ h => h) (.move rfl (.move rfl .nil))) ?_
-        refine HasTy.dmatch
-          (e := .own (.data 2
-            [.nat (a₂ + b₂ + 1), root, .con 1 [.nat key, encT r, Z, .nat b]]))
-          (tn := 2)
-          (idx := [.nat (a₂ + b₂ + 1), root, .con 1 [.nat key, encT r, Z, .nat b]])
-          (noBor_of_all rfl) rfl rfl rfl ?_
-        intro tag c gw₃ hc _ hgu hout
-        match tag, hc with
-        | 0, hc =>
-          obtain rfl : zipTop = c := by simpa [Sig.ctor, exSig] using hc
-          simp [zipTop] at hout
-        | 2, hc =>
-          obtain rfl : zipNodeR = c := by simpa [Sig.ctor, exSig] using hc
-          simp [zipNodeR] at hout
-        | tag + 3, hc => simp [Sig.ctor, exSig] at hc
-        | 1, hc =>
-          obtain rfl : zipNodeL = c := by simpa [Sig.ctor, exSig] using hc
-          obtain ⟨a₃, b₃, root₃, k₃, r₃, up, rfl⟩ := hgu
-          obtain ⟨rfl, h2, rfl, rfl, h5, h6⟩ :
-              a₃ = a₂ + b₂ + 1 ∧ root₃ = root ∧ k₃ = .nat key ∧ r₃ = encT r ∧ up = Z ∧
-                b₃ = b := by
-            simpa [zipNodeL, g] using hout
-          obtain rfl := h2.symm
-          obtain rfl := h5.symm
-          obtain rfl := h6.symm
-          show HasTy exSig [zipEditSig f] _
-            [ .dead, .dead, .dead, .own (.scalar fun v => LVal.nat v = .nat key), .dead, .dead
-            , .dead, .dead, .own (.scalar fun v => LVal.nat v = .nat k'), .dead, .dead
-            , .own (.scalar fun v => LVal.nat v = .nat (f k'))
-            , .own (.data 1 [.nat (a₂ + b₂ + 1), .con 1 [.nat (f k'), encT ll, encT lr]])
-            , .own (.credit 3), .own (.scalar fun v => LVal.nat v = .nat key)
-            , .own (.data 1 [.nat b, encT r])
-            , .own (.data 2 [.nat (a₂ + b₂ + 1 + b + 1), root, Z]) ] _ _
-          refine HasTy.reuse (c := treeNode) (m := 2) (noBor_of_all rfl) rfl rfl rfl rfl
-            ⟨a₂ + b₂ + 1, b, .nat key, .con 1 [.nat (f k'), encT ll, encT lr], encT r, rfl⟩
-            (.scalar rfl (fun _ h => h) (.move rfl (.move rfl .nil))) ?_
-          exact HasTy.ret
-            (ss := [ .own (treeT (a₂ + b₂ + 1 + b + 1) (.node key (.node (f k') ll lr) r))
-                   , .own (zipT (a₂ + b₂ + 1 + b + 1) root Z) ])
-            (.move rfl (.move rfl .nil)) ⟨_, root, Z, key, k', ll, lr, r, rfl, rfl⟩
-
-def BTree.size : BTree → Nat
-  | .leaf => 0
-  | .node _ l r => l.size + r.size + 1
+        refine HasTy.call (sig := descendSig) rfl rfl
+          ⟨lt.size, root, .nodeL key rt C, lt, rfl⟩
+          (by show lt.size < lt.size + rt.size + 1; omega)
+          (.move rfl (.move rfl .nil)) ?_
+        rintro ss ⟨n', root', C', t', heq, rfl⟩
+        have heq' : [LVal.nat lt.size, root, encZ (.nodeL key rt C), encT lt] =
+            [.nat n', root', encZ C', encT t'] := heq
+        simp only [List.cons.injEq, LVal.nat.injEq, and_true] at heq'
+        obtain ⟨rfl, rfl, h3, h4⟩ := heq'
+        obtain rfl := encZ_injective h3
+        obtain rfl := encT_injective h4
+        exact ⟨lt.size + rt.size + 1, root, C, .node key lt rt, rfl, rfl⟩
+  | 1 =>
+    obtain rfl : ascendSig f = sig := by simpa [zipFns] using hf
+    refine ⟨ascendBody f, rfl, ?_⟩
+    rintro gw - ⟨h, root, C, t, rfl, rfl⟩
+    refine HasTy.dmatch (e := .own (.data 2 [.nat t.size, root, encZ C])) (tn := 2)
+      (idx := [.nat t.size, root, encZ C]) (noBor_of_all rfl) rfl rfl rfl ?_
+    intro tag c gw' hc _ hgu hout
+    match tag, hc with
+    | tag + 3, hc => simp [Sig.ctor, exSig] at hc
+    | 0, hc =>
+      obtain rfl : zipTop = c := by simpa [Sig.ctor, exSig] using hc
+      obtain ⟨r, rfl⟩ := hgu
+      obtain ⟨hr, hroot, hz⟩ : r = t.size ∧ LVal.nat r = root ∧ LVal.con 0 [] = encZ C := by
+        simpa [zipTop, g] using hout
+      subst hr hroot
+      obtain rfl := encZ_eq_con0 hz.symm
+      exact HasTy.ret (ss := [.own (.data 1 [.nat t.size, encT (BCtx.plug f .top t)])])
+        (.move rfl .nil) ⟨t.size, .nat t.size, .top, t, rfl, rfl⟩
+    | 1, hc =>
+      obtain rfl : zipNodeL = c := by simpa [Sig.ctor, exSig] using hc
+      obtain ⟨a, b, root', k, r, up, rfl⟩ := hgu
+      obtain ⟨ha, hr', hz⟩ : a = t.size ∧ root' = root ∧
+          LVal.con 1 [k, r, up, .nat b] = encZ C := by
+        simpa [zipNodeL, g] using hout
+      subst ha hr'
+      obtain ⟨k₂, r₂, C₂, rfl, rfl, rfl, rfl, hb⟩ := encZ_eq_con1 hz.symm
+      obtain rfl : b = r₂.size := LVal.nat.inj hb
+      refine HasTy.prim (P := fun v => LVal.nat v = .nat k₂)
+        (P' := fun v => LVal.nat v = .nat (f k₂)) rfl
+        (fun v hv => by obtain rfl : v = k₂ := LVal.nat.inj hv; rfl) ?_
+      refine hasTy_reuse_from_frame (R := RNode) (R' := RNodeL) (m := 2)
+        (noBor_of_all rfl) rfl rfl rfl rfl
+        ⟨t.size, r₂.size, .nat (f k₂), t, r₂, rfl, rfl, rfl⟩
+        (.scalar rfl (fun _ h => h) (.move rfl (.move rfl .nil))) ?_
+      refine HasTy.call (sig := ascendSig f) rfl rfl
+        ⟨t.size + r₂.size + 1, root', C₂, .node (f k₂) t r₂, rfl, rfl⟩
+        (by show C₂.depth + 1 - 1 < C₂.depth + 1; omega)
+        (.move rfl (.move rfl .nil)) ?_
+      rintro ss ⟨h', root'', C', t', heq, rfl⟩
+      have heq' : [LVal.nat (t.size + r₂.size + 1), root', encZ C₂,
+          encT (BTree.node (f k₂) t r₂), LVal.nat (C₂.depth + 1 - 1)] =
+          [.nat h', root'', encZ C', encT t', .nat C'.depth] := heq
+      simp only [List.cons.injEq, LVal.nat.injEq, and_true] at heq'
+      obtain ⟨rfl, rfl, h3, h4, -⟩ := heq'
+      obtain rfl := encZ_injective h3
+      obtain rfl := encT_injective h4
+      exact ⟨t.size, root', .nodeL k₂ r₂ C₂, t, rfl, rfl⟩
+    | 2, hc =>
+      obtain rfl : zipNodeR = c := by simpa [Sig.ctor, exSig] using hc
+      obtain ⟨a, b, root', k, l, up, rfl⟩ := hgu
+      obtain ⟨hb, hr', hz⟩ : b = t.size ∧ root' = root ∧
+          LVal.con 2 [k, l, up, .nat a] = encZ C := by
+        simpa [zipNodeR, g] using hout
+      subst hb hr'
+      obtain ⟨k₂, l₂, C₂, rfl, rfl, rfl, rfl, ha⟩ := encZ_eq_con2 hz.symm
+      obtain rfl : a = l₂.size := LVal.nat.inj ha
+      refine hasTy_reuse_from_frame (R := RNode) (R' := RNodeR) (m := 2)
+        (noBor_of_all rfl) rfl rfl rfl rfl
+        ⟨l₂.size, t.size, .nat k₂, l₂, t, rfl, rfl, rfl⟩
+        (.scalar rfl (fun _ h => h) (.move rfl (.move rfl .nil))) ?_
+      refine HasTy.call (sig := ascendSig f) rfl rfl
+        ⟨l₂.size + t.size + 1, root', C₂, .node k₂ l₂ t, rfl, rfl⟩
+        (by show C₂.depth + 1 - 1 < C₂.depth + 1; omega)
+        (.move rfl (.move rfl .nil)) ?_
+      rintro ss ⟨h', root'', C', t', heq, rfl⟩
+      have heq' : [LVal.nat (l₂.size + t.size + 1), root', encZ C₂,
+          encT (BTree.node k₂ l₂ t), LVal.nat (C₂.depth + 1 - 1)] =
+          [.nat h', root'', encZ C', encT t', .nat C'.depth] := heq
+      simp only [List.cons.injEq, LVal.nat.injEq, and_true] at heq'
+      obtain ⟨rfl, rfl, h3, h4, -⟩ := heq'
+      obtain rfl := encZ_injective h3
+      obtain rfl := encT_injective h4
+      exact ⟨t.size, root', .nodeR k₂ l₂ C₂, t, rfl, rfl⟩
 
 /-- Read a tree back out of the store. -/
 def readTree (S : PhysStore) : Nat → PhysWord → Option BTree
@@ -559,11 +873,14 @@ def readTree (S : PhysStore) : Nat → PhysWord → Option BTree
       | _, _ => none
     | _ => none
 
-/-- A word typed at `Tree n t` reads back as `t`. -/
+/-- A word typed at a tree, at any index, reads back as that tree. -/
 theorem readTree_of_repr {S : PhysStore} {F : List Nat} : ∀ (t : BTree) {fuel : Nat}
-    {w : PhysWord} {n : Nat} {L : List Nat}, t.size ≤ fuel →
-    ReprL exSig S F [w] [.own (treeT n t)] L → readTree S fuel w = some t
-  | .leaf, fuel, w, n, L, _, h => by
+    {w : PhysWord} {i : LVal} {L : List Nat}, t.size ≤ fuel →
+    ReprL exSig S F [w] [.own (.data 1 [i, encT t])] L → readTree S fuel w = some t := by
+  intro t
+  induction t with
+  | leaf =>
+    intro fuel w i L _ h
     rcases repr_data_inv h with ⟨tag, c, gw, rfl, _⟩ |
       ⟨ℓ, tag, fw, c, gw, L₁, rfl, hrd, hc, hf, hg, hgu, ho, hfw, rfl⟩
     · cases fuel <;> rfl
@@ -573,10 +890,12 @@ theorem readTree_of_repr {S : PhysStore} {F : List Nat} : ∀ (t : BTree) {fuel 
         exact absurd rfl hf
       | 1, hc =>
         obtain rfl : treeNode = c := by simpa [Sig.ctor, exSig] using hc
-        obtain ⟨a, b, k, l, r, rfl⟩ := hgu
-        simp [treeNode, g, encT] at ho
+        obtain ⟨a, b, k, lt, rt, rfl, rfl, rfl⟩ := hgu
+        have h1 := (List.cons.inj (List.cons.inj ho).2).1
+        exact absurd (LVal.con.inj h1).1 (by decide)
       | tag + 2, hc => simp [Sig.ctor, exSig] at hc
-  | .node key l r, fuel, w, n, L, hfuel, hrep => by
+  | node key l r ihl ihr =>
+    intro fuel w i L hfuel hrep
     rcases repr_data_inv hrep with ⟨tag, c, gw, rfl, hc, hf, hg, hgu, ho, rfl⟩ |
       ⟨ℓ, tag, fw, c, gw, L₁, rfl, hrd, hc, hf, hg, hgu, ho, hfw, rfl⟩
     · match tag, hc with
@@ -593,12 +912,23 @@ theorem readTree_of_repr {S : PhysStore} {F : List Nat} : ∀ (t : BTree) {fuel 
         exact absurd rfl hf
       | 1, hc =>
         obtain rfl : treeNode = c := by simpa [Sig.ctor, exSig] using hc
-        obtain ⟨a, b, k, l', r', rfl⟩ := hgu
-        obtain ⟨-, rfl, rfl, rfl⟩ :
-            a + b + 1 = n ∧ k = .nat key ∧ l' = encT l ∧ r' = encT r := by
-          simpa [treeNode, g, encT] using ho
+        obtain ⟨a, b, k, lt, rt, rfl, rfl, rfl⟩ := hgu
+        obtain ⟨-, hk, h1, h2⟩ :
+            LVal.nat (lt.size + rt.size + 1) = i ∧ k = .nat key ∧
+              encT lt = encT l ∧ encT rt = encT r := by
+          obtain ⟨e1, e2⟩ := List.cons.inj ho
+          obtain ⟨e3, -⟩ := List.cons.inj e2
+          obtain ⟨e5, e6⟩ := List.cons.inj (LVal.con.inj e3).2
+          obtain ⟨e7, e8⟩ := List.cons.inj e6
+          obtain ⟨e9, -⟩ := List.cons.inj e8
+          exact ⟨e1, e5, e7, e9⟩
+        subst hk
+        have hlt : lt = l := encT_injective h1
+        have hrt : rt = r := encT_injective h2
+        subst hlt hrt
         have hfw' : ReprL exSig S F fw
-            [.own (.scalar fun v => LVal.nat v = .nat key), .own (treeT a l), .own (treeT b r)]
+            [ .own (.scalar fun v => LVal.nat v = .nat key)
+            , .own (.data 1 [.nat lt.size, encT lt]), .own (.data 1 [.nat rt.size, encT rt]) ]
             L₁ := hfw
         obtain ⟨w₁, fw₁, La, Lb, rfl, rfl, h1, h2⟩ := hfw'.cons_inv
         obtain ⟨w₂, fw₂, Lc, Ld, rfl, rfl, h3, h4⟩ := h2.cons_inv
@@ -610,118 +940,113 @@ theorem readTree_of_repr {S : PhysStore} {F : List Nat} : ∀ (t : BTree) {fuel 
         | zero => simp [BTree.size] at hfuel
         | succ fuel =>
           simp only [BTree.size] at hfuel
-          have hl := readTree_of_repr l (fuel := fuel) (by omega) h3
-          have hr := readTree_of_repr r (fuel := fuel) (by omega) h5
+          have hl := ihl (fuel := fuel) (by omega) h3
+          have hr := ihr (fuel := fuel) (by omega) h5
           simp [readTree, hrd, hl, hr]
       | tag + 2, hc => simp [Sig.ctor, exSig] at hc
 
-theorem zipEdit_callFree (f : Nat → Nat) : CallFree (zipEditBody f) := by
-  refine .dmatch fun t => ?_
-  match t with
-  | 0 => exact .ret []
-  | t + 2 => exact .ret []
-  | 1 =>
-    refine .reuse (.dmatch fun t => ?_)
-    match t with
-    | 0 => exact .ret []
-    | t + 2 => exact .ret []
-    | 1 =>
-      refine .prim (.reuse (.dmatch fun t => ?_))
-      match t with
-      | 0 => exact .ret []
-      | t + 2 => exact .ret []
-      | 1 => exact .reuse (.ret _)
+/-- The functional specification: apply `f` to every key on the left spine. -/
+def spineMap (f : Nat → Nat) : BTree → BTree
+  | .leaf => .leaf
+  | .node k l r => .node (f k) (spineMap f l) r
 
-/-- **Witness 2.** Take any store and any two registers typed as a tree
-`node key (node k' ll lr) r` of size index `n` and a zipper above it. Then `zipEdit f`
-runs to completion. The first returned register reads back as
-`node key (node (f k') ll lr) r`; the second is the parent zipper, at its original type; and
-the store has exactly the cells and exactly the words it started with. On the way, the
-root's cell was a `Tree`, then a `Zip` frame, then a `Tree` again. -/
-theorem tree_zipper_fip (f : Nat → Nat) {S : PhysStore} {F : List Nat} {wt wz : PhysWord}
-    {n : Nat} {root Z : LVal} {key k' : Nat} {ll lr r : BTree}
-    (h₀ : StoreTyped exSig S F [wt, wz]
-      [.own (treeT n (.node key (.node k' ll lr) r)), .own (zipT n root Z)]) :
-    ∃ (c_f : Config) (rs : List Nat) (w wz' : PhysWord) (F' Lz : List Nat),
-      FIPSteps [zipEditBody f] ⟨S, [wt, wz], zipEditBody f⟩ c_f ∧
-      c_f.code = .ret rs ∧
-      lookupAll c_f.env rs = some [w, wz'] ∧
-      readTree c_f.store (BTree.node key (.node (f k') ll lr) r).size w =
-        some (.node key (.node (f k') ll lr) r) ∧
-      ReprL exSig c_f.store F' [wz'] [.own (zipT n root Z)] Lz ∧
-      storeCells c_f.store = storeCells S ∧ storeWords c_f.store = storeWords S := by
-  obtain ⟨body, hb, hbody⟩ := zipEdit_typed f 0 (zipEditSig f) rfl
-  obtain rfl : zipEditBody f = body := by simpa using hb
-  have hc₀ : CfgTyped exSig [zipEditSig f]
-      ((zipEditSig f).post [.nat n, root, Z, .nat key, encT (.node k' ll lr), encT r])
-      ⟨S, [wt, wz], zipEditBody f⟩ :=
-    ⟨_, F, _, _, h₀, hbody _ rfl ⟨n, root, Z, key, k', ll, lr, r, rfl⟩, fun _ h => h⟩
-  obtain ⟨c_f, rs, hrun, hrs⟩ :=
-    fip_terminates_callFree (zipEdit_typed f) _ (zipEdit_callFree f) S _ hc₀
-  obtain ⟨h1, h2, hcf, -⟩ := fip_store_conservation (zipEdit_typed f) hc₀ hrun
-  obtain ⟨ws, ss, F', L, hl, ⟨n', root', Z', key', k'', ll', lr', r', heq, rfl⟩, hrep, -⟩ :=
-    fip_result hcf hrs
-  simp only [List.cons.injEq, LVal.nat.injEq, and_true] at heq
-  obtain ⟨rfl, rfl, rfl, rfl, h5, h6⟩ := heq
-  obtain ⟨rfl, rfl, rfl⟩ : k' = k'' ∧ ll = ll' ∧ lr = lr' := by
-    simpa using encT_injective h5
+/-- Descending the left spine and then ascending is `spineMap`, in any context. -/
+theorem plug_descC (f : Nat → Nat) :
+    ∀ (t : BTree) (C : BCtx), (descC t C).plug f .leaf = C.plug f (spineMap f t)
+  | .leaf, _ => rfl
+  | .node k l r, C => plug_descC f l (.nodeL k r C)
+
+/-- **Witness 2, total correctness.** Start from any store holding a tree `t` (index `n`)
+and a zipper `C` above it. Then `descend` followed by `ascend f` terminates; the first
+run turns every `Node` cell of the left spine, in place, into a `NodeL` frame; the second
+turns every frame back into a `Node`; the final store has exactly the cells and exactly the
+words it started with; and the result reads back as `C` plugged with `t` whose left-spine
+keys have been mapped by `f`. -/
+theorem tree_zipper_fip_total (f : Nat → Nat) {S : PhysStore} {F : List Nat}
+    {wt wz : PhysWord} {n : Nat} {root : LVal} {C : BCtx} {t : BTree}
+    (h₀ : StoreTyped exSig S F [wt, wz] [.own (treeT n t), .own (zipT n root (encZ C))]) :
+    ∃ (c₁ c₂ : Config) (ws : List PhysWord) (rs : List Nat) (w : PhysWord),
+      FIPSteps (zipProg f) ⟨S, [wt, wz], descendBody⟩ c₁ ∧
+      (∃ rs₁, c₁.code = .ret rs₁ ∧ lookupAll c₁.env rs₁ = some ws) ∧
+      storeCells c₁.store = storeCells S ∧ storeWords c₁.store = storeWords S ∧
+      FIPSteps (zipProg f) ⟨c₁.store, ws, ascendBody f⟩ c₂ ∧
+      c₂.code = .ret rs ∧ lookupAll c₂.env rs = some [w] ∧
+      readTree c₂.store (C.plug f (spineMap f t)).size w = some (C.plug f (spineMap f t)) ∧
+      storeCells c₂.store = storeCells S ∧ storeWords c₂.store = storeWords S := by
+  obtain ⟨body₀, hb₀, hbody₀⟩ := zipper_typed f 0 descendSig rfl
+  obtain ⟨body₁, hb₁, hbody₁⟩ := zipper_typed f 1 (ascendSig f) rfl
+  obtain rfl : descendBody = body₀ := by simpa [zipProg] using hb₀
+  obtain rfl : ascendBody f = body₁ := by simpa [zipProg] using hb₁
+  have hc₀ : CfgTyped exSig (zipFns f) (descendSig.post [.nat n, root, encZ C, encT t])
+      ⟨S, [wt, wz], descendBody⟩ :=
+    ⟨_, _, F, _, _, h₀, hbody₀ _ rfl ⟨n, root, C, t, rfl⟩, fun _ h => h⟩
+  obtain ⟨c₁, rs₁, hrun₁, hret₁, hc₁, hcells₁, hwords₁⟩ :=
+    fip_total (zipper_typed f) hc₀
+  obtain ⟨ws, ss, F₁, hl₁, ⟨n', root', C', t', heq, rfl⟩, hst₁⟩ :=
+    fip_result_typed hc₁ hret₁
+  have heq' : [LVal.nat n, root, encZ C, encT t] =
+      [.nat n', root', encZ C', encT t'] := heq
+  simp only [List.cons.injEq, LVal.nat.injEq, and_true] at heq'
+  obtain ⟨rfl, rfl, h3, h4⟩ := heq'
+  obtain rfl := encZ_injective h3
+  obtain rfl := encT_injective h4
+  have hc₂ : CfgTyped exSig (zipFns f)
+      ((ascendSig f).post [.nat 0, root, encZ (descC t C), encT .leaf,
+        .nat (descC t C).depth])
+      ⟨c₁.store, ws, ascendBody f⟩ :=
+    ⟨_, _, F₁, _, _, hst₁,
+      hbody₁ [.nat 0, root, encZ (descC t C), encT .leaf, .nat (descC t C).depth] rfl
+        ⟨0, root, descC t C, .leaf, rfl, rfl⟩, fun _ h => h⟩
+  obtain ⟨c₂, rs₂, hrun₂, hret₂, hc₂', hcells₂, hwords₂⟩ := fip_total (zipper_typed f) hc₂
+  obtain ⟨ws₂, ss₂, F₂, hl₂, ⟨h'', root'', C'', t'', heq₂, rfl⟩, hst₂⟩ :=
+    fip_result_typed hc₂' hret₂
+  have heq₂' : [LVal.nat 0, root, encZ (descC t C), encT BTree.leaf,
+      LVal.nat (descC t C).depth] =
+      [.nat h'', root'', encZ C'', encT t'', .nat C''.depth] := heq₂
+  simp only [List.cons.injEq, LVal.nat.injEq, and_true] at heq₂'
+  obtain ⟨rfl, rfl, h5, h6, -⟩ := heq₂'
+  obtain rfl := encZ_injective h5
   obtain rfl := encT_injective h6
-  have hrep' : ReprL exSig c_f.store F' ws
-      [.own (treeT n (.node key (.node (f k') ll lr) r)), .own (zipT n root Z)] L := hrep
-  obtain ⟨w, ws₁, La, Lb, rfl, rfl, hw, hrest⟩ := hrep'.cons_inv
-  obtain ⟨wz', ws₂, Lc, Ld, rfl, rfl, hz, hnil⟩ := hrest.cons_inv
+  obtain ⟨L, hrep, -, -⟩ := hst₂
+  obtain ⟨w, ws₃, La, Lb, rfl, rfl, hw, hnil⟩ :=
+    ReprL.cons_inv (sg := exSig) hrep
   cases hnil
-  exact ⟨c_f, rs, w, wz', F', Lc, hrun, hrs, hl,
-    readTree_of_repr _ (Nat.le_refl _) hw, hz, h1, h2⟩
+  have hread := readTree_of_repr (C.plug f (spineMap f t)) (fuel :=
+    (C.plug f (spineMap f t)).size) (Nat.le_refl _) (by
+      rw [← plug_descC f t C]; exact hw)
+  refine ⟨c₁, c₂, ws, rs₂, w, hrun₁, ⟨rs₁, hret₁, hl₁⟩, hcells₁, hwords₁, hrun₂, hret₂, hl₂,
+    hread, hcells₂.trans hcells₁, hwords₂.trans hwords₁⟩
 
-/-- Roundtrip: descending and ascending with no edit returns the tree that went in, in the
-cells it went in with. -/
-theorem tree_zipper_roundtrip {S : PhysStore} {F : List Nat} {wt wz : PhysWord}
-    {n : Nat} {root Z : LVal} {key k' : Nat} {ll lr r : BTree}
-    (h₀ : StoreTyped exSig S F [wt, wz]
-      [.own (treeT n (.node key (.node k' ll lr) r)), .own (zipT n root Z)]) :
-    ∃ (c_f : Config) (rs : List Nat) (w wz' : PhysWord),
-      FIPSteps [zipEditBody id] ⟨S, [wt, wz], zipEditBody id⟩ c_f ∧ c_f.code = .ret rs ∧
-      lookupAll c_f.env rs = some [w, wz'] ∧
-      readTree c_f.store (BTree.node key (.node k' ll lr) r).size w =
-        some (.node key (.node k' ll lr) r) ∧
-      storeCells c_f.store = storeCells S ∧ storeWords c_f.store = storeWords S := by
-  obtain ⟨c_f, rs, w, wz', _, _, hrun, hrs, hl, hread, _, h1, h2⟩ := tree_zipper_fip id h₀
-  exact ⟨c_f, rs, w, wz', hrun, hrs, hl, hread, h1, h2⟩
-
-/-- A concrete store: the tree `node 5 (node 3 leaf leaf) leaf` at addresses 0 and 1, and
-at address 2 a frame of the zipper above it. -/
+/-- A concrete store: the tree `node 5 (node 3 (node 1 leaf leaf) leaf) leaf`, a left spine
+of three 3-word cells at addresses 0, 1, 2. -/
 def zipStore₀ : PhysStore :=
-  ⟨[ .ctor 1 [.imm 5, .ptr 1, .imm 0], .ctor 1 [.imm 3, .imm 0, .imm 0]
-   , .ctor 1 [.imm 9, .imm 0, .imm 0] ]⟩
+  ⟨[ .ctor 1 [.imm 5, .ptr 1, .imm 0], .ctor 1 [.imm 3, .ptr 2, .imm 0]
+   , .ctor 1 [.imm 1, .imm 0, .imm 0] ]⟩
 
-def zipProg : List Expr := [zipEditBody (· + 100)]
+/-- Registers: the tree at address 0 and the empty zipper `Top`. -/
+def zipCfg₀ : Config := ⟨zipStore₀, [.ptr 0, .imm 0], descendBody⟩
 
-def zipCfg₀ : Config := ⟨zipStore₀, [.ptr 0, .ptr 2], zipEditBody (· + 100)⟩
-
-/-- **Witness 2, on the concrete store.**
-
-* After two steps the root's cell, address 0, holds the frame `NodeL 5 leaf @2`: the left
-  child pointer `@1` is gone and the parent pointer `@2` is in its place. Three words
-  before, three words now.
-* After five steps the focus, address 1, holds key `103`.
-* After seven steps the machine has returned. Address 0 is `Node 5 @1 leaf` again; the
-  result is `(@0, @2)`; the tree reads back as `node 5 (node 103 leaf leaf) leaf`; and the
-  store has its original three cells and nine words. -/
-theorem tree_zipper_concrete :
-    (runFuel zipProg 2 zipCfg₀).store.read 0 = some (.ctor 1 [.imm 5, .imm 0, .ptr 2]) ∧
-    (runFuel zipProg 5 zipCfg₀).store.read 1 = some (.ctor 1 [.imm 103, .imm 0, .imm 0]) ∧
-    FIPSteps zipProg zipCfg₀ (runFuel zipProg 7 zipCfg₀) ∧
-    (runFuel zipProg 7 zipCfg₀).code = .ret [17, 16] ∧
-    (runFuel zipProg 7 zipCfg₀).store =
-      ⟨[ .ctor 1 [.imm 5, .ptr 1, .imm 0], .ctor 1 [.imm 103, .imm 0, .imm 0]
-       , .ctor 1 [.imm 9, .imm 0, .imm 0] ]⟩ ∧
-    lookupAll (runFuel zipProg 7 zipCfg₀).env [17, 16] = some [.ptr 0, .ptr 2] ∧
-    readTree (runFuel zipProg 7 zipCfg₀).store 2 (.ptr 0) =
-      some (.node 5 (.node 103 .leaf .leaf) .leaf) ∧
-    storeCells (runFuel zipProg 7 zipCfg₀).store = storeCells zipStore₀ ∧
-    storeWords (runFuel zipProg 7 zipCfg₀).store = storeWords zipStore₀ :=
-  ⟨rfl, rfl, runFuel_steps _ _ _, rfl, rfl, rfl, rfl, rfl, rfl⟩
+/-- **Witness 2, on a concrete store.** `descend` walks the three cells of the spine and
+leaves, at the same three addresses, three `NodeL` frames chained by parent pointers:
+address 0 holds `5, leaf, Top`, address 1 holds `3, leaf, @0`, address 2 holds `1, leaf, @1`.
+`ascend (· + 100)` then rebuilds them, each in its own slot, as `Node 101 leaf leaf`,
+`Node 103 @2 leaf`, `Node 105 @1 leaf`. Three cells and nine words throughout. -/
+theorem zipper_concrete :
+    (runFuel (zipProg (· + 100)) 100 zipCfg₀).code = .ret [3, 1] ∧
+    (runFuel (zipProg (· + 100)) 100 zipCfg₀).store =
+      ⟨[ .ctor 1 [.imm 5, .imm 0, .imm 0], .ctor 1 [.imm 3, .imm 0, .ptr 0]
+       , .ctor 1 [.imm 1, .imm 0, .ptr 1] ]⟩ ∧
+    lookupAll (runFuel (zipProg (· + 100)) 100 zipCfg₀).env [3, 1] = some [.imm 0, .ptr 2] ∧
+    (runFuel (zipProg (· + 100)) 100
+      ⟨(runFuel (zipProg (· + 100)) 100 zipCfg₀).store, [.imm 0, .ptr 2],
+        ascendBody (· + 100)⟩).store =
+      ⟨[ .ctor 1 [.imm 105, .ptr 1, .imm 0], .ctor 1 [.imm 103, .ptr 2, .imm 0]
+       , .ctor 1 [.imm 101, .imm 0, .imm 0] ]⟩ ∧
+    readTree (runFuel (zipProg (· + 100)) 100
+      ⟨(runFuel (zipProg (· + 100)) 100 zipCfg₀).store, [.imm 0, .ptr 2],
+        ascendBody (· + 100)⟩).store 4 (.ptr 0) =
+      some (.node 105 (.node 103 (.node 101 .leaf .leaf) .leaf) .leaf) :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ## Borrowing: reading a unique value without consuming it -/
 
@@ -787,7 +1112,7 @@ theorem borrow_peek_fip {S : PhysStore} {F : List Nat} {wx : PhysWord} {n h : Na
   obtain rfl : peekBody = body := by simpa using hb
   have hc₀ : CfgTyped exSig [peekSig] (peekSig.post [.nat n, .nat h, encL tl])
       ⟨S, [wx], peekBody⟩ :=
-    ⟨_, F, _, _, h₀, hbody _ rfl ⟨n, h, tl, rfl⟩, fun _ h => h⟩
+    ⟨_, _, F, _, _, h₀, hbody _ rfl ⟨n, h, tl, rfl⟩, fun _ h => h⟩
   obtain ⟨c_f, rs, hrun, hrs⟩ := fip_terminates_callFree peek_typed _ peek_callFree S _ hc₀
   obtain ⟨h1, h2, hcf, -⟩ := fip_store_conservation peek_typed hc₀ hrun
   obtain ⟨ws, ss, F', L, hl, ⟨n', h', tl', heq, rfl⟩, hrep, -⟩ := fip_result hcf hrs

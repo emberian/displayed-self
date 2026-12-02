@@ -5,7 +5,11 @@ import DisplayedSelf.FIP.SkewRig
 import DisplayedSelf.FIP.GIDesc
 import DisplayedSelf.FIP.DerivativeFIP
 import DisplayedSelf.FIP.CreditStore
+import DisplayedSelf.FIP.Compile
+import DisplayedSelf.FIP.Conversion
+import DisplayedSelf.FIP.Closure
 import DisplayedSelf.FIP.Examples
+import DisplayedSelf.FIP.OrnamentHeap
 
 /-!
 # Zero-Cost Reuse, Twice (`DisplayedSelf.FIP`)
@@ -27,9 +31,20 @@ the fact that joins them.
   suspends, for every description, constructor and position.
 * `FIP.CreditStore`: a calculus with sized reuse credits over a store of fixed capacity,
   with progress, preservation, conservation of cells and words, irrelevance of credits at
-  mode `0`, and non-interference of erased annotations.
-* `FIP.Examples`: in-place reversal of a length-indexed vector, and an in-place edit
-  through the derivative zipper of a size-indexed tree.
+  mode `0`, non-interference of erased annotations, and termination by a ghost measure
+  (`fip_terminates_of_measure`, `fip_total`).
+* `FIP.Compile`: descriptions to constructor signatures. A signature realizing a telescope
+  has the telescope's width; the signature of a frame is obtained from the signature of its
+  constructor by `frame_arity`, and `reuse` of a frame in the slot of its constructor (and
+  back) is typed by that theorem.
+* `FIP.Conversion`: mode-`0` conversion `Conv₀` as an admissible rule of `HasTy`.
+* `FIP.Closure`: closures as defunctionalised cells; the closure lock `omega · uniq = bot`
+  as the side condition of the typing rule for calling a many-shot closure.
+* `FIP.Examples`: in-place reversal of a length-indexed vector, and in-place descent and
+  ascent through the derivative zipper of a size-indexed tree, to any depth; both are
+  total-correctness theorems that allocate nothing.
+* `FIP.OrnamentHeap`: forgetting the length index of a vector is the identity on the heap,
+  for whole structures.
 -/
 
 namespace DisplayedSelf.FIP
@@ -51,12 +66,22 @@ section VerifiedReferences
   example := @CreditStore.fip_progress
   example := @CreditStore.fip_preservation
   example := @CreditStore.fip_store_conservation
-  example := @CreditStore.fip_terminates_callFree
+  example := @CreditStore.fip_terminates_of_measure
+  example := @CreditStore.fip_total
   example := @CreditStore.storeTyped_disjoint
   example := @CreditStore.mode_zero_credit_irrelevance
   example := @CreditStore.zero_ghost_noninterference
-  example := @Examples.vrev_fip
-  example := @Examples.tree_zipper_fip
+  example := @Compile.compile_frame_arity
+  example := @Compile.hasTy_reuse_of_frame
+  example := @Compile.hasTy_reuse_from_frame
+  example := @Conversion.hasTy_conv
+  example := @Closure.capture_many_iff
+  example := @Closure.hasTy_callMany
+  example := @Closure.hasTy_mkClosMany
+  example := @Examples.vrev_fip_total
+  example := @Examples.zipper_typed
+  example := @Examples.tree_zipper_fip_total
+  example := @OrnamentHeap.vec_repr_forget_list
 end VerifiedReferences
 
 end DisplayedSelf.FIP

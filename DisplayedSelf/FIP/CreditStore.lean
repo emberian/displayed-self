@@ -31,6 +31,12 @@ footprints of live cells and free slots. On well-typed configurations: `fip_prog
 in the store never change, no free slot is read as a cell, and no slot is overwritten at the
 wrong width. Independently of typing, `zero_ghost_noninterference`: erased annotations
 have no effect on any physical transition.
+
+Termination is by a ghost measure. Each function signature carries a measure of its erased
+parameters, the typing judgement is indexed by the measure of the function being typed, and
+a `call` is typable only if the callee's measure at the call's erased arguments is strictly
+smaller. `fip_terminates_of_measure` then shows that every well-typed configuration reaches
+a `ret`, and `fip_total` that it does so without allocating or freeing.
 -/
 
 namespace DisplayedSelf.FIP.CreditStore
@@ -606,74 +612,94 @@ structure FunSig where
   pre : List LVal → Prop
   params : List LVal → List Slot
   post : List LVal → List Slot → Prop
+  /-- A ghost measure of the erased parameters. A call is typable only if it strictly
+  lowers the measure of the function it is made from. -/
+  measure : List LVal → Nat := fun _ => 0
 
 /-- The mode-`1` typing judgement `Δ; Γ ⊢ e ⊣ Q`. `Δ` holds the logical values of erased
 variables; erased annotations are read through it and nothing else is. The two match rules
 are stated through the sub-grading of the skew rig: `dmatch` demands `uniq` of its
 scrutinee and `bmatch` demands `lin`. While a borrow is open the store may not be written:
-`reuse` and `dmatch` require `NoBor`. -/
-inductive HasTy (sg : Sig) (fs : List FunSig) :
+`reuse` and `dmatch` require `NoBor`. The parameter `μ` is the ghost measure of the function
+whose body is being typed: every `call` must go to a function whose measure, at the erased
+arguments of the call, is strictly below `μ`. -/
+inductive HasTy (sg : Sig) (fs : List FunSig) (μ : Nat) :
     GhostCtx → Ctx → Expr → (List Slot → Prop) → Prop where
   | ret {Δ : GhostCtx} {Γ Γ' : Ctx} {xs : List Nat} {ss : List Slot} {Q : List Slot → Prop} :
-      TakeArgs Γ xs ss Γ' → Q ss → HasTy sg fs Δ Γ (.ret xs) Q
+      TakeArgs Γ xs ss Γ' → Q ss → HasTy sg fs μ Δ Γ (.ret xs) Q
   | lit {Δ : GhostCtx} {Γ : Ctx} {n : Nat} {k : Expr} {P : Nat → Prop} {Q : List Slot → Prop} :
-      P n → HasTy sg fs Δ (Γ ++ [.own (.scalar P)]) k Q → HasTy sg fs Δ Γ (.lit n k) Q
+      P n → HasTy sg fs μ Δ (Γ ++ [.own (.scalar P)]) k Q → HasTy sg fs μ Δ Γ (.lit n k) Q
   | prim {Δ : GhostCtx} {Γ : Ctx} {f : Nat → Nat} {x : Nat} {k : Expr} {P P' : Nat → Prop}
       {Q : List Slot → Prop} :
       Γ[x]? = some (.own (.scalar P)) → (∀ n, P n → P' (f n)) →
-      HasTy sg fs Δ (Γ ++ [.own (.scalar P')]) k Q → HasTy sg fs Δ Γ (.prim f x k) Q
+      HasTy sg fs μ Δ (Γ ++ [.own (.scalar P')]) k Q → HasTy sg fs μ Δ Γ (.prim f x k) Q
   | atom {Δ : GhostCtx} {Γ : Ctx} {tn tag : Nat} {gs : List LTm} {k : Expr} {c : CtorSig}
       {Q : List Slot → Prop} :
       sg.ctor tn tag = some c → c.fields = [] → gs.length = c.ghosts →
       c.guard (gs.map (LTm.denote Δ)) →
-      HasTy sg fs Δ (Γ ++ [.own (.data tn (c.out (gs.map (LTm.denote Δ))))]) k Q →
-      HasTy sg fs Δ Γ (.atom tn tag gs k) Q
+      HasTy sg fs μ Δ (Γ ++ [.own (.data tn (c.out (gs.map (LTm.denote Δ))))]) k Q →
+      HasTy sg fs μ Δ Γ (.atom tn tag gs k) Q
   | reuse {Δ : GhostCtx} {Γ Γ' : Ctx} {d tn tag m : Nat} {gs : List LTm} {xs : List Nat}
       {k : Expr} {c : CtorSig} {Q : List Slot → Prop} :
       NoBor Γ → sg.ctor tn tag = some c → Γ[d]? = some (.own (.credit (m + 1))) →
       c.fields.length = m + 1 → gs.length = c.ghosts → c.guard (gs.map (LTm.denote Δ)) →
       TakeArgs (Γ.set d .dead) xs (c.slots (gs.map (LTm.denote Δ))) Γ' →
-      HasTy sg fs Δ (Γ' ++ [.own (.data tn (c.out (gs.map (LTm.denote Δ))))]) k Q →
-      HasTy sg fs Δ Γ (.reuse d tn tag gs xs k) Q
+      HasTy sg fs μ Δ (Γ' ++ [.own (.data tn (c.out (gs.map (LTm.denote Δ))))]) k Q →
+      HasTy sg fs μ Δ Γ (.reuse d tn tag gs xs k) Q
   | dmatch {Δ : GhostCtx} {Γ : Ctx} {x tn : Nat} {idx : List LVal} {e : Entry}
       {brs : Nat → Expr} {Q : List Slot → Prop} :
       NoBor Γ → Γ[x]? = some e → SubFIP .uniq e.grade → e.ty? = some (.data tn idx) →
       (∀ (tag : Nat) (c : CtorSig) (gw : List LVal), sg.ctor tn tag = some c →
         gw.length = c.ghosts → c.guard gw → c.out gw = idx →
-        HasTy sg fs (Δ ++ gw)
+        HasTy sg fs μ (Δ ++ gw)
           (Γ.set x .dead ++ .own (.credit c.fields.length) :: c.entries gw) (brs tag) Q) →
-      HasTy sg fs Δ Γ (.dmatch x brs) Q
+      HasTy sg fs μ Δ Γ (.dmatch x brs) Q
   | bmatch {Δ : GhostCtx} {Γ : Ctx} {x tn : Nat} {idx : List LVal} {e : Entry}
       {brs : Nat → Expr} {Q : List Slot → Prop} :
       Γ[x]? = some e → SubFIP .lin e.grade → e.ty? = some (.data tn idx) →
       (∀ (tag : Nat) (c : CtorSig) (gw : List LVal), sg.ctor tn tag = some c →
         gw.length = c.ghosts → c.guard gw → c.out gw = idx →
-        HasTy sg fs (Δ ++ gw) (Γ ++ (c.slots gw).map (viewEntry e.isShr)) (brs tag) Q) →
-      HasTy sg fs Δ Γ (.bmatch x brs) Q
+        HasTy sg fs μ (Δ ++ gw) (Γ ++ (c.slots gw).map (viewEntry e.isShr)) (brs tag) Q) →
+      HasTy sg fs μ Δ Γ (.bmatch x brs) Q
   | unborrow {Δ : GhostCtx} {Γ : Ctx} {k : Expr} {Q : List Slot → Prop} :
-      HasTy sg fs Δ (Γ.map Entry.endBorrow) k Q → HasTy sg fs Δ Γ (.unborrow k) Q
+      HasTy sg fs μ Δ (Γ.map Entry.endBorrow) k Q → HasTy sg fs μ Δ Γ (.unborrow k) Q
   | freeze {Δ : GhostCtx} {Γ : Ctx} {x tn : Nat} {idx : List LVal} {k : Expr}
       {Q : List Slot → Prop} :
       Γ[x]? = some (.own (.data tn idx)) →
-      HasTy sg fs Δ (Γ.set x (.shr (.data tn idx))) k Q → HasTy sg fs Δ Γ (.freeze x k) Q
+      HasTy sg fs μ Δ (Γ.set x (.shr (.data tn idx))) k Q → HasTy sg fs μ Δ Γ (.freeze x k) Q
   | call {Δ : GhostCtx} {Γ Γ' : Ctx} {f : Nat} {gs : List LTm} {xs : List Nat} {sig : FunSig}
       {Q : List Slot → Prop} :
       fs[f]? = some sig → gs.length = sig.ghosts → sig.pre (gs.map (LTm.denote Δ)) →
+      sig.measure (gs.map (LTm.denote Δ)) < μ →
       TakeArgs Γ xs (sig.params (gs.map (LTm.denote Δ))) Γ' →
       (∀ ss, sig.post (gs.map (LTm.denote Δ)) ss → Q ss) →
-      HasTy sg fs Δ Γ (.call f gs xs) Q
+      HasTy sg fs μ Δ Γ (.call f gs xs) Q
 
 /-- Every declared function has a body that meets its signature at every erased instance. -/
 def ProgTyped (sg : Sig) (fs : List FunSig) (P : List Expr) : Prop :=
   ∀ (f : Nat) (sig : FunSig), fs[f]? = some sig → ∃ body, P[f]? = some body ∧
     ∀ gw, gw.length = sig.ghosts → sig.pre gw →
-      HasTy sg fs gw ((sig.params gw).map Slot.toEntry) body (sig.post gw)
+      HasTy sg fs (sig.measure gw) gw ((sig.params gw).map Slot.toEntry) body (sig.post gw)
 
 /-- A well-typed configuration. The logical layer (ghost context `Δ`, frozen set `F`,
 typing context `Γ`) is quantified here and appears nowhere in the machine state. -/
-def CfgTyped (sg : Sig) (fs : List FunSig) (Q : List Slot → Prop) (c : Config) : Prop :=
+def CfgTypedAt (sg : Sig) (fs : List FunSig) (Q : List Slot → Prop) (μ : Nat) (c : Config) :
+    Prop :=
   ∃ (Δ : GhostCtx) (F : List Nat) (Γ : Ctx) (Q' : List Slot → Prop),
-    StoreTyped sg c.store F c.env Γ ∧ HasTy sg fs Δ Γ c.code Q' ∧ ∀ ss, Q' ss → Q ss
+    StoreTyped sg c.store F c.env Γ ∧ HasTy sg fs μ Δ Γ c.code Q' ∧ ∀ ss, Q' ss → Q ss
+
+/-- A well-typed configuration, at some measure. -/
+def CfgTyped (sg : Sig) (fs : List FunSig) (Q : List Slot → Prop) (c : Config) : Prop :=
+  ∃ μ, CfgTypedAt sg fs Q μ c
+
+/-- How the measure moves in one step: it is unchanged by every instruction except a call,
+which strictly lowers it. -/
+def StepMeasure (e : Expr) (μ μ' : Nat) : Prop :=
+  (∀ f gs xs, e = .call f gs xs → μ' < μ) ∧ ((∀ f gs xs, e ≠ .call f gs xs) → μ' = μ)
+
+theorem stepMeasure_of_not_call {e : Expr} (μ : Nat) (h : ∀ f gs xs, e ≠ .call f gs xs) :
+    StepMeasure e μ μ :=
+  ⟨fun f gs xs he => absurd he (h f gs xs), fun _ => rfl⟩
 
 /-! ## 7. Soundness -/
 
@@ -770,27 +796,28 @@ theorem reprL_view (b : Bool) : ∀ (ss : List Slot) {fw : List PhysWord} {L₁ 
 
 /-- One step of a well-typed configuration: it is finished or it steps; the step preserves
 typing and changes neither the number of cells nor the number of words. -/
-theorem typed_step {fs : List FunSig} {P : List Expr} {Q : List Slot → Prop}
-    (hP : ProgTyped sg fs P) {c : Config} (hc : CfgTyped sg fs Q c) :
+theorem typed_step_at {fs : List FunSig} {P : List Expr} {Q : List Slot → Prop}
+    (hP : ProgTyped sg fs P) {μ : Nat} {c : Config} (hc : CfgTypedAt sg fs Q μ c) :
     (∃ xs, c.code = .ret xs) ∨
-    ∃ c', step P c = some c' ∧ CfgTyped sg fs Q c' ∧
-      storeCells c'.store = storeCells c.store ∧ storeWords c'.store = storeWords c.store := by
+    ∃ c' μ', step P c = some c' ∧ CfgTypedAt sg fs Q μ' c' ∧
+      storeCells c'.store = storeCells c.store ∧ storeWords c'.store = storeWords c.store ∧
+      StepMeasure c.code μ μ' := by
   obtain ⟨S, ρ, e⟩ := c
   obtain ⟨Δ, F, Γ, Q', ⟨L, hρ, hnd, hLF⟩, hty, hQ⟩ := hc
   simp only at hρ hty
   cases hty with
   | ret => exact .inl ⟨_, rfl⟩
   | @lit _ _ n k _ _ hPn hk =>
-    refine .inr ⟨⟨S, ρ ++ [.imm n], k⟩, rfl, ⟨Δ, F, _, Q', ⟨L, ?_, hnd, hLF⟩, hk, hQ⟩, rfl, rfl⟩
+    refine .inr ⟨⟨S, ρ ++ [.imm n], k⟩, μ, rfl, ⟨Δ, F, _, Q', ⟨L, ?_, hnd, hLF⟩, hk, hQ⟩, rfl, rfl, stepMeasure_of_not_call μ (fun _ _ _ h => nomatch h)⟩
     simpa using hρ.append (ReprL.scalar hPn .nil)
   | @prim _ _ f x k _ _ _ hx himp hk =>
     obtain ⟨w, A, Le, B, hw, _, hwe, _⟩ := hρ.at hx
     obtain ⟨n, rfl, hPn, _⟩ := repr_scalar_inv hwe
-    refine .inr ⟨⟨S, ρ ++ [.imm (f n)], k⟩, by simp [step, hw],
-      ⟨Δ, F, _, Q', ⟨L, ?_, hnd, hLF⟩, hk, hQ⟩, rfl, rfl⟩
+    refine .inr ⟨⟨S, ρ ++ [.imm (f n)], k⟩, μ, by simp [step, hw],
+      ⟨Δ, F, _, Q', ⟨L, ?_, hnd, hLF⟩, hk, hQ⟩, rfl, rfl, stepMeasure_of_not_call μ (fun _ _ _ h => nomatch h)⟩
     simpa using hρ.append (ReprL.scalar (himp n hPn) .nil)
   | @atom _ _ tn tag gs k c _ hc hf hgl hgu hk =>
-    refine .inr ⟨⟨S, ρ ++ [.imm tag], k⟩, rfl, ⟨Δ, F, _, Q', ⟨L, ?_, hnd, hLF⟩, hk, hQ⟩, rfl, rfl⟩
+    refine .inr ⟨⟨S, ρ ++ [.imm tag], k⟩, μ, rfl, ⟨Δ, F, _, Q', ⟨L, ?_, hnd, hLF⟩, hk, hQ⟩, rfl, rfl, stepMeasure_of_not_call μ (fun _ _ _ h => nomatch h)⟩
     simpa using hρ.append (ReprL.atom hc hf (by simpa using hgl) hgu rfl .nil)
   | @reuse _ _ Γ' d tn tag m gs xs k c _ hnb hc hd hlen hgl hgu hta hk =>
     obtain ⟨w, A, Le, B, hw, hL, hwe, repl⟩ := hρ.at hd
@@ -817,10 +844,10 @@ theorem typed_step {fs : List FunSig} {P : List Expr} {Q : List Slot → Prop}
     have hp2 : (Lr ++ (ℓ :: (La ++ []))).Perm (A ++ ([ℓ] ++ B)) := by
       rw [List.append_nil]
       exact List.perm_middle.trans ((List.perm_append_comm.cons ℓ).trans hperm.symm)
-    refine .inr ⟨⟨S.write ℓ (.ctor tag ws), ρ ++ [.ptr ℓ], k⟩, by simp [step, hw, hl],
+    refine .inr ⟨⟨S.write ℓ (.ctor tag ws), ρ ++ [.ptr ℓ], k⟩, μ, by simp [step, hw, hl],
       ⟨Δ, F, _, Q', ⟨_, hr'.append hcell, hp2.nodup_iff.mpr hnd,
         fun a ha => hLF a (hp2.mem_iff.mp ha)⟩, hk, hQ⟩,
-      storeCells_write _ _ _, storeWords_write hfree hws⟩
+      storeCells_write _ _ _, storeWords_write hfree hws, stepMeasure_of_not_call μ (fun _ _ _ h => nomatch h)⟩
   | @dmatch _ _ x tn idx e brs _ hnb hx hsub hty' hbr =>
     cases e with
     | shr T => simp [Entry.grade, SubFIP, subB] at hsub
@@ -833,8 +860,8 @@ theorem typed_step {fs : List FunSig} {P : List Expr} {Q : List Slot → Prop}
       rcases repr_data_inv hwe with ⟨tag, c, gw, rfl, hc, hf, hg, hgu, ho, rfl⟩ |
         ⟨ℓ, tag, fw, c, gw, L₁, rfl, hr, hc, hf, hg, hgu, ho, hfw, rfl⟩
       · have hb := hbr tag c gw hc hg hgu ho
-        refine .inr ⟨⟨S, ρ ++ [.imm 0], brs tag⟩, by simp [step, hw],
-          ⟨Δ ++ gw, F, _, Q', ⟨L, ?_, hnd, hLF⟩, hb, hQ⟩, rfl, rfl⟩
+        refine .inr ⟨⟨S, ρ ++ [.imm 0], brs tag⟩, μ, by simp [step, hw],
+          ⟨Δ ++ gw, F, _, Q', ⟨L, ?_, hnd, hLF⟩, hb, hQ⟩, rfl, rfl, stepMeasure_of_not_call μ (fun _ _ _ h => nomatch h)⟩
         have := h0.append (ReprL.credit0 (sg := sg) (S := S) (F := F) .nil)
         simpa [CtorSig.entries, CtorSig.slots, hf, hL] using this
       · subst hL
@@ -857,11 +884,11 @@ theorem typed_step {fs : List FunSig} {P : List Expr} {Q : List Slot → Prop}
         rw [hk'] at hb
         have hp2 : ((A ++ ([] ++ B)) ++ (ℓ :: L₁)).Perm (A ++ ((ℓ :: L₁) ++ B)) :=
           List.perm_append_comm.trans (perm_mid A (ℓ :: L₁) B).symm
-        refine .inr ⟨⟨S.write ℓ (.free fw.length), ρ ++ .ptr ℓ :: fw, brs tag⟩,
+        refine .inr ⟨⟨S.write ℓ (.free fw.length), ρ ++ .ptr ℓ :: fw, brs tag⟩, μ,
           by simp [step, hw, hr],
           ⟨Δ ++ gw, F, _, Q', ⟨_, h0'.append hcr, hp2.nodup_iff.mpr hnd,
             fun a ha => hLF a (hp2.mem_iff.mp ha)⟩, hb, hQ⟩,
-          storeCells_write _ _ _, storeWords_write hr rfl⟩
+          storeCells_write _ _ _, storeWords_write hr rfl, stepMeasure_of_not_call μ (fun _ _ _ h => nomatch h)⟩
   | @bmatch _ _ x tn idx e brs _ hx hsub hty' hbr =>
     obtain ⟨w, A, Le, B, hw, _, hwe, _⟩ := hρ.at hx
     have hown : ∃ L', ReprL sg S F [w] [.own (.data tn idx)] L' ∧
@@ -883,17 +910,17 @@ theorem typed_step {fs : List FunSig} {P : List Expr} {Q : List Slot → Prop}
     rcases repr_data_inv hown with ⟨tag, c, gw, rfl, hc, hf, hg, hgu, ho, rfl⟩ |
       ⟨ℓ, tag, fw, c, gw, L₁, rfl, hr, hc, hf, hg, hgu, ho, hfw, rfl⟩
     · have hb := hbr tag c gw hc hg hgu ho
-      refine .inr ⟨⟨S, ρ, brs tag⟩, by simp [step, hw],
-        ⟨Δ ++ gw, F, _, Q', ⟨L, ?_, hnd, hLF⟩, hb, hQ⟩, rfl, rfl⟩
+      refine .inr ⟨⟨S, ρ, brs tag⟩, μ, by simp [step, hw],
+        ⟨Δ ++ gw, F, _, Q', ⟨L, ?_, hnd, hLF⟩, hb, hQ⟩, rfl, rfl, stepMeasure_of_not_call μ (fun _ _ _ h => nomatch h)⟩
       simpa [CtorSig.slots, hf] using hρ
     · have hb := hbr tag c gw hc hg hgu ho
       have hv := reprL_view e.isShr (c.slots gw) hfw
         (fun hs a ha => hsh hs a (List.mem_cons_of_mem _ ha))
-      refine .inr ⟨⟨S, ρ ++ fw, brs tag⟩, by simp [step, hw, hr],
-        ⟨Δ ++ gw, F, _, Q', ⟨L, ?_, hnd, hLF⟩, hb, hQ⟩, rfl, rfl⟩
+      refine .inr ⟨⟨S, ρ ++ fw, brs tag⟩, μ, by simp [step, hw, hr],
+        ⟨Δ ++ gw, F, _, Q', ⟨L, ?_, hnd, hLF⟩, hb, hQ⟩, rfl, rfl, stepMeasure_of_not_call μ (fun _ _ _ h => nomatch h)⟩
       simpa using hρ.append hv
   | @unborrow _ _ k _ hk =>
-    exact .inr ⟨⟨S, ρ, k⟩, rfl, ⟨Δ, F, _, Q', ⟨L, hρ.endBorrow, hnd, hLF⟩, hk, hQ⟩, rfl, rfl⟩
+    exact .inr ⟨⟨S, ρ, k⟩, μ, rfl, ⟨Δ, F, _, Q', ⟨L, hρ.endBorrow, hnd, hLF⟩, hk, hQ⟩, rfl, rfl, stepMeasure_of_not_call μ (fun _ _ _ h => nomatch h)⟩
   | @freeze _ _ x tn idx k _ hx hk =>
     obtain ⟨w, A, Le, B, hw, hL, hwe, repl⟩ := hρ.at hx
     subst hL
@@ -903,19 +930,31 @@ theorem typed_step {fs : List FunSig} {P : List Expr} {Q : List Slot → Prop}
         (fun a h => List.mem_append_left _ h) .nil)
     have hperm' : (A ++ (Le ++ B)).Perm (Le ++ (A ++ ([] ++ B))) := by simpa using perm_mid A Le B
     obtain ⟨-, hndr, hdisj⟩ := List.nodup_append.mp (hperm'.nodup_iff.mp hnd)
-    refine .inr ⟨⟨S, ρ, k⟩, rfl, ⟨Δ, Le ++ F, _, Q', ⟨_, hnew, hndr, ?_⟩, hk, hQ⟩, rfl, rfl⟩
+    refine .inr ⟨⟨S, ρ, k⟩, μ, rfl, ⟨Δ, Le ++ F, _, Q', ⟨_, hnew, hndr, ?_⟩, hk, hQ⟩, rfl, rfl, stepMeasure_of_not_call μ (fun _ _ _ h => nomatch h)⟩
     intro a ha hmem
     rcases List.mem_append.mp hmem with h1 | h2
     · exact hdisj a h1 a ha rfl
     · exact hLF a (hperm'.mem_iff.mpr (List.mem_append_right _ ha)) h2
-  | @call _ _ Γ' f gs xs sig _ hf hgl hpre hta hpost =>
+  | @call _ _ Γ' f gs xs sig _ hf hgl hpre hlt hta hpost =>
     obtain ⟨body, hbody, hbt⟩ := hP f sig hf
     obtain ⟨ws, La, Lr, hl, ha, _, hp⟩ := takeArgs_repr hta hρ
-    refine .inr ⟨⟨S, ws, body⟩, by simp [step, hbody, hl],
+    exact .inr ⟨⟨S, ws, body⟩, sig.measure (gs.map (LTm.denote Δ)), by simp [step, hbody, hl],
       ⟨gs.map (LTm.denote Δ), F, _, sig.post (gs.map (LTm.denote Δ)),
         ⟨La, ha, (List.nodup_append.mp (hp.nodup_iff.mp hnd)).1,
           fun a ha' => hLF a (hp.mem_iff.mpr (List.mem_append_left _ ha'))⟩,
-        hbt _ (by simpa using hgl) hpre, fun ss h => hQ ss (hpost ss h)⟩, rfl, rfl⟩
+        hbt _ (by simpa using hgl) hpre, fun ss h => hQ ss (hpost ss h)⟩, rfl, rfl,
+      fun _ _ _ _ => hlt, fun h => absurd rfl (h f gs xs)⟩
+
+/-- One step of a well-typed configuration, forgetting the measure. -/
+theorem typed_step {fs : List FunSig} {P : List Expr} {Q : List Slot → Prop}
+    (hP : ProgTyped sg fs P) {c : Config} (hc : CfgTyped sg fs Q c) :
+    (∃ xs, c.code = .ret xs) ∨
+    ∃ c', step P c = some c' ∧ CfgTyped sg fs Q c' ∧
+      storeCells c'.store = storeCells c.store ∧ storeWords c'.store = storeWords c.store := by
+  obtain ⟨μ, hc⟩ := hc
+  rcases typed_step_at hP hc with h | ⟨c', μ', hs, ht, h1, h2, -⟩
+  · exact .inl h
+  · exact .inr ⟨c', hs, ⟨μ', ht⟩, h1, h2⟩
 
 end Soundness
 
@@ -983,7 +1022,7 @@ theorem fip_result {c : Config} {xs : List Nat} (hc : CfgTyped sg fs Q c)
     ∃ ws ss F L, lookupAll c.env xs = some ws ∧ Q ss ∧
       ReprL sg c.store F ws (ss.map Slot.toEntry) L ∧ L.Nodup := by
   obtain ⟨S, ρ, e⟩ := c
-  obtain ⟨Δ, F, Γ, Q', ⟨L, hρ, hnd, hLF⟩, hty, hQ⟩ := hc
+  obtain ⟨μ, Δ, F, Γ, Q', ⟨L, hρ, hnd, hLF⟩, hty, hQ⟩ := hc
   simp only at hcode hρ hty
   subst hcode
   cases hty with
@@ -1000,7 +1039,7 @@ theorem reuse_overwrites_free_slot_of_exact_width {c : Config} {d tn tag : Nat}
     ∃ ℓ, c.env[d]? = some (.ptr ℓ) ∧ c.store.read ℓ = some (.free xs.length) ∧
       0 < xs.length := by
   obtain ⟨S, ρ, e⟩ := c
-  obtain ⟨Δ, F, Γ, Q', ⟨L, hρ, hnd, hLF⟩, hty, hQ⟩ := hc
+  obtain ⟨μ, Δ, F, Γ, Q', ⟨L, hρ, hnd, hLF⟩, hty, hQ⟩ := hc
   simp only at hcode hρ hty
   subst hcode
   cases hty with
@@ -1039,7 +1078,7 @@ theorem match_reads_live_cell {c : Config} {x : Nat} {brs : Nat → Expr}
     (∃ tag, c.env[x]? = some (.imm tag)) ∨
     ∃ ℓ tag fw, c.env[x]? = some (.ptr ℓ) ∧ c.store.read ℓ = some (.ctor tag fw) := by
   obtain ⟨S, ρ, e⟩ := c
-  obtain ⟨Δ, F, Γ, Q', ⟨L, hρ, hnd, hLF⟩, hty, hQ⟩ := hc
+  obtain ⟨μ, Δ, F, Γ, Q', ⟨L, hρ, hnd, hLF⟩, hty, hQ⟩ := hc
   simp only at hcode hρ hty
   have key : ∀ {e : Entry} {tn : Nat} {idx : List LVal}, Γ[x]? = some e →
       e.ty? = some (.data tn idx) →
@@ -1059,8 +1098,8 @@ theorem match_reads_live_cell {c : Config} {x : Nat} {brs : Nat → Expr}
 
 /-- **Destructive matching demands uniqueness.** A `dmatch` is typable only when its
 scrutinee is uniquely owned and no borrow is open. -/
-theorem dmatch_demands_uniq {Δ : GhostCtx} {Γ : Ctx} {x : Nat} {brs : Nat → Expr}
-    (h : HasTy sg fs Δ Γ (.dmatch x brs) Q) : NoBor Γ ∧ ∃ T, Γ[x]? = some (.own T) := by
+theorem dmatch_demands_uniq {μ : Nat} {Δ : GhostCtx} {Γ : Ctx} {x : Nat} {brs : Nat → Expr}
+    (h : HasTy sg fs μ Δ Γ (.dmatch x brs) Q) : NoBor Γ ∧ ∃ T, Γ[x]? = some (.own T) := by
   cases h with
   | @dmatch _ _ _ tn idx e _ _ hnb hx hsub hty hbr =>
     refine ⟨hnb, ?_⟩
@@ -1071,9 +1110,9 @@ theorem dmatch_demands_uniq {Δ : GhostCtx} {Γ : Ctx} {x : Nat} {brs : Nat → 
     | dead => simp [Entry.ty?] at hty
 
 /-- Shared data and borrowed views are never destructed, whatever the branches are. -/
-theorem no_dmatch_on_shared_or_borrowed {Δ : GhostCtx} {Γ : Ctx} {x : Nat} {brs : Nat → Expr}
+theorem no_dmatch_on_shared_or_borrowed {μ : Nat} {Δ : GhostCtx} {Γ : Ctx} {x : Nat} {brs : Nat → Expr}
     {e : Entry} (hx : Γ[x]? = some e) (he : e.grade = .omega ∨ e.grade = .lin) :
-    ¬ HasTy sg fs Δ Γ (.dmatch x brs) Q := by
+    ¬ HasTy sg fs μ Δ Γ (.dmatch x brs) Q := by
   intro h
   obtain ⟨-, T, hT⟩ := dmatch_demands_uniq h
   obtain rfl : e = .own T := Option.some.inj (hx.symm.trans hT)
@@ -1304,11 +1343,11 @@ theorem roll_credit_register_conv_star {Γ : Ctx} {x k : Nat}
   (mode_zero_credit_irrelevance (.var hx) .ghost tag args).1
 
 /-- Typing reads erased annotations only through their logical values. -/
-theorem hasTy_reuse_congr_ghost {sg : Sig} {fs : List FunSig} {Δ : GhostCtx} {Γ : Ctx}
+theorem hasTy_reuse_congr_ghost {μ : Nat} {sg : Sig} {fs : List FunSig} {Δ : GhostCtx} {Γ : Ctx}
     {d tn tag : Nat} {gs gs' : List LTm} {xs : List Nat} {k : Expr} {Q : List Slot → Prop}
     (hg : gs'.map (LTm.denote Δ) = gs.map (LTm.denote Δ))
-    (h : HasTy sg fs Δ Γ (.reuse d tn tag gs xs k) Q) :
-    HasTy sg fs Δ Γ (.reuse d tn tag gs' xs k) Q := by
+    (h : HasTy sg fs μ Δ Γ (.reuse d tn tag gs xs k) Q) :
+    HasTy sg fs μ Δ Γ (.reuse d tn tag gs' xs k) Q := by
   cases h with
   | reuse hnb hc hd hlen hgl hgu hta hk =>
     have hl : gs'.length = gs.length := by simpa using congrArg List.length hg
@@ -1317,11 +1356,11 @@ theorem hasTy_reuse_congr_ghost {sg : Sig} {fs : List FunSig} {Δ : GhostCtx} {�
 
 /-- Consequently a `reuse` whose erased index mentions a constructor term is typed the same
 whichever credit that term names. -/
-theorem hasTy_reuse_credit_irrelevant {sg : Sig} {fs : List FunSig} {Δ : GhostCtx} {Γ Γc : Ctx}
+theorem hasTy_reuse_credit_irrelevant {μ : Nat} {sg : Sig} {fs : List FunSig} {Δ : GhostCtx} {Γ Γc : Ctx}
     {d tn tag tag' k₀ : Nat} {d₁ d₂ args : LTm} {xs : List Nat} {k : Expr}
     {Q : List Slot → Prop} (h₁ : IsCredit .zero Γc d₁ k₀) (h₂ : IsCredit .zero Γc d₂ k₀)
-    (h : HasTy sg fs Δ Γ (.reuse d tn tag [.roll tag' d₁ args] xs k) Q) :
-    HasTy sg fs Δ Γ (.reuse d tn tag [.roll tag' d₂ args] xs k) Q :=
+    (h : HasTy sg fs μ Δ Γ (.reuse d tn tag [.roll tag' d₁ args] xs k) Q) :
+    HasTy sg fs μ Δ Γ (.reuse d tn tag [.roll tag' d₂ args] xs k) Q :=
   hasTy_reuse_congr_ghost
     (by simp [(conv₀_sound (mode_zero_credit_irrelevance h₂ h₁ tag' args).1 Δ).1]) h
 
@@ -1670,5 +1709,139 @@ theorem fip_terminates_callFree {sg : Sig} {fs : List FunSig} {P : List Expr}
       · obtain ⟨t, rfl⟩ : ∃ t, e' = brs t := step_code hs
         obtain ⟨c_f, xs, h, hx⟩ := ih t (hk t) S' ρ' (fip_preservation hP hc hs)
         exact ⟨c_f, xs, .step hs h, hx⟩
+
+/-! ## 13. Total correctness: termination by a ghost measure -/
+
+/-- **Measure-decreasing termination.** If a program table is well-typed, then from any
+well-typed configuration the machine reaches a `ret`. The reason is the call rule: a `call`
+is typable only if the callee's ghost measure, at the erased arguments of the call, is
+strictly below the measure of the function the call is made from; every other instruction
+moves to an immediate subterm of the code. Together with `fip_store_conservation`, the run
+allocates and frees nothing. The measure is read from the erased arguments alone, so it is
+a `0`-graded quantity that costs no word. -/
+theorem fip_terminates_of_measure {sg : Sig} {fs : List FunSig} {P : List Expr}
+    {Q : List Slot → Prop} (hP : ProgTyped sg fs P) {c₀ : Config}
+    (hc : CfgTyped sg fs Q c₀) :
+    ∃ c_f xs, FIPSteps P c₀ c_f ∧ c_f.code = .ret xs := by
+  obtain ⟨μ₀, hc⟩ := hc
+  have key : ∀ μ : Nat, ∀ (e : Expr) (S : PhysStore) (ρ : List PhysWord),
+      CfgTypedAt sg fs Q μ ⟨S, ρ, e⟩ →
+      ∃ c_f xs, FIPSteps P ⟨S, ρ, e⟩ c_f ∧ c_f.code = .ret xs := by
+    intro μ
+    induction μ using Nat.strongRecOn with
+    | _ μ ihμ =>
+      -- one step, then continue at the successor's code
+      have go : ∀ {S : PhysStore} {ρ : List PhysWord} {e : Expr},
+          CfgTypedAt sg fs Q μ ⟨S, ρ, e⟩ → (∀ xs, e ≠ .ret xs) →
+          (∀ c' μ', step P ⟨S, ρ, e⟩ = some c' → StepMeasure e μ μ' →
+            CfgTypedAt sg fs Q μ' c' →
+            ∃ c_f xs, FIPSteps P c' c_f ∧ c_f.code = .ret xs) →
+          ∃ c_f xs, FIPSteps P ⟨S, ρ, e⟩ c_f ∧ c_f.code = .ret xs := by
+        intro S ρ e hc hne cont
+        rcases typed_step_at hP hc with ⟨xs, h⟩ | ⟨c', μ', hs, ht, -, -, hm⟩
+        · exact absurd h (hne xs)
+        · obtain ⟨c_f, xs, h, hx⟩ := cont c' μ' hs hm ht
+          exact ⟨c_f, xs, .step hs h, hx⟩
+      intro e
+      induction e with
+      | ret xs => exact fun S ρ _ => ⟨_, xs, .refl _, rfl⟩
+      | call f gs xs =>
+        intro S ρ hc
+        refine go hc (fun _ h => nomatch h) ?_
+        intro c' μ' hs hm ht
+        obtain ⟨S', ρ', e'⟩ := c'
+        exact ihμ μ' (hm.1 f gs xs rfl) e' S' ρ' ht
+      | lit n k ih =>
+        intro S ρ hc
+        refine go hc (fun _ h => nomatch h) ?_
+        intro c' μ' hs hm ht
+        obtain ⟨S', ρ', e'⟩ := c'
+        obtain rfl : μ' = μ := hm.2 (fun _ _ _ h => nomatch h)
+        obtain rfl : e' = k := step_code hs
+        exact ih S' ρ' ht
+      | prim f x k ih =>
+        intro S ρ hc
+        refine go hc (fun _ h => nomatch h) ?_
+        intro c' μ' hs hm ht
+        obtain ⟨S', ρ', e'⟩ := c'
+        obtain rfl : μ' = μ := hm.2 (fun _ _ _ h => nomatch h)
+        obtain rfl : e' = k := step_code hs
+        exact ih S' ρ' ht
+      | atom tn tag gs k ih =>
+        intro S ρ hc
+        refine go hc (fun _ h => nomatch h) ?_
+        intro c' μ' hs hm ht
+        obtain ⟨S', ρ', e'⟩ := c'
+        obtain rfl : μ' = μ := hm.2 (fun _ _ _ h => nomatch h)
+        obtain rfl : e' = k := step_code hs
+        exact ih S' ρ' ht
+      | reuse d tn tag gs xs k ih =>
+        intro S ρ hc
+        refine go hc (fun _ h => nomatch h) ?_
+        intro c' μ' hs hm ht
+        obtain ⟨S', ρ', e'⟩ := c'
+        obtain rfl : μ' = μ := hm.2 (fun _ _ _ h => nomatch h)
+        obtain rfl : e' = k := step_code hs
+        exact ih S' ρ' ht
+      | unborrow k ih =>
+        intro S ρ hc
+        refine go hc (fun _ h => nomatch h) ?_
+        intro c' μ' hs hm ht
+        obtain ⟨S', ρ', e'⟩ := c'
+        obtain rfl : μ' = μ := hm.2 (fun _ _ _ h => nomatch h)
+        obtain rfl : e' = k := step_code hs
+        exact ih S' ρ' ht
+      | freeze x k ih =>
+        intro S ρ hc
+        refine go hc (fun _ h => nomatch h) ?_
+        intro c' μ' hs hm ht
+        obtain ⟨S', ρ', e'⟩ := c'
+        obtain rfl : μ' = μ := hm.2 (fun _ _ _ h => nomatch h)
+        obtain rfl : e' = k := step_code hs
+        exact ih S' ρ' ht
+      | dmatch x brs ih =>
+        intro S ρ hc
+        refine go hc (fun _ h => nomatch h) ?_
+        intro c' μ' hs hm ht
+        obtain ⟨S', ρ', e'⟩ := c'
+        obtain rfl : μ' = μ := hm.2 (fun _ _ _ h => nomatch h)
+        obtain ⟨t, rfl⟩ : ∃ t, e' = brs t := step_code hs
+        exact ih t S' ρ' ht
+      | bmatch x brs ih =>
+        intro S ρ hc
+        refine go hc (fun _ h => nomatch h) ?_
+        intro c' μ' hs hm ht
+        obtain ⟨S', ρ', e'⟩ := c'
+        obtain rfl : μ' = μ := hm.2 (fun _ _ _ h => nomatch h)
+        obtain ⟨t, rfl⟩ : ∃ t, e' = brs t := step_code hs
+        exact ih t S' ρ' ht
+  obtain ⟨S, ρ, e⟩ := c₀
+  exact key μ₀ e S ρ hc
+
+/-- **Total correctness with zero allocation.** From a well-typed configuration, every
+execution that is run to completion keeps exactly its cells and words, and one exists. -/
+theorem fip_total {sg : Sig} {fs : List FunSig} {P : List Expr} {Q : List Slot → Prop}
+    (hP : ProgTyped sg fs P) {c₀ : Config} (hc : CfgTyped sg fs Q c₀) :
+    ∃ c_f xs, FIPSteps P c₀ c_f ∧ c_f.code = .ret xs ∧ CfgTyped sg fs Q c_f ∧
+      storeCells c_f.store = storeCells c₀.store ∧ storeWords c_f.store = storeWords c₀.store := by
+  obtain ⟨c_f, xs, hs, hx⟩ := fip_terminates_of_measure hP hc
+  obtain ⟨h1, h2, h3, -⟩ := fip_store_conservation hP hc hs
+  exact ⟨c_f, xs, hs, hx, h3, h1, h2⟩
+
+/-- A returned, well-typed configuration is again a typed store for its results: this is
+what lets one run be followed by another. -/
+theorem fip_result_typed {sg : Sig} {fs : List FunSig} {Q : List Slot → Prop} {c : Config}
+    {xs : List Nat} (hc : CfgTyped sg fs Q c) (hcode : c.code = .ret xs) :
+    ∃ ws ss F, lookupAll c.env xs = some ws ∧ Q ss ∧
+      StoreTyped sg c.store F ws (ss.map Slot.toEntry) := by
+  obtain ⟨S, ρ, e⟩ := c
+  obtain ⟨μ, Δ, F, Γ, Q', ⟨L, hρ, hnd, hLF⟩, hty, hQ⟩ := hc
+  simp only at hcode hρ hty
+  subst hcode
+  cases hty with
+  | ret hta hq =>
+    obtain ⟨ws, La, Lr, hl, ha, _, hp⟩ := takeArgs_repr hta hρ
+    exact ⟨ws, _, F, hl, hQ _ hq, La, ha, (List.nodup_append.mp (hp.nodup_iff.mp hnd)).1,
+      fun a ha' => hLF a (hp.mem_iff.mpr (List.mem_append_left _ ha'))⟩
 
 end DisplayedSelf.FIP.CreditStore

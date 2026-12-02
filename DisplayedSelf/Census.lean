@@ -40,8 +40,11 @@ inventory of headline theorems across all parts of the formalization:
 * **Part IV (`DisplayedSelf.FIP`)**: The uniqueness/linearity skew rig (`SkewRig`), graded
   indexed descriptions and zero-cost ornaments (`GIDesc`), derivative arity preservation and
   zipper frames (`DerivativeFIP`), the reuse-credit calculus over a fixed physical store
-  with progress, preservation, store conservation, mode-`0` credit irrelevance and ghost
-  non-interference (`CreditStore`), and two verified zero-allocation programs (`Examples`).
+  with progress, preservation, store conservation, termination by a ghost measure, mode-`0`
+  credit irrelevance and ghost non-interference (`CreditStore`), the compilation of
+  descriptions to signatures (`Compile`), conversion and closures (`Conversion`,
+  `Closure`), whole-structure ornament forgetting (`OrnamentHeap`), and verified
+  zero-allocation programs over arbitrary depth (`Examples`).
 * **Cross-Part Synthesis (`DisplayedSelf.Bridge`)**: Rig homomorphism, field-level
   canonicity transport, and five end-to-end synthesis bridges connecting Parts I–III.
 
@@ -357,6 +360,8 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.FIP.CreditStore.fip_preservation
   , `DisplayedSelf.FIP.CreditStore.fip_store_conservation
   , `DisplayedSelf.FIP.CreditStore.fip_terminates_callFree
+  , `DisplayedSelf.FIP.CreditStore.fip_terminates_of_measure
+  , `DisplayedSelf.FIP.CreditStore.fip_total
   , `DisplayedSelf.FIP.CreditStore.reuse_overwrites_free_slot_of_exact_width
   , `DisplayedSelf.FIP.CreditStore.match_reads_live_cell
   , `DisplayedSelf.FIP.CreditStore.storeTyped_disjoint
@@ -366,13 +371,32 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.FIP.CreditStore.mode_zero_credit_irrelevance
   , `DisplayedSelf.FIP.CreditStore.zero_ghost_noninterference
   , `DisplayedSelf.FIP.CreditStore.zero_ghost_noninterference_steps
+  , `DisplayedSelf.FIP.Compile.compile_frame_arity
+  , `DisplayedSelf.FIP.Compile.hasTy_reuse_of_frame
+  , `DisplayedSelf.FIP.Compile.hasTy_reuse_from_frame
+  , `DisplayedSelf.FIP.Compile.zipper_compiled_widths
+  , `DisplayedSelf.FIP.Conversion.hasTy_conv
+  , `DisplayedSelf.FIP.Conversion.progTyped_conv
+  , `DisplayedSelf.FIP.Closure.capture_many_iff
+  , `DisplayedSelf.FIP.Closure.capture_many_rejects_owned
+  , `DisplayedSelf.FIP.Closure.view_many_owned_differs
+  , `DisplayedSelf.FIP.Closure.hasTy_callMany
+  , `DisplayedSelf.FIP.Closure.hasTy_mkClosMany
+  , `DisplayedSelf.FIP.Closure.capture_twice_rejected
+  , `DisplayedSelf.FIP.OrnamentHeap.vec_repr_forget_list
   , `DisplayedSelf.FIP.Examples.sig_arities
   , `DisplayedSelf.FIP.Examples.vrev_typed
   , `DisplayedSelf.FIP.Examples.vrev_fip
+  , `DisplayedSelf.FIP.Examples.vrev_fip_total
+  , `DisplayedSelf.FIP.Examples.vrev_star_typed
+  , `DisplayedSelf.FIP.Examples.get_typed
+  , `DisplayedSelf.FIP.Examples.adder_many
+  , `DisplayedSelf.FIP.Examples.owned_not_many
   , `DisplayedSelf.FIP.Examples.vrev_concrete
-  , `DisplayedSelf.FIP.Examples.zipEdit_typed
-  , `DisplayedSelf.FIP.Examples.tree_zipper_fip
-  , `DisplayedSelf.FIP.Examples.tree_zipper_concrete
+  , `DisplayedSelf.FIP.Examples.zipper_typed
+  , `DisplayedSelf.FIP.Examples.tree_zipper_fip_total
+  , `DisplayedSelf.FIP.Examples.zipper_concrete
+  , `DisplayedSelf.FIP.Examples.zipNodeL_arity_eq_node
   , `DisplayedSelf.FIP.Examples.borrow_peek_fip
   , `DisplayedSelf.FIP.Examples.aliased_reuse_corrupts_machine
   ]
