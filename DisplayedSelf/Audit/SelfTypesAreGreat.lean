@@ -1,32 +1,48 @@
 /-
-  DisplayedSelf.Audit.SelfTypesAreGreat
+Copyright (c) 2026. All rights reserved.
+-/
 
-  Mechanized audit of Eduardo Rafael's "Self Types for better languages"
-  (`self_types_are_great.md`, gist `2678516b536fadd44f8c4836b1007bfe`,
-  lines 418–475 `SYSTEM: Bidirectional Self Types`) and the December 1
-  self-propagating application rule (`eduardo_dec1_rules.jpg`).
+/-!
+# Bidirectional Self Types Audit (`DisplayedSelf.Audit.SelfTypesAreGreat`)
 
-  Key findings mechanized in this module:
-  1. `subject_reduction_fails_selfLet`: Exhibits a closed well-typed `letSelf`
-     term `t` (`Check .empty t .univ`) and a 1-step `letSelf`-reduct `t'`
-     (`Step t t'`) such that `¬ Check .empty t' .univ` (substituting a `fix`
-     term out of a `self-let` binding destroys typability, matching lines
-     352–363 of the gist).
-  2. `subject_reduction_fails_propagating_app`: Formalizes the December 1
-     self-propagating application rule (`eduardo_dec1_rules.jpg`) and proves
-     that `(λ(unit : Unit) => self(u) -> (unit == u))(fix(u) => refl())` is
-     well-typed under `Unit : Type | Unit`, steps in 1 β-reduction step to
-     `self(u) -> ((fix(u) => refl() : Unit) == u)` (and to the unannotated
-     reduct `self(u) -> ((fix(u) => refl()) == u)`), and is untypable after
-     β-reduction even modulo unrestricted `(β + fix + letSelf + annot)`
-     definitional equality (established via Takahashi complete developments).
-  3. `skolem_self_blocks_internal_unfold`: Under `check-to-check-with-self`
-     (`Γ, a : A | a ⊢ M ⇐ A`, lines 472–474) and `self-form`
-     (`Γ | A ⊢ self(x) -> B ⇒ Type`, lines 451–453), checking a standalone
-     `self(x) -> x.@` against `Type` assigns `x` a fresh neutral variable
-     `a : Type` rather than a `self(...)` type, so `x.@` cannot synthesize
-     (`¬ Check .empty (.selfTy (.unfold (.var 0))) .univ`), even though `x.@`
-     checks against `Type` whenever `x : self(x) -> Type`.
+Mechanized audit of Eduardo Rafael's "Self Types for better languages"
+(`self_types_are_great.md`, gist `2678516b536fadd44f8c4836b1007bfe`,
+lines 418–475 `SYSTEM: Bidirectional Self Types`) and the December 1, 2025
+self-propagating application rule note.
+
+Key findings mechanized in this module:
+1. `subject_reduction_fails_selfLet_headStep` (and corollary `subject_reduction_fails_selfLet`):
+   Exhibits a closed well-typed `letSelf` term (`Check .empty selfLetTerm .univ`) that
+   contracts in one strict outermost CBV `HeadStep` on a syntactic value (`fix(_) => Type`,
+   with zero reduction under binders) to `selfLetReduct`, which is untypable both
+   standalone (`¬ Check`) and under every self `S` (`∀ S, ¬ CheckSelf`), matching the
+   verbatim unannotated `self-let` rule in lines 352–363 and 434–436 of the gist.
+   Because `self-let` substitutes `N` without a type annotation, `selfLetReduct` fails
+   syntactically (`fix` is check-only while `.@` requires `Infer`); Theorem 2 escalates
+   this to an annotation-resistant counterexample where even type-annotated substitution
+   fails semantically.
+2. `subject_reduction_fails_propagating_app_headStep` (and corollary
+   `subject_reduction_fails_propagating_app`): Formalizes the December 1 self-propagating
+   application rule (with standalone `lamTy` checking and symmetric identity formation
+   `idTy`/`idTySym`) and proves that `(λ(unit : Unit) => self(u) -> (unit == u))(fix(u) => refl())`
+   checks against `Type` under `Unit : Type | Unit` and contracts in one strict outermost
+   CBV `HeadStep` to both the annotated reduct `self(u) -> ((fix(u) => refl() : Unit) == u)`
+   and the raw reduct `self(u) -> ((fix(u) => refl()) == u)`. Modulo unrestricted
+   `(β + fix + letSelf + annot)` definitional equality (`DefEq`, proved confluent via
+   Takahashi complete developments):
+   - the annotated reduct fails under *every* self `S : Term` and standalone `CheckDec1`
+     because `(fix(u) => refl() : Unit)` demands `DefEq _ Unit (.selfTy B)`;
+   - the raw reduct fails under every variable self `S = .var v` (including `S = Unit`)
+     and standalone `CheckDec1` for the same semantic confluence reason (`var_ne_selfTy`),
+     even when `idTySym` synthesizes `u`'s type on the RHS (whereas erasing `: Unit` allows
+     a contrived self-referential `S = self(v) -> (v == v)` to check via `idTySym`,
+     witnessed by `dec1RawReduct_checks_at_selfRef_self`).
+3. `skolem_self_blocks_internal_unfold`: Under `check-to-check-with-self`
+   (`Γ, a : A | a ⊢ M ⇐ A`, lines 472–474) and `self-form`
+   (`Γ | A ⊢ self(x) -> B ⇒ Type`, lines 451–453), checking standalone `self(x) -> x.@`
+   against `Type` assigns `x` a fresh neutral variable `a : Type` rather than a `self(...)`
+   type, blocking `x.@` (`¬ Check .empty (.selfTy (.unfold (.var 0))) .univ`), whereas
+   `x.@` checks against `Type` whenever `x : self(x) -> Type`.
 -/
 
 namespace DisplayedSelf.Audit.SelfTypesAreGreat
@@ -96,7 +112,7 @@ def subst0 (body arg : Term) : Term :=
 /-- Standard small-step reduction `Step`, covering `letSelf` substitution
 (`(a = N; K) ↝ K{a := N}`), `β`-reduction (`((a) => K)(N) ↝ K{a := N}`),
 domain-annotated `β`-reduction (both unannotated `K{a := N}` and type-preserving
-`K{a := (N : A)}` as written in `eduardo_dec1_rules.jpg` line 9), and congruence. -/
+`K{a := (N : A)}` from the December 1 note), and congruence. -/
 inductive Step : Term → Term → Prop where
   | letSelfSubst (n k : Term) :
       Step (.letSelf n k) (subst0 k n)
@@ -118,6 +134,41 @@ inductive Step : Term → Term → Prop where
       Step m m' → Step (.app m n) (.app m' n)
   | congAppR {m n n' : Term} :
       Step n n' → Step (.app m n) (.app m n')
+
+/-- Syntactic weak-head / call-by-value values: universes, abstractions, self types,
+`fix` thunks, function/identity types, and `refl()`. -/
+inductive IsValue : Term → Prop where
+  | univ : IsValue .univ
+  | pi (a b : Term) : IsValue (.pi a b)
+  | lam (k : Term) : IsValue (.lam k)
+  | lamTy (a k : Term) : IsValue (.lamTy a k)
+  | selfTy (b : Term) : IsValue (.selfTy b)
+  | fix (k : Term) : IsValue (.fix k)
+  | idTy (x y : Term) : IsValue (.idTy x y)
+  | refl : IsValue .refl
+
+/-- Strict top-level weak-head / call-by-value contraction (`HeadStep`):
+contracts only outermost root redexes with zero congruence under any binder
+(`λ`, `self`, `fix`, `Π`) and requires the substituted bound term or argument
+to already be a syntactic value (`IsValue`). -/
+inductive HeadStep : Term → Term → Prop where
+  | letSelfSubst {n : Term} (k : Term) :
+      IsValue n → HeadStep (.letSelf n k) (subst0 k n)
+  | beta (k : Term) {n : Term} :
+      IsValue n → HeadStep (.app (.lam k) n) (subst0 k n)
+  | betaLamTy (a k : Term) {n : Term} :
+      IsValue n → HeadStep (.app (.lamTy a k) n) (subst0 k n)
+  | betaLamTyAnnot (a k : Term) {n : Term} :
+      IsValue n → HeadStep (.app (.lamTy a k) n) (subst0 k (.annot n a))
+  | unfoldFix (k : Term) :
+      HeadStep (.unfold (.fix k)) (subst0 k (.fix k))
+
+theorem HeadStep.toStep {t t' : Term} : HeadStep t t' → Step t t'
+  | .letSelfSubst k _ => .letSelfSubst _ k
+  | .beta k _ => .beta k _
+  | .betaLamTy a k _ => .betaLamTy a k _
+  | .betaLamTyAnnot a k _ => .betaLamTyAnnot a k _
+  | .unfoldFix k => .unfoldFix k
 
 /-- Typing context `Γ` storing variable types `vars` (`vars[0]` is `.var 0`) and
 definitional equations `eqs` in the current de Bruijn scope. -/
@@ -158,6 +209,8 @@ inductive DefEq : Ctx → Term → Term → Prop where
   | letSelfSubst {Γ : Ctx} (n k : Term) : DefEq Γ (.letSelf n k) (subst0 k n)
   | unfoldFix {Γ : Ctx} (k : Term) : DefEq Γ (.unfold (.fix k)) (subst0 k (.fix k))
   | annotDrop {Γ : Ctx} (m a : Term) : DefEq Γ (.annot m a) m
+  -- Note: `DefEq` inspects only `Γ.eqs` (shifting indices via `pushVar`) and never reads `Γ.vars`,
+  -- so `.univ` on untyped binders (`letSelf`, `lam`, `selfTy`, `fix`) serves purely to shift `Γ.eqs`.
   | congLetSelf {Γ : Ctx} {n₁ n₂ k₁ k₂ : Term} :
       DefEq Γ n₁ n₂ → DefEq (Γ.pushVar .univ) k₁ k₂ →
       DefEq Γ (.letSelf n₁ k₁) (.letSelf n₂ k₂)
@@ -259,67 +312,83 @@ private theorem check_var (Γ : Ctx) (i : Nat) (A : Term)
   refine .checkToSelf (.fromInfer (.var ?_) (.refl (shift 0 1 A)))
   simp [Ctx.pushVar, Ctx.lookupVar?, h]
 
-/-- Closed well-typed `letSelf` term:
-`a = (fix(_) => Type); self(u) -> a.@`
+/-- Closed well-typed `letSelf` term `a = (fix(_) => Type); self(u) -> a.@`
 (inside `self(u)`, `u` is `.var 0` and `a` is `.var 1`). -/
 def selfLetTerm : Term :=
   .letSelf (.fix .univ) (.selfTy (.unfold (.var 1)))
 
-/-- 1-step `letSelf`-reduct of `selfLetTerm`:
-`self(u) -> (fix(_) => Type).@`. -/
+/-- 1-step `letSelf`-reduct `self(u) -> (fix(_) => Type).@` of `selfLetTerm`. -/
 def selfLetReduct : Term :=
   .selfTy (.unfold (.fix .univ))
 
-theorem selfLetTerm_steps : Step selfLetTerm selfLetReduct :=
-  Step.letSelfSubst (.fix .univ) (.selfTy (.unfold (.var 1)))
+theorem selfLetTerm_headStep : HeadStep selfLetTerm selfLetReduct :=
+  .letSelfSubst (.selfTy (.unfold (.var 1))) (.fix .univ)
 
-theorem selfLetTerm_checks : Check .empty selfLetTerm .univ := by
-  apply Check.checkToSelf
-  apply CheckSelf.fromInferSelf
-  refine InferSelf.letSelf (A := .selfTy .univ) (B := .univ) ?_ ?_
-  · refine InferSelf.selfForm ?_ ?_
-    · exact check_var _ 1 .univ rfl
-    · apply Check.checkToSelf
-      have hVarA : Infer ((Ctx.empty.pushVar .univ |>.pushVar (.selfTy .univ) |>.pushVar (.var 1)).pushVar .univ)
-          (.var 2) (.selfTy .univ) :=
-        Infer.var rfl
-      exact CheckSelf.fromInfer (Infer.unfold hVarA) (.refl .univ)
-  · exact CheckSelf.fix (CheckSelf.fromInfer (Infer.univ _) (.refl .univ))
+theorem selfLetTerm_checks_in (Γ : Ctx) : Check Γ selfLetTerm .univ := by
+  refine .checkToSelf (.fromInferSelf (.letSelf (A := .selfTy .univ) (B := .univ) ?_ ?_))
+  · refine .selfForm (check_var _ 1 .univ rfl) (.checkToSelf ?_)
+    have hVarA : Infer ((Γ.pushVar .univ |>.pushVar (.selfTy .univ) |>.pushVar (.var 1)).pushVar .univ)
+        (.var 2) (.selfTy .univ) := .var rfl
+    exact .fromInfer (.unfold hVarA) (.refl .univ)
+  · exact .fix (.fromInfer (.univ _) (.refl .univ))
 
-/-- **Theorem 1 (`subject_reduction_fails_selfLet`)**:
-`selfLetTerm` is closed and checks against `Type`, steps in one `letSelf`
-substitution step to `selfLetReduct`, and `selfLetReduct` fails to check
-against `Type`. -/
+theorem selfLetTerm_checks : Check .empty selfLetTerm .univ :=
+  selfLetTerm_checks_in .empty
+
+theorem selfLetReduct_untypable_ctx {Γ : Ctx} (S : Term) {A : Term} :
+    ¬ CheckSelf Γ S selfLetReduct A
+  | .fromInfer hInf _ => nomatch hInf
+  | .fromInferSelf (.selfForm _ (.checkToSelf hBodyCS)) =>
+      match hBodyCS with
+      | .fromInferSelf hBodyIS => nomatch hBodyIS
+      | .fromInfer (.unfold hFixInf) _ => nomatch hFixInf
+
+theorem selfLetReduct_untypable_any_self (S : Term) :
+    ¬ CheckSelf .empty S selfLetReduct .univ :=
+  selfLetReduct_untypable_ctx S
+
+theorem selfLetReduct_untypable_check : ¬ Check .empty selfLetReduct .univ
+  | .checkToSelf hCS => selfLetReduct_untypable_ctx _ hCS
+
+/-- The same closed redex witnesses failure in every ambient context. Its reduct
+admits no classifier in either checking judgment, even with an arbitrary self. -/
+theorem subject_reduction_fails_selfLet_in_context (Γ : Ctx) :
+    Check Γ selfLetTerm .univ ∧ HeadStep selfLetTerm selfLetReduct ∧
+    (∀ A, ¬ Check Γ selfLetReduct A) ∧ (∀ S A, ¬ CheckSelf Γ S selfLetReduct A) :=
+  ⟨selfLetTerm_checks_in Γ, selfLetTerm_headStep,
+   fun _ (.checkToSelf h) => selfLetReduct_untypable_ctx _ h,
+   fun S _ => selfLetReduct_untypable_ctx S⟩
+
+/-- **Weak-Head / CBV Subject Reduction Failure (`subject_reduction_fails_selfLet_headStep`)**:
+`selfLetTerm` is closed and checks against `Type`, contracts in one strict outermost CBV
+`HeadStep` on a syntactic value (`fix(_) => Type`, with zero reduction under any binder)
+to `selfLetReduct`, and `selfLetReduct` fails to check against `Type` both standalone
+(`¬ Check`) and under every self `S` (`∀ S, ¬ CheckSelf`). -/
+theorem subject_reduction_fails_selfLet_headStep :
+    Check .empty selfLetTerm .univ ∧
+    HeadStep selfLetTerm selfLetReduct ∧
+    ¬ Check .empty selfLetReduct .univ ∧
+    (∀ S : Term, ¬ CheckSelf .empty S selfLetReduct .univ) :=
+  ⟨selfLetTerm_checks, selfLetTerm_headStep,
+   selfLetReduct_untypable_check, selfLetReduct_untypable_any_self⟩
+
+/-- **Corollary (`subject_reduction_fails_selfLet`)**:
+Small-step `Step` projection of `subject_reduction_fails_selfLet_headStep`. -/
 theorem subject_reduction_fails_selfLet :
     Check .empty selfLetTerm .univ ∧
     Step selfLetTerm selfLetReduct ∧
-    ¬ Check .empty selfLetReduct .univ := by
-  refine ⟨selfLetTerm_checks, selfLetTerm_steps, ?_⟩
-  intro hCheck
-  cases hCheck with
-  | checkToSelf hCS =>
-      cases hCS with
-      | fromInfer hInf _ => cases hInf
-      | fromInferSelf hIS =>
-          cases hIS with
-          | selfForm _ hBody =>
-              cases hBody with
-              | checkToSelf hBodyCS =>
-                  cases hBodyCS with
-                  | fromInferSelf hBodyIS => cases hBodyIS
-                  | fromInfer hBodyInf _ =>
-                      cases hBodyInf with
-                      | unfold hFixInf => cases hFixInf
+    ¬ Check .empty selfLetReduct .univ :=
+  let ⟨hChk, hHead, hUnchk, _⟩ := subject_reduction_fails_selfLet_headStep
+  ⟨hChk, hHead.toStep, hUnchk⟩
 
 /-! ### Theorem 3: Skolem Self Blocks Internal Unfolding (`self(x) -> x.@`) -/
 
 /-- Non-vacuity witness: when `x` has type `self(x) -> Type`, `x.@` checks against `Type`. -/
 theorem unfold_self_var_checks_when_self_typed :
-    Check (Ctx.empty.pushVar (.selfTy .univ)) (.unfold (.var 0)) .univ := by
-  apply Check.checkToSelf
+    Check (Ctx.empty.pushVar (.selfTy .univ)) (.unfold (.var 0)) .univ :=
   have hV : Infer ((Ctx.empty.pushVar (.selfTy .univ)).pushVar .univ) (.var 1) (.selfTy .univ) :=
-    Infer.var rfl
-  exact CheckSelf.fromInfer (Infer.unfold hV) (.refl .univ)
+    .var rfl
+  .checkToSelf (.fromInfer (.unfold hV) (.refl .univ))
 
 /-- **Theorem 3 (`skolem_self_blocks_internal_unfold`)**:
 Even though `x.@` checks against `Type` when `x : self(x) -> Type`, checking
@@ -330,24 +399,20 @@ theorem skolem_self_blocks_internal_unfold :
     Check (Ctx.empty.pushVar (.selfTy .univ)) (.unfold (.var 0)) .univ ∧
     ¬ Check .empty (.selfTy (.unfold (.var 0))) .univ := by
   refine ⟨unfold_self_var_checks_when_self_typed, ?_⟩
-  intro hCheck
-  cases hCheck with
-  | checkToSelf hCS =>
-      cases hCS with
-      | fromInfer hInf _ => cases hInf
-      | fromInferSelf hIS =>
-          cases hIS with
-          | selfForm _ hBody =>
-              cases hBody with
-              | checkToSelf hBodyCS =>
-                  cases hBodyCS with
-                  | fromInferSelf hBodyIS => cases hBodyIS
-                  | fromInfer hBodyInf _ =>
-                      cases hBodyInf with
-                      | unfold hVarInf =>
-                          cases hVarInf with
-                          | var hLookup =>
-                              simp [Ctx.pushVar, Ctx.empty, Ctx.lookupVar?, shift] at hLookup
+  rintro ⟨hCS⟩
+  cases hCS with
+  | fromInfer hInf _ => cases hInf
+  | fromInferSelf hIS =>
+      cases hIS with
+      | selfForm _ hBody =>
+          rcases hBody with ⟨hBodyCS⟩
+          cases hBodyCS with
+          | fromInferSelf hBodyIS => cases hBodyIS
+          | fromInfer hBodyInf _ =>
+              cases hBodyInf with
+              | unfold hVar =>
+                  cases hVar with
+                  | var hLookup => cases hLookup
 
 /-! ### Confluence via Takahashi Complete Developments (for Dec 1 Conversion) -/
 
@@ -373,18 +438,11 @@ theorem eraseAnnot_shift (c amt : Nat) (t : Term) :
     eraseAnnot (shift c amt t) = shift c amt (eraseAnnot t) := by
   induction t generalizing c with
   | univ | refl => rfl
-  | var i =>
-      by_cases h : i < c <;> simp [shift, eraseAnnot, h]
-  | letSelf n k ihn ihk => simp [shift, eraseAnnot, ihn, ihk]
-  | pi a b iha ihb => simp [shift, eraseAnnot, iha, ihb]
-  | lam k ihk => simp [shift, eraseAnnot, ihk]
-  | app m n ihm ihn => simp [shift, eraseAnnot, ihm, ihn]
-  | selfTy b ihb => simp [shift, eraseAnnot, ihb]
-  | fix k ihk => simp [shift, eraseAnnot, ihk]
-  | unfold m ihm => simp [shift, eraseAnnot, ihm]
-  | annot m _ ihm _ => simp [shift, eraseAnnot, ihm]
-  | lamTy _ k _ ihk => simp [shift, eraseAnnot, ihk]
-  | idTy x y ihx ihy => simp [shift, eraseAnnot, ihx, ihy]
+  | var i => by_cases h : i < c <;> simp [shift, eraseAnnot, h]
+  | letSelf _ _ ih₁ ih₂ | pi _ _ ih₁ ih₂ | app _ _ ih₁ ih₂ | idTy _ _ ih₁ ih₂ =>
+      simp [shift, eraseAnnot, ih₁, ih₂]
+  | lam _ ih | selfTy _ ih | fix _ ih | unfold _ ih | annot _ _ ih _ | lamTy _ _ _ ih =>
+      simp [shift, eraseAnnot, ih]
 
 theorem eraseAnnot_substAt (idx : Nat) (s t : Term) :
     eraseAnnot (substAt idx s t) = substAt idx (eraseAnnot s) (eraseAnnot t) := by
@@ -395,16 +453,14 @@ theorem eraseAnnot_substAt (idx : Nat) (s t : Term) :
       split
       · rfl
       · split <;> rfl
-  | letSelf n k ihn ihk => simp [substAt, eraseAnnot, ihn, ihk, eraseAnnot_shift]
-  | pi a b iha ihb => simp [substAt, eraseAnnot, iha, ihb, eraseAnnot_shift]
-  | lam k ihk => simp [substAt, eraseAnnot, ihk, eraseAnnot_shift]
-  | app m n ihm ihn => simp [substAt, eraseAnnot, ihm, ihn]
-  | selfTy b ihb => simp [substAt, eraseAnnot, ihb, eraseAnnot_shift]
-  | fix k ihk => simp [substAt, eraseAnnot, ihk, eraseAnnot_shift]
-  | unfold m ihm => simp [substAt, eraseAnnot, ihm]
-  | annot m _ ihm _ => simp [substAt, eraseAnnot, ihm]
-  | lamTy _ k _ ihk => simp [substAt, eraseAnnot, ihk, eraseAnnot_shift]
-  | idTy x y ihx ihy => simp [substAt, eraseAnnot, ihx, ihy]
+  | letSelf _ _ ih₁ ih₂ | pi _ _ ih₁ ih₂ =>
+      simp [substAt, eraseAnnot, ih₁, ih₂, eraseAnnot_shift]
+  | app _ _ ih₁ ih₂ | idTy _ _ ih₁ ih₂ =>
+      simp [substAt, eraseAnnot, ih₁, ih₂]
+  | lam _ ih | selfTy _ ih | fix _ ih | lamTy _ _ _ ih =>
+      simp [substAt, eraseAnnot, ih, eraseAnnot_shift]
+  | unfold _ ih | annot _ _ ih _ =>
+      simp [substAt, eraseAnnot, ih]
 
 theorem shift_shift {c₁ c₂ d₁ d₂ : Nat} (h : c₁ ≤ c₂) (t : Term) :
     shift c₁ d₁ (shift c₂ d₂ t) = shift (c₂ + d₁) d₂ (shift c₁ d₁ t) := by
@@ -412,44 +468,24 @@ theorem shift_shift {c₁ c₂ d₁ d₂ : Nat} (h : c₁ ≤ c₂) (t : Term) :
   | univ | refl => rfl
   | var i =>
       by_cases h1 : i < c₁
-      · have h2 : i < c₂ := Nat.lt_of_lt_of_le h1 h
-        have h3 : i < c₂ + d₁ := by omega
-        simp [shift, h1, h2, h3]
+      · simp [shift, h1, Nat.lt_of_lt_of_le h1 h, show i < c₂ + d₁ by omega]
       · by_cases h2 : i < c₂
-        · have h3 : i + d₁ < c₂ + d₁ := by omega
-          simp [shift, h1, h2, h3]
-        · have h3 : ¬ (i + d₂ < c₁) := by omega
-          have h4 : ¬ (i + d₁ < c₂ + d₁) := by omega
-          have h5 : i + d₂ + d₁ = i + d₁ + d₂ := by omega
-          simp [shift, h1, h2, h3, h4, h5]
-  | letSelf n k ihn ihk =>
-      have h' : c₁ + 1 ≤ c₂ + 1 := by omega
-      have heq : c₂ + 1 + d₁ = c₂ + d₁ + 1 := by omega
-      simp [shift, ihn h, ihk h', heq]
-  | pi a b iha ihb =>
-      have h' : c₁ + 1 ≤ c₂ + 1 := by omega
-      have heq : c₂ + 1 + d₁ = c₂ + d₁ + 1 := by omega
-      simp [shift, iha h, ihb h', heq]
-  | lam k ihk =>
-      have h' : c₁ + 1 ≤ c₂ + 1 := by omega
-      have heq : c₂ + 1 + d₁ = c₂ + d₁ + 1 := by omega
-      simp [shift, ihk h', heq]
-  | app m n ihm ihn => simp [shift, ihm h, ihn h]
-  | selfTy b ihb =>
-      have h' : c₁ + 1 ≤ c₂ + 1 := by omega
-      have heq : c₂ + 1 + d₁ = c₂ + d₁ + 1 := by omega
-      simp [shift, ihb h', heq]
-  | fix k ihk =>
-      have h' : c₁ + 1 ≤ c₂ + 1 := by omega
-      have heq : c₂ + 1 + d₁ = c₂ + d₁ + 1 := by omega
-      simp [shift, ihk h', heq]
-  | unfold m ihm => simp [shift, ihm h]
-  | annot m a ihm iha => simp [shift, ihm h, iha h]
-  | lamTy a k iha ihk =>
-      have h' : c₁ + 1 ≤ c₂ + 1 := by omega
-      have heq : c₂ + 1 + d₁ = c₂ + d₁ + 1 := by omega
-      simp [shift, iha h, ihk h', heq]
-  | idTy x y ihx ihy => simp [shift, ihx h, ihy h]
+        · simp [shift, h1, h2, show i + d₁ < c₂ + d₁ by omega]
+        · simp [shift, h1, h2, show ¬ (i + d₂ < c₁) by omega,
+            show ¬ (i + d₁ < c₂ + d₁) by omega, show i + d₂ + d₁ = i + d₁ + d₂ by omega]
+  | letSelf _ _ ih₁ ih₂ | pi _ _ ih₁ ih₂ | lamTy _ _ ih₁ ih₂ =>
+      simp [shift, ih₁ h, ih₂ (show c₁ + 1 ≤ c₂ + 1 by omega), show c₂ + 1 + d₁ = c₂ + d₁ + 1 by omega]
+  | lam _ ih | selfTy _ ih | fix _ ih =>
+      simp [shift, ih (show c₁ + 1 ≤ c₂ + 1 by omega), show c₂ + 1 + d₁ = c₂ + d₁ + 1 by omega]
+  | app _ _ ih₁ ih₂ | annot _ _ ih₁ ih₂ | idTy _ _ ih₁ ih₂ =>
+      simp [shift, ih₁ h, ih₂ h]
+  | unfold _ ih =>
+      simp [shift, ih h]
+
+private theorem nat_beq_self (n : Nat) : (n == n) = true := Nat.beq_refl n
+
+private theorem nat_beq_false_of_ne {a b : Nat} (h : a ≠ b) : (a == b) = false :=
+  Bool.eq_false_iff.mpr (fun eq => h (Nat.eq_of_beq_eq_true eq))
 
 theorem shift_substAt_le {c idx : Nat} (h : c ≤ idx) (s t : Term) :
     shift c 1 (substAt idx s t) = substAt (idx + 1) (shift c 1 s) (shift c 1 t) := by
@@ -457,59 +493,24 @@ theorem shift_substAt_le {c idx : Nat} (h : c ≤ idx) (s t : Term) :
   | univ | refl => rfl
   | var i =>
       by_cases h1 : i < c
-      · have h2 : i < idx := Nat.lt_of_lt_of_le h1 h
-        have h3 : i < idx + 1 := by omega
-        simp [substAt, shift, h1, h2, h3]
+      · simp [substAt, shift, h1, Nat.lt_of_lt_of_le h1 h, show i < idx + 1 by omega]
       · by_cases h2 : i < idx
-        · have h3 : i + 1 < idx + 1 := by omega
-          simp [substAt, shift, h1, h2, h3]
+        · simp [substAt, shift, h1, h2, show i + 1 < idx + 1 by omega]
         · by_cases hEq : i == idx
-          · have hi : i = idx := LawfulBEq.eq_of_beq hEq
-            subst hi
-            have hn1 : ¬ (i + 1 < i + 1) := Nat.lt_irrefl (i + 1)
-            simp [substAt, shift, h1, h2, hn1]
-          · have hgt : idx < i := by
-              have hne : i ≠ idx := fun he => hEq (beq_iff_eq.mpr he)
-              omega
-            have h4 : ¬ (i + 1 < idx + 1) := by omega
-            have h5 : (i + 1 == idx + 1) = false := beq_false_of_ne (by omega)
-            have h6 : ¬ (i - 1 < c) := by omega
-            have h7 : i - 1 + 1 = i := by omega
-            simp [substAt, shift, h1, h2, hEq, h4, h5, h6, h7]
-  | letSelf n k ihn ihk =>
-      have h' : c + 1 ≤ idx + 1 := by omega
-      have hs : shift 0 1 (shift c 1 s) = shift (c + 1) 1 (shift 0 1 s) :=
-        shift_shift (Nat.zero_le c) s
-      simp [substAt, shift, ihn h, ihk h', hs]
-  | pi a b iha ihb =>
-      have h' : c + 1 ≤ idx + 1 := by omega
-      have hs : shift 0 1 (shift c 1 s) = shift (c + 1) 1 (shift 0 1 s) :=
-        shift_shift (Nat.zero_le c) s
-      simp [substAt, shift, iha h, ihb h', hs]
-  | lam k ihk =>
-      have h' : c + 1 ≤ idx + 1 := by omega
-      have hs : shift 0 1 (shift c 1 s) = shift (c + 1) 1 (shift 0 1 s) :=
-        shift_shift (Nat.zero_le c) s
-      simp [substAt, shift, ihk h', hs]
-  | app m n ihm ihn => simp [substAt, shift, ihm h, ihn h]
-  | selfTy b ihb =>
-      have h' : c + 1 ≤ idx + 1 := by omega
-      have hs : shift 0 1 (shift c 1 s) = shift (c + 1) 1 (shift 0 1 s) :=
-        shift_shift (Nat.zero_le c) s
-      simp [substAt, shift, ihb h', hs]
-  | fix k ihk =>
-      have h' : c + 1 ≤ idx + 1 := by omega
-      have hs : shift 0 1 (shift c 1 s) = shift (c + 1) 1 (shift 0 1 s) :=
-        shift_shift (Nat.zero_le c) s
-      simp [substAt, shift, ihk h', hs]
-  | unfold m ihm => simp [substAt, shift, ihm h]
-  | annot m a ihm iha => simp [substAt, shift, ihm h, iha h]
-  | lamTy a k iha ihk =>
-      have h' : c + 1 ≤ idx + 1 := by omega
-      have hs : shift 0 1 (shift c 1 s) = shift (c + 1) 1 (shift 0 1 s) :=
-        shift_shift (Nat.zero_le c) s
-      simp [substAt, shift, iha h, ihk h', hs]
-  | idTy x y ihx ihy => simp [substAt, shift, ihx h, ihy h]
+          · obtain rfl := Nat.eq_of_beq_eq_true hEq
+            simp only [substAt, shift, h1, h2, Nat.lt_irrefl, nat_beq_self, ite_true, ite_false]
+          · have hne : i ≠ idx := fun he => by subst he; exact hEq (Nat.beq_refl i)
+            simp [substAt, shift, h1, h2, hEq, show ¬ (i + 1 < idx + 1) by omega,
+              nat_beq_false_of_ne (show i + 1 ≠ idx + 1 by omega),
+              show ¬ (i - 1 < c) by omega, show i - 1 + 1 = i by omega]
+  | letSelf _ _ ih₁ ih₂ | pi _ _ ih₁ ih₂ | lamTy _ _ ih₁ ih₂ =>
+      simp [substAt, shift, ih₁ h, ih₂ (show c + 1 ≤ idx + 1 by omega), shift_shift (Nat.zero_le c) s]
+  | lam _ ih | selfTy _ ih | fix _ ih =>
+      simp [substAt, shift, ih (show c + 1 ≤ idx + 1 by omega), shift_shift (Nat.zero_le c) s]
+  | app _ _ ih₁ ih₂ | annot _ _ ih₁ ih₂ | idTy _ _ ih₁ ih₂ =>
+      simp [substAt, shift, ih₁ h, ih₂ h]
+  | unfold _ ih =>
+      simp [substAt, shift, ih h]
 
 theorem shift_substAt_ge {idx c : Nat} (h : idx ≤ c) (s t : Term) :
     shift c 1 (substAt idx s t) = substAt idx (shift c 1 s) (shift (c + 1) 1 t) := by
@@ -517,59 +518,24 @@ theorem shift_substAt_ge {idx c : Nat} (h : idx ≤ c) (s t : Term) :
   | univ | refl => rfl
   | var i =>
       by_cases h1 : i < idx
-      · have h2 : i < c + 1 := by omega
-        have h3 : i < c := Nat.lt_of_lt_of_le h1 h
-        simp [substAt, shift, h1, h2, h3]
+      · simp [substAt, shift, h1, show i < c + 1 by omega, Nat.lt_of_lt_of_le h1 h]
       · by_cases hEq : i == idx
-        · have hi : i = idx := LawfulBEq.eq_of_beq hEq
-          subst hi
-          have h2 : i < c + 1 := by omega
-          simp [substAt, shift, h1, h2]
-        · have hgt : idx < i := by
-            have hne : i ≠ idx := fun he => hEq (beq_iff_eq.mpr he)
-            omega
+        · obtain rfl := Nat.eq_of_beq_eq_true hEq
+          simp only [substAt, shift, h1, show i < c + 1 by omega, nat_beq_self, ite_true, ite_false]
+        · have hne : i ≠ idx := fun he => by subst he; exact hEq (Nat.beq_refl i)
           by_cases h2 : i < c + 1
-          · have h3 : i - 1 < c := by omega
-            simp [substAt, shift, h1, hEq, h2, h3]
-          · have h3 : ¬ (i + 1 < idx) := by omega
-            have h4 : (i + 1 == idx) = false := beq_false_of_ne (by omega)
-            have h5 : ¬ (i - 1 < c) := by omega
-            have h6 : i - 1 + 1 = i := by omega
-            simp [substAt, shift, h1, hEq, h2, h3, h4, h5, h6]
-  | letSelf n k ihn ihk =>
-      have h' : idx + 1 ≤ c + 1 := by omega
-      have hs : shift 0 1 (shift c 1 s) = shift (c + 1) 1 (shift 0 1 s) :=
-        shift_shift (Nat.zero_le c) s
-      simp [substAt, shift, ihn h, ihk h', hs]
-  | pi a b iha ihb =>
-      have h' : idx + 1 ≤ c + 1 := by omega
-      have hs : shift 0 1 (shift c 1 s) = shift (c + 1) 1 (shift 0 1 s) :=
-        shift_shift (Nat.zero_le c) s
-      simp [substAt, shift, iha h, ihb h', hs]
-  | lam k ihk =>
-      have h' : idx + 1 ≤ c + 1 := by omega
-      have hs : shift 0 1 (shift c 1 s) = shift (c + 1) 1 (shift 0 1 s) :=
-        shift_shift (Nat.zero_le c) s
-      simp [substAt, shift, ihk h', hs]
-  | app m n ihm ihn => simp [substAt, shift, ihm h, ihn h]
-  | selfTy b ihb =>
-      have h' : idx + 1 ≤ c + 1 := by omega
-      have hs : shift 0 1 (shift c 1 s) = shift (c + 1) 1 (shift 0 1 s) :=
-        shift_shift (Nat.zero_le c) s
-      simp [substAt, shift, ihb h', hs]
-  | fix k ihk =>
-      have h' : idx + 1 ≤ c + 1 := by omega
-      have hs : shift 0 1 (shift c 1 s) = shift (c + 1) 1 (shift 0 1 s) :=
-        shift_shift (Nat.zero_le c) s
-      simp [substAt, shift, ihk h', hs]
-  | unfold m ihm => simp [substAt, shift, ihm h]
-  | annot m a ihm iha => simp [substAt, shift, ihm h, iha h]
-  | lamTy a k iha ihk =>
-      have h' : idx + 1 ≤ c + 1 := by omega
-      have hs : shift 0 1 (shift c 1 s) = shift (c + 1) 1 (shift 0 1 s) :=
-        shift_shift (Nat.zero_le c) s
-      simp [substAt, shift, iha h, ihk h', hs]
-  | idTy x y ihx ihy => simp [substAt, shift, ihx h, ihy h]
+          · simp [substAt, shift, h1, hEq, h2, show i - 1 < c by omega]
+          · simp [substAt, shift, h1, hEq, h2, show ¬ (i + 1 < idx) by omega,
+              nat_beq_false_of_ne (show i + 1 ≠ idx by omega),
+              show ¬ (i - 1 < c) by omega, show i - 1 + 1 = i by omega]
+  | letSelf _ _ ih₁ ih₂ | pi _ _ ih₁ ih₂ | lamTy _ _ ih₁ ih₂ =>
+      simp [substAt, shift, ih₁ h, ih₂ (show idx + 1 ≤ c + 1 by omega), shift_shift (Nat.zero_le c) s]
+  | lam _ ih | selfTy _ ih | fix _ ih =>
+      simp [substAt, shift, ih (show idx + 1 ≤ c + 1 by omega), shift_shift (Nat.zero_le c) s]
+  | app _ _ ih₁ ih₂ | annot _ _ ih₁ ih₂ | idTy _ _ ih₁ ih₂ =>
+      simp [substAt, shift, ih₁ h, ih₂ h]
+  | unfold _ ih =>
+      simp [substAt, shift, ih h]
 
 theorem substAt_shift_cancel (idx : Nat) (r u : Term) :
     substAt idx r (shift idx 1 u) = u := by
@@ -579,19 +545,13 @@ theorem substAt_shift_cancel (idx : Nat) (r u : Term) :
       simp only [shift]
       by_cases hm : m < idx
       · simp [hm, substAt]
-      · have h1 : ¬ (m + 1 < idx) := by omega
-        have h2 : (m + 1 == idx) = false := beq_false_of_ne (by omega)
-        simp [hm, substAt, h1, h2]
-  | letSelf n k ihn ihk => simp [shift, substAt, ihn, ihk]
-  | pi a b iha ihb => simp [shift, substAt, iha, ihb]
-  | lam k ihk => simp [shift, substAt, ihk]
-  | app m n ihm ihn => simp [shift, substAt, ihm, ihn]
-  | selfTy b ihb => simp [shift, substAt, ihb]
-  | fix k ihk => simp [shift, substAt, ihk]
-  | unfold m ihm => simp [shift, substAt, ihm]
-  | annot m a ihm iha => simp [shift, substAt, ihm, iha]
-  | lamTy a k iha ihk => simp [shift, substAt, iha, ihk]
-  | idTy x y ihx ihy => simp [shift, substAt, ihx, ihy]
+      · simp [hm, substAt, show ¬ (m + 1 < idx) by omega,
+          nat_beq_false_of_ne (show m + 1 ≠ idx by omega)]
+  | letSelf _ _ ih₁ ih₂ | pi _ _ ih₁ ih₂ | app _ _ ih₁ ih₂
+  | annot _ _ ih₁ ih₂ | lamTy _ _ ih₁ ih₂ | idTy _ _ ih₁ ih₂ =>
+      simp [shift, substAt, ih₁, ih₂]
+  | lam _ ih | selfTy _ ih | fix _ ih | unfold _ ih =>
+      simp [shift, substAt, ih]
 
 theorem substAt_substAt {i j : Nat} (h : i ≤ j) (u s t : Term) :
     substAt j u (substAt i s t) =
@@ -601,81 +561,33 @@ theorem substAt_substAt {i j : Nat} (h : i ≤ j) (u s t : Term) :
   | var k =>
       simp only [substAt]
       by_cases hki : k < i
-      · have hkj : k < j := Nat.lt_of_lt_of_le hki h
-        have hkj1 : k < j + 1 := by omega
-        simp [hki, hkj, hkj1, substAt]
+      · simp [hki, Nat.lt_of_lt_of_le hki h, show k < j + 1 by omega, substAt]
       · by_cases hkEqI : k == i
-        · have heq : k = i := LawfulBEq.eq_of_beq hkEqI
-          subst heq
-          have hij1 : k < j + 1 := by omega
-          simp [hki, hij1, substAt]
-        · have hkgtI : i < k := by
-            have hne : k ≠ i := fun he => hkEqI (beq_iff_eq.mpr he)
-            omega
+        · obtain rfl := Nat.eq_of_beq_eq_true hkEqI
+          simp only [hki, show k < j + 1 by omega, substAt, nat_beq_self, ite_true, ite_false]
+        · have hneI : k ≠ i := fun he => by subst he; exact hkEqI (Nat.beq_refl k)
           by_cases hkj1 : k < j + 1
-          · have hkm1 : k - 1 < j := by omega
-            simp [hki, hkEqI, hkj1, substAt, hkm1]
+          · simp [hki, hkEqI, hkj1, substAt, show k - 1 < j by omega]
           · by_cases hkEqJ1 : k == j + 1
-            · have heq : k = j + 1 := LawfulBEq.eq_of_beq hkEqJ1
-              subst heq
-              have hnj : ¬ (j < j) := Nat.lt_irrefl j
-              simp [substAt, hki, hkEqI, hkj1, hnj, substAt_shift_cancel]
-            · have hkgtJ1 : j + 1 < k := by
-                have hne : k ≠ j + 1 := fun he => hkEqJ1 (beq_iff_eq.mpr he)
-                omega
-              have h1 : ¬ (k - 1 < j) := by omega
-              have h2 : (k - 1 == j) = false := beq_false_of_ne (by omega)
-              have h3 : ¬ (k - 1 < i) := by omega
-              have h4 : (k - 1 == i) = false := beq_false_of_ne (by omega)
-              simp [hki, hkEqI, hkj1, hkEqJ1, substAt, h1, h2, h3, h4]
-  | letSelf n k ihn ihk =>
-      have h' : i + 1 ≤ j + 1 := by omega
-      have hs : shift 0 1 (substAt j u s) = substAt (j + 1) (shift 0 1 u) (shift 0 1 s) :=
-        shift_substAt_le (Nat.zero_le j) u s
-      have hu : shift 0 1 (shift i 1 u) = shift (i + 1) 1 (shift 0 1 u) :=
-        shift_shift (Nat.zero_le i) u
-      simp [substAt, ihn h, ihk h', hs, hu]
-  | pi a b iha ihb =>
-      have h' : i + 1 ≤ j + 1 := by omega
-      have hs : shift 0 1 (substAt j u s) = substAt (j + 1) (shift 0 1 u) (shift 0 1 s) :=
-        shift_substAt_le (Nat.zero_le j) u s
-      have hu : shift 0 1 (shift i 1 u) = shift (i + 1) 1 (shift 0 1 u) :=
-        shift_shift (Nat.zero_le i) u
-      simp [substAt, iha h, ihb h', hs, hu]
-  | lam k ihk =>
-      have h' : i + 1 ≤ j + 1 := by omega
-      have hs : shift 0 1 (substAt j u s) = substAt (j + 1) (shift 0 1 u) (shift 0 1 s) :=
-        shift_substAt_le (Nat.zero_le j) u s
-      have hu : shift 0 1 (shift i 1 u) = shift (i + 1) 1 (shift 0 1 u) :=
-        shift_shift (Nat.zero_le i) u
-      simp [substAt, ihk h', hs, hu]
-  | app m n ihm ihn => simp [substAt, ihm h, ihn h]
-  | selfTy b ihb =>
-      have h' : i + 1 ≤ j + 1 := by omega
-      have hs : shift 0 1 (substAt j u s) = substAt (j + 1) (shift 0 1 u) (shift 0 1 s) :=
-        shift_substAt_le (Nat.zero_le j) u s
-      have hu : shift 0 1 (shift i 1 u) = shift (i + 1) 1 (shift 0 1 u) :=
-        shift_shift (Nat.zero_le i) u
-      simp [substAt, ihb h', hs, hu]
-  | fix k ihk =>
-      have h' : i + 1 ≤ j + 1 := by omega
-      have hs : shift 0 1 (substAt j u s) = substAt (j + 1) (shift 0 1 u) (shift 0 1 s) :=
-        shift_substAt_le (Nat.zero_le j) u s
-      have hu : shift 0 1 (shift i 1 u) = shift (i + 1) 1 (shift 0 1 u) :=
-        shift_shift (Nat.zero_le i) u
-      simp [substAt, ihk h', hs, hu]
-  | unfold m ihm => simp [substAt, ihm h]
-  | annot m a ihm iha => simp [substAt, ihm h, iha h]
-  | lamTy a k iha ihk =>
-      have h' : i + 1 ≤ j + 1 := by omega
-      have hs : shift 0 1 (substAt j u s) = substAt (j + 1) (shift 0 1 u) (shift 0 1 s) :=
-        shift_substAt_le (Nat.zero_le j) u s
-      have hu : shift 0 1 (shift i 1 u) = shift (i + 1) 1 (shift 0 1 u) :=
-        shift_shift (Nat.zero_le i) u
-      simp [substAt, iha h, ihk h', hs, hu]
-  | idTy x y ihx ihy => simp [substAt, ihx h, ihy h]
+            · obtain rfl := Nat.eq_of_beq_eq_true hkEqJ1
+              simp only [hki, hkEqI, hkj1, nat_beq_self, Bool.false_eq_true, ite_true, ite_false,
+                Nat.add_sub_cancel, substAt, Nat.lt_irrefl, substAt_shift_cancel]
+            · have hneJ : k ≠ j + 1 := fun he => by subst he; exact hkEqJ1 (Nat.beq_refl (j + 1))
+              simp [hki, hkEqI, hkj1, hkEqJ1, substAt, show ¬ (k - 1 < j) by omega,
+                nat_beq_false_of_ne (show k - 1 ≠ j by omega),
+                show ¬ (k - 1 < i) by omega, nat_beq_false_of_ne (show k - 1 ≠ i by omega)]
+  | letSelf _ _ ih₁ ih₂ | pi _ _ ih₁ ih₂ | lamTy _ _ ih₁ ih₂ =>
+      simp [substAt, ih₁ h, ih₂ (show i + 1 ≤ j + 1 by omega),
+        shift_substAt_le (Nat.zero_le j) u s, shift_shift (Nat.zero_le i) u]
+  | lam _ ih | selfTy _ ih | fix _ ih =>
+      simp [substAt, ih (show i + 1 ≤ j + 1 by omega),
+        shift_substAt_le (Nat.zero_le j) u s, shift_shift (Nat.zero_le i) u]
+  | app _ _ ih₁ ih₂ | annot _ _ ih₁ ih₂ | idTy _ _ ih₁ ih₂ =>
+      simp [substAt, ih₁ h, ih₂ h]
+  | unfold _ ih =>
+      simp [substAt, ih h]
 
-/-- Tait–Martin-Löf parallel reduction on annotation-erased terms. -/
+/-- Tait–Martin-Löf parallel reduction on terms. -/
 inductive ParRed : Term → Term → Prop where
   | univ : ParRed .univ .univ
   | refl : ParRed .refl .refl
@@ -707,42 +619,41 @@ inductive ParRed : Term → Term → Prop where
   | idTy {x x' y y' : Term} :
       ParRed x x' → ParRed y y' → ParRed (.idTy x y) (.idTy x' y')
 
-theorem ParRed.rfl (t : Term) : ParRed t t := by
-  induction t with
-  | univ => exact .univ
-  | refl => exact .refl
-  | var i => exact .var i
-  | letSelf _ _ ihn ihk => exact .letSelf ihn ihk
-  | pi _ _ iha ihb => exact .pi iha ihb
-  | lam _ ihk => exact .lam ihk
-  | app _ _ ihm ihn => exact .app ihm ihn
-  | selfTy _ ihb => exact .selfTy ihb
-  | fix _ ihk => exact .fix ihk
-  | unfold _ ihm => exact .unfold ihm
-  | annot _ _ ihm iha => exact .annot ihm iha
-  | lamTy _ _ iha ihk => exact .lamTy iha ihk
-  | idTy _ _ ihx ihy => exact .idTy ihx ihy
+theorem ParRed.rfl : (t : Term) → ParRed t t
+  | .univ => .univ
+  | .refl => .refl
+  | .var i => .var i
+  | .letSelf n k => .letSelf (.rfl n) (.rfl k)
+  | .pi a b => .pi (.rfl a) (.rfl b)
+  | .lam k => .lam (.rfl k)
+  | .app m n => .app (.rfl m) (.rfl n)
+  | .selfTy b => .selfTy (.rfl b)
+  | .fix k => .fix (.rfl k)
+  | .unfold m => .unfold (.rfl m)
+  | .annot m a => .annot (.rfl m) (.rfl a)
+  | .lamTy a k => .lamTy (.rfl a) (.rfl k)
+  | .idTy x y => .idTy (.rfl x) (.rfl y)
 
 theorem ParRed.shift1 {t t' : Term} (c : Nat) (h : ParRed t t') :
     ParRed (shift c 1 t) (shift c 1 t') := by
   induction h generalizing c with
   | univ => exact .univ
   | refl => exact .refl
-  | var i => simp only [shift]; split <;> exact .var _
+  | var _ => simp only [shift]; split <;> exact .var _
   | letSelf _ _ ihn ihk => exact .letSelf (ihn c) (ihk (c + 1))
-  | @letSelfBeta n n' k k' _ _ ihn ihk =>
+  | letSelfBeta _ _ ihn ihk =>
       simp only [shift, subst0, shift_substAt_ge (Nat.zero_le c)]
       exact .letSelfBeta (ihn c) (ihk (c + 1))
   | pi _ _ iha ihb => exact .pi (iha c) (ihb (c + 1))
   | lam _ ihk => exact .lam (ihk (c + 1))
   | app _ _ ihm ihn => exact .app (ihm c) (ihn c)
-  | @appBeta k k' n n' _ _ ihk ihn =>
+  | appBeta _ _ ihk ihn =>
       simp only [shift, subst0, shift_substAt_ge (Nat.zero_le c)]
       exact .appBeta (ihk (c + 1)) (ihn c)
   | selfTy _ ihb => exact .selfTy (ihb (c + 1))
   | fix _ ihk => exact .fix (ihk (c + 1))
   | unfold _ ihm => exact .unfold (ihm c)
-  | @unfoldBeta k k' _ ihk =>
+  | unfoldBeta _ ihk =>
       simp only [shift, subst0, shift_substAt_ge (Nat.zero_le c)]
       exact .unfoldBeta (ihk (c + 1))
   | annot _ _ ihm iha => exact .annot (ihm c) (iha c)
@@ -761,35 +672,25 @@ theorem ParRed.subst {t t' s s' : Term} (idx : Nat) (ht : ParRed t t') (hs : Par
       · split
         · exact hs
         · exact .var (i - 1)
-  | letSelf _ _ ihn ihk =>
-      exact .letSelf (ihn idx hs) (ihk (idx + 1) (hs.shift1 0))
-  | @letSelfBeta n n' k k' _ _ ihn ihk =>
+  | letSelf _ _ ihn ihk => exact .letSelf (ihn idx hs) (ihk (idx + 1) (hs.shift1 0))
+  | letSelfBeta _ _ ihn ihk =>
       simp only [subst0, substAt_substAt (Nat.zero_le idx), substAt]
       exact .letSelfBeta (ihn idx hs) (ihk (idx + 1) (hs.shift1 0))
-  | pi _ _ iha ihb =>
-      exact .pi (iha idx hs) (ihb (idx + 1) (hs.shift1 0))
-  | lam _ ihk =>
-      exact .lam (ihk (idx + 1) (hs.shift1 0))
-  | app _ _ ihm ihn =>
-      exact .app (ihm idx hs) (ihn idx hs)
-  | @appBeta k k' n n' _ _ ihk ihn =>
+  | pi _ _ iha ihb => exact .pi (iha idx hs) (ihb (idx + 1) (hs.shift1 0))
+  | lam _ ihk => exact .lam (ihk (idx + 1) (hs.shift1 0))
+  | app _ _ ihm ihn => exact .app (ihm idx hs) (ihn idx hs)
+  | appBeta _ _ ihk ihn =>
       simp only [subst0, substAt_substAt (Nat.zero_le idx), substAt]
       exact .appBeta (ihk (idx + 1) (hs.shift1 0)) (ihn idx hs)
-  | selfTy _ ihb =>
-      exact .selfTy (ihb (idx + 1) (hs.shift1 0))
-  | fix _ ihk =>
-      exact .fix (ihk (idx + 1) (hs.shift1 0))
-  | unfold _ ihm =>
-      exact .unfold (ihm idx hs)
-  | @unfoldBeta k k' _ ihk =>
+  | selfTy _ ihb => exact .selfTy (ihb (idx + 1) (hs.shift1 0))
+  | fix _ ihk => exact .fix (ihk (idx + 1) (hs.shift1 0))
+  | unfold _ ihm => exact .unfold (ihm idx hs)
+  | unfoldBeta _ ihk =>
       simp only [subst0, substAt_substAt (Nat.zero_le idx), substAt]
       exact .unfoldBeta (ihk (idx + 1) (hs.shift1 0))
-  | annot _ _ ihm iha =>
-      exact .annot (ihm idx hs) (iha idx hs)
-  | lamTy _ _ iha ihk =>
-      exact .lamTy (iha idx hs) (ihk (idx + 1) (hs.shift1 0))
-  | idTy _ _ ihx ihy =>
-      exact .idTy (ihx idx hs) (ihy idx hs)
+  | annot _ _ ihm iha => exact .annot (ihm idx hs) (iha idx hs)
+  | lamTy _ _ iha ihk => exact .lamTy (iha idx hs) (ihk (idx + 1) (hs.shift1 0))
+  | idTy _ _ ihx ihy => exact .idTy (ihx idx hs) (ihy idx hs)
 
 /-- Takahashi complete development contracting all redexes in parallel. -/
 def cd : Term → Term
@@ -818,22 +719,22 @@ theorem ParRed.triangle {t t' : Term} (h : ParRed t t') : ParRed t' (cd t) := by
   | letSelfBeta _ _ ihn ihk => exact ParRed.subst 0 ihk ihn
   | pi _ _ iha ihb => exact .pi iha ihb
   | lam _ ihk => exact .lam ihk
-  | @app m m' n n' hm _ ihm ihn =>
+  | @app m _ _ _ hm _ ihm ihn =>
       cases m with
-      | lam k =>
+      | lam _ =>
           cases hm with
-          | lam hk =>
+          | lam _ =>
               cases ihm with
               | lam ihk => exact .appBeta ihk ihn
       | _ => exact .app ihm ihn
   | appBeta _ _ ihk ihn => exact ParRed.subst 0 ihk ihn
   | selfTy _ ihb => exact .selfTy ihb
   | fix _ ihk => exact .fix ihk
-  | @unfold m m' hm ihm =>
+  | @unfold m _ hm ihm =>
       cases m with
-      | fix k =>
+      | fix _ =>
           cases hm with
-          | fix hk =>
+          | fix _ =>
               cases ihm with
               | fix ihk => exact .unfoldBeta ihk
       | _ => exact .unfold ihm
@@ -860,11 +761,9 @@ theorem ParRedStar.strip {a b c : Term} (hab : ParRed a b) (hac : ParRedStar a c
     ∃ d : Term, ParRedStar b d ∧ ParRed c d := by
   induction hac generalizing b with
   | refl _ => exact ⟨b, .refl b, hab⟩
-  | @step x y z hxy _ ih =>
-      have hbx : ParRed b (cd x) := hab.triangle
-      have hyx : ParRed y (cd x) := hxy.triangle
-      obtain ⟨d, hcd, hzd⟩ := ih hyx
-      exact ⟨d, .step hbx hcd, hzd⟩
+  | step hxy _ ih =>
+      obtain ⟨d, hcd, hzd⟩ := ih hxy.triangle
+      exact ⟨d, .step hab.triangle hcd, hzd⟩
 
 theorem ParRedStar.confluence {a b c : Term} (hab : ParRedStar a b) (hac : ParRedStar a c) :
     ∃ d : Term, ParRedStar b d ∧ ParRedStar c d := by
@@ -875,98 +774,42 @@ theorem ParRedStar.confluence {a b c : Term} (hab : ParRedStar a b) (hac : ParRe
       obtain ⟨d, hbd, hud⟩ := ih hyu
       exact ⟨d, hbd, .step hcu hud⟩
 
-theorem ParRedStar.congLetSelf {n₁ n₂ k₁ k₂ : Term}
-    (hn : ParRedStar n₁ n₂) (hk : ParRedStar k₁ k₂) :
-    ParRedStar (.letSelf n₁ k₁) (.letSelf n₂ k₂) := by
-  have h₂ : ParRedStar (.letSelf n₂ k₁) (.letSelf n₂ k₂) := by
-    clear hn
-    induction hk with
-    | refl _ => exact .refl _
-    | step s _ ih => exact .step (.letSelf (.rfl _) s) ih
-  have h₁ : ParRedStar (.letSelf n₁ k₁) (.letSelf n₂ k₁) := by
-    clear hk h₂
-    induction hn with
-    | refl _ => exact .refl _
-    | step s _ ih => exact .step (.letSelf s (.rfl _)) ih
-  exact h₁.trans h₂
-
-theorem ParRedStar.congPi {a₁ a₂ b₁ b₂ : Term}
-    (ha : ParRedStar a₁ a₂) (hb : ParRedStar b₁ b₂) :
-    ParRedStar (.pi a₁ b₁) (.pi a₂ b₂) := by
-  have h₂ : ParRedStar (.pi a₂ b₁) (.pi a₂ b₂) := by
-    clear ha
-    induction hb with
-    | refl _ => exact .refl _
-    | step s _ ih => exact .step (.pi (.rfl _) s) ih
-  have h₁ : ParRedStar (.pi a₁ b₁) (.pi a₂ b₁) := by
-    clear hb h₂
-    induction ha with
-    | refl _ => exact .refl _
-    | step s _ ih => exact .step (.pi s (.rfl _)) ih
-  exact h₁.trans h₂
-
-theorem ParRedStar.congLam {k₁ k₂ : Term} (hk : ParRedStar k₁ k₂) :
-    ParRedStar (.lam k₁) (.lam k₂) := by
-  induction hk with
+theorem ParRedStar.map (f : Term → Term)
+    (hf : ∀ {a b : Term}, ParRed a b → ParRed (f a) (f b))
+    {a b : Term} (h : ParRedStar a b) : ParRedStar (f a) (f b) := by
+  induction h with
   | refl _ => exact .refl _
-  | step s _ ih => exact .step (.lam s) ih
+  | step s _ ih => exact .step (hf s) ih
 
-theorem ParRedStar.congApp {m₁ m₂ n₁ n₂ : Term}
-    (hm : ParRedStar m₁ m₂) (hn : ParRedStar n₁ n₂) :
-    ParRedStar (.app m₁ n₁) (.app m₂ n₂) := by
-  have h₂ : ParRedStar (.app m₂ n₁) (.app m₂ n₂) := by
-    clear hm
-    induction hn with
-    | refl _ => exact .refl _
-    | step s _ ih => exact .step (.app (.rfl _) s) ih
-  have h₁ : ParRedStar (.app m₁ n₁) (.app m₂ n₁) := by
-    clear hn h₂
-    induction hm with
-    | refl _ => exact .refl _
-    | step s _ ih => exact .step (.app s (.rfl _)) ih
-  exact h₁.trans h₂
+theorem ParRedStar.map2 (f : Term → Term → Term)
+    (hf : ∀ {a₁ a₂ b₁ b₂ : Term}, ParRed a₁ a₂ → ParRed b₁ b₂ → ParRed (f a₁ b₁) (f a₂ b₂))
+    {a₁ a₂ b₁ b₂ : Term} (ha : ParRedStar a₁ a₂) (hb : ParRedStar b₁ b₂) :
+    ParRedStar (f a₁ b₁) (f a₂ b₂) :=
+  (ha.map (fun x => f x b₁) (fun s => hf s (.rfl b₁))).trans
+    (hb.map (fun y => f a₂ y) (fun s => hf (.rfl a₂) s))
 
-theorem ParRedStar.congSelfTy {b₁ b₂ : Term} (hb : ParRedStar b₁ b₂) :
-    ParRedStar (.selfTy b₁) (.selfTy b₂) := by
-  induction hb with
-  | refl _ => exact .refl _
-  | step s _ ih => exact .step (.selfTy s) ih
+/-- Each context equation is valid after annotation erasure and parallel reduction. -/
+def Ctx.JoinableEqs (Γ : Ctx) : Prop :=
+  ∀ ⦃a b⦄, (a, b) ∈ Γ.eqs → ∃ d, ParRedStar (eraseAnnot a) d ∧ ParRedStar (eraseAnnot b) d
 
-theorem ParRedStar.congFix {k₁ k₂ : Term} (hk : ParRedStar k₁ k₂) :
-    ParRedStar (.fix k₁) (.fix k₂) := by
-  induction hk with
-  | refl _ => exact .refl _
-  | step s _ ih => exact .step (.fix s) ih
+theorem Ctx.joinableEqs_of_empty {Γ : Ctx} (h : Γ.eqs = []) : Γ.JoinableEqs := by
+  intro _ _ mem
+  rw [h] at mem
+  cases mem
 
-theorem ParRedStar.congUnfold {m₁ m₂ : Term} (hm : ParRedStar m₁ m₂) :
-    ParRedStar (.unfold m₁) (.unfold m₂) := by
-  induction hm with
-  | refl _ => exact .refl _
-  | step s _ ih => exact .step (.unfold s) ih
+theorem Ctx.JoinableEqs.pushVar {Γ : Ctx} (h : Γ.JoinableEqs) (ty : Term) :
+    (Γ.pushVar ty).JoinableEqs := by
+  intro a b mem
+  obtain ⟨⟨l, r⟩, hm, eq⟩ := List.mem_map.mp mem
+  cases eq
+  obtain ⟨d, hl, hr⟩ := h hm
+  simpa only [eraseAnnot_shift] using
+    ⟨shift 0 1 d, hl.map _ (fun s => s.shift1 0), hr.map _ (fun s => s.shift1 0)⟩
 
-theorem ParRedStar.congIdTy {x₁ x₂ y₁ y₂ : Term}
-    (hx : ParRedStar x₁ x₂) (hy : ParRedStar y₁ y₂) :
-    ParRedStar (.idTy x₁ y₁) (.idTy x₂ y₂) := by
-  have h₂ : ParRedStar (.idTy x₂ y₁) (.idTy x₂ y₂) := by
-    clear hx
-    induction hy with
-    | refl _ => exact .refl _
-    | step s _ ih => exact .step (.idTy (.rfl _) s) ih
-  have h₁ : ParRedStar (.idTy x₁ y₁) (.idTy x₂ y₁) := by
-    clear hy h₂
-    induction hx with
-    | refl _ => exact .refl _
-    | step s _ ih => exact .step (.idTy s (.rfl _)) ih
-  exact h₁.trans h₂
-
-private theorem pushVar_eqs_empty {Γ : Ctx} (ty : Term) (heq : Γ.eqs = []) :
-    (Γ.pushVar ty).eqs = [] := by
-  simp [Ctx.pushVar, heq]
-
-/-- When a context contains no equational assumptions (`Γ.eqs = []`), any two
-`DefEq`-convertible terms have a common reduct after annotation erasure. -/
-theorem DefEq.joinable_of_empty_eqs {Γ : Ctx} {a b : Term}
-    (h : DefEq Γ a b) (heq : Γ.eqs = []) :
+/-- Definitional equality has a common erased reduct whenever the context's
+own equations have common erased reducts. -/
+theorem DefEq.joinable_of_joinable_eqs {Γ : Ctx} {a b : Term}
+    (h : DefEq Γ a b) (heq : Γ.JoinableEqs) :
     ∃ d : Term, ParRedStar (eraseAnnot a) d ∧ ParRedStar (eraseAnnot b) d := by
   induction h with
   | refl t => exact ⟨eraseAnnot t, .refl _, .refl _⟩
@@ -978,93 +821,78 @@ theorem DefEq.joinable_of_empty_eqs {Γ : Ctx} {a b : Term}
       obtain ⟨d₂, hb₂, hc⟩ := ih₂ heq
       obtain ⟨w, hw₁, hw₂⟩ := ParRedStar.confluence hb₁ hb₂
       exact ⟨w, ha.trans hw₁, hc.trans hw₂⟩
-  | ctxEq hmem =>
-      rw [heq] at hmem
-      cases hmem
-  | beta k n =>
+  | ctxEq hmem => exact heq hmem
+  | beta _ _ | betaLamTy _ _ _ =>
       simp only [eraseAnnot, subst0, eraseAnnot_substAt]
       exact ⟨_, .single (.appBeta (.rfl _) (.rfl _)), .refl _⟩
-  | betaLamTy _ k n =>
-      simp only [eraseAnnot, subst0, eraseAnnot_substAt]
-      exact ⟨_, .single (.appBeta (.rfl _) (.rfl _)), .refl _⟩
-  | letSelfSubst n k =>
+  | letSelfSubst _ _ =>
       simp only [eraseAnnot, subst0, eraseAnnot_substAt]
       exact ⟨_, .single (.letSelfBeta (.rfl _) (.rfl _)), .refl _⟩
-  | unfoldFix k =>
+  | unfoldFix _ =>
       simp only [eraseAnnot, subst0, eraseAnnot_substAt]
       exact ⟨_, .single (.unfoldBeta (.rfl _)), .refl _⟩
-  | annotDrop m _ =>
-      exact ⟨eraseAnnot m, .refl _, .refl _⟩
+  | annotDrop m _ => exact ⟨eraseAnnot m, .refl _, .refl _⟩
   | congLetSelf _ _ ihn ihk =>
       obtain ⟨dn, hn₁, hn₂⟩ := ihn heq
-      obtain ⟨dk, hk₁, hk₂⟩ := ihk (pushVar_eqs_empty _ heq)
-      exact ⟨.letSelf dn dk, .congLetSelf hn₁ hk₁, .congLetSelf hn₂ hk₂⟩
+      obtain ⟨dk, hk₁, hk₂⟩ := ihk (heq.pushVar _)
+      exact ⟨.letSelf dn dk, hn₁.map2 .letSelf .letSelf hk₁, hn₂.map2 .letSelf .letSelf hk₂⟩
   | congPi _ _ iha ihb =>
       obtain ⟨da, ha₁, ha₂⟩ := iha heq
-      obtain ⟨db, hb₁, hb₂⟩ := ihb (pushVar_eqs_empty _ heq)
-      exact ⟨.pi da db, .congPi ha₁ hb₁, .congPi ha₂ hb₂⟩
-  | congLam _ ihk =>
-      obtain ⟨dk, hk₁, hk₂⟩ := ihk (pushVar_eqs_empty _ heq)
-      exact ⟨.lam dk, .congLam hk₁, .congLam hk₂⟩
-  | congLamTy _ _ _ ihk =>
-      obtain ⟨dk, hk₁, hk₂⟩ := ihk (pushVar_eqs_empty _ heq)
-      exact ⟨.lam dk, .congLam hk₁, .congLam hk₂⟩
+      obtain ⟨db, hb₁, hb₂⟩ := ihb (heq.pushVar _)
+      exact ⟨.pi da db, ha₁.map2 .pi .pi hb₁, ha₂.map2 .pi .pi hb₂⟩
+  | congLam _ ihk | congLamTy _ _ _ ihk =>
+      obtain ⟨dk, hk₁, hk₂⟩ := ihk (heq.pushVar _)
+      exact ⟨.lam dk, hk₁.map .lam .lam, hk₂.map .lam .lam⟩
   | congApp _ _ ihm ihn =>
       obtain ⟨dm, hm₁, hm₂⟩ := ihm heq
       obtain ⟨dn, hn₁, hn₂⟩ := ihn heq
-      exact ⟨.app dm dn, .congApp hm₁ hn₁, .congApp hm₂ hn₂⟩
+      exact ⟨.app dm dn, hm₁.map2 .app .app hn₁, hm₂.map2 .app .app hn₂⟩
   | congSelfTy _ ihb =>
-      obtain ⟨db, hb₁, hb₂⟩ := ihb (pushVar_eqs_empty _ heq)
-      exact ⟨.selfTy db, .congSelfTy hb₁, .congSelfTy hb₂⟩
+      obtain ⟨db, hb₁, hb₂⟩ := ihb (heq.pushVar _)
+      exact ⟨.selfTy db, hb₁.map .selfTy .selfTy, hb₂.map .selfTy .selfTy⟩
   | congFix _ ihk =>
-      obtain ⟨dk, hk₁, hk₂⟩ := ihk (pushVar_eqs_empty _ heq)
-      exact ⟨.fix dk, .congFix hk₁, .congFix hk₂⟩
+      obtain ⟨dk, hk₁, hk₂⟩ := ihk (heq.pushVar _)
+      exact ⟨.fix dk, hk₁.map .fix .fix, hk₂.map .fix .fix⟩
   | congUnfold _ ihm =>
       obtain ⟨dm, hm₁, hm₂⟩ := ihm heq
-      exact ⟨.unfold dm, .congUnfold hm₁, .congUnfold hm₂⟩
-  | congAnnot _ _ ihm _ =>
-      exact ihm heq
+      exact ⟨.unfold dm, hm₁.map .unfold .unfold, hm₂.map .unfold .unfold⟩
+  | congAnnot _ _ ihm _ => exact ihm heq
   | congIdTy _ _ ihx ihy =>
       obtain ⟨dx, hx₁, hx₂⟩ := ihx heq
       obtain ⟨dy, hy₁, hy₂⟩ := ihy heq
-      exact ⟨.idTy dx dy, .congIdTy hx₁ hy₁, .congIdTy hx₂ hy₂⟩
-
-private theorem var_inv_aux {v d : Term} (h : ParRedStar v d) (i : Nat) (hv : v = .var i) :
-    d = .var i := by
-  induction h with
-  | refl _ => exact hv
-  | step hs _ ih =>
-      subst hv
-      cases hs
-      exact ih rfl
+      exact ⟨.idTy dx dy, hx₁.map2 .idTy .idTy hy₁, hx₂.map2 .idTy .idTy hy₂⟩
 
 theorem ParRedStar.var_inv {i : Nat} {d : Term} (h : ParRedStar (.var i) d) :
-    d = .var i :=
-  var_inv_aux h i rfl
-
-private theorem selfTy_inv_aux {v d : Term} (h : ParRedStar v d) :
-    (∃ b : Term, v = .selfTy b) → ∃ b' : Term, d = .selfTy b' := by
+    d = .var i := by
+  generalize eq : Term.var i = v at h
   induction h with
-  | refl _ => intro hv; exact hv
-  | step hs _ ih =>
-      rintro ⟨b, rfl⟩
-      cases hs with
-      | @selfTy _ b₁ _ => exact ih ⟨b₁, rfl⟩
+  | refl => rfl
+  | step hs _ ih => cases eq; cases hs; exact ih rfl
 
+/-- Parallel reduction preserves an outer self-type constructor at its endpoint. -/
 theorem ParRedStar.selfTy_inv {b d : Term} (h : ParRedStar (.selfTy b) d) :
-    ∃ b' : Term, d = .selfTy b' :=
-  selfTy_inv_aux h ⟨b, rfl⟩
+    ∃ b' : Term, d = .selfTy b' := by
+  generalize eq : Term.selfTy b = v at h
+  induction h generalizing b with
+  | refl => exact ⟨b, eq.symm⟩
+  | step hs _ ih =>
+    cases eq
+    cases hs with
+    | selfTy _ => exact ih rfl
 
-/-- No neutral variable `.var i` is convertible with a self type `.selfTy b`
-in an equation-free context (`Γ.eqs = []`). -/
-theorem not_defEq_var_selfTy {Γ : Ctx} (heq : Γ.eqs = []) (i : Nat) (b : Term) :
+/-- Parallel reduction preserves both outer constructors, so admissible context
+equations cannot identify a variable with a self type. -/
+theorem Ctx.JoinableEqs.var_ne_selfTy {Γ : Ctx} (heq : Γ.JoinableEqs) (i : Nat) (b : Term) :
     ¬ DefEq Γ (.var i) (.selfTy b) := by
-  intro hDef
-  obtain ⟨d, hVar, hSelf⟩ := hDef.joinable_of_empty_eqs heq
-  have hd₁ : d = .var i := ParRedStar.var_inv hVar
-  obtain ⟨b', hd₂⟩ := ParRedStar.selfTy_inv hSelf
-  rw [hd₁] at hd₂
-  cases hd₂
+  intro h
+  obtain ⟨d, hv, hs⟩ := h.joinable_of_joinable_eqs heq
+  obtain ⟨_, eq⟩ := hs.selfTy_inv
+  rw [hv.var_inv] at eq
+  cases eq
+
+theorem not_defEq_var_selfTy {Γ : Ctx} (heq : Γ.eqs = []) (i : Nat) (b : Term) :
+    ¬ DefEq Γ (.var i) (.selfTy b) :=
+  Ctx.JoinableEqs.var_ne_selfTy (Ctx.joinableEqs_of_empty heq) i b
 
 end Confluence
 
@@ -1073,8 +901,7 @@ end Confluence
 section Dec1PropagatingApp
 
 /-
-  Formalization of Eduardo Rafael's December 1 self-propagating application rule
-  (`eduardo_dec1_rules.jpg`):
+  Formalization of Eduardo Rafael's December 1, 2025 self-propagating application rule:
 
     Γ, a : A | S ⊢ M(a) : B(a)
     Γ, a : A, S = M(a) | a ⊢ N : A
@@ -1111,6 +938,13 @@ mutual
         InferDec1 Γ x A →
         CheckDec1 Γ y A →
         InferDec1 Γ (.idTy x y) .univ
+    /-- Symmetric right-to-left identity formation so `x == y` can synthesize `A` from `y`
+        and check `x` against `A` (ensuring raw-reduct untypability is semantic via `DefEq`
+        confluence rather than an artifact of left-to-right operand ordering). -/
+    | idTySym {Γ : Ctx} {x y A : Term} :
+        InferDec1 Γ y A →
+        CheckDec1 Γ x A →
+        InferDec1 Γ (.idTy x y) .univ
 
   inductive CheckDec1 : Ctx → Term → Term → Prop where
     | checkToSelf {Γ : Ctx} {M A : Term} :
@@ -1131,6 +965,10 @@ mutual
     | lam {Γ : Ctx} {S A K B : Term} :
         CheckSelfDec1 (Γ.pushVar A) (.app (shift 0 1 S) (.var 0)) K B →
         CheckSelfDec1 Γ S (.lam K) (.pi A B)
+    | lamTy {Γ : Ctx} {S A K B : Term} :
+        CheckDec1 Γ A .univ →
+        CheckSelfDec1 (Γ.pushVar A) (.app (shift 0 1 S) (.var 0)) K B →
+        CheckSelfDec1 Γ S (.lamTy A K) (.pi A B)
     | fix {Γ : Ctx} {S K A B : Term} :
         DefEq Γ A (.selfTy B) →
         CheckSelfDec1 (Γ.pushVar (.selfTy B) (some S)) (.unfold (shift 0 1 S)) K B →
@@ -1139,13 +977,17 @@ mutual
         DefEq Γ A (.idTy x y) →
         DefEq Γ x y →
         CheckSelfDec1 Γ S .refl A
-    /-- Typed head check of `(λ(a : A) => K)(x)` when `x` is a variable of type `A`
-        (used in Premise 1 `Γ, a : A | S ⊢ M(a) : B(a)` when `M = λ(a : A) => K`). -/
+    /-- Head-β checking rule for `(λ(a : A) => K)(x)` on a variable `x : A`.
+        In Premise 1 (`Γ, a : A | S ⊢ M(a) : B(a)`) of the December 1 rule,
+        `M = λ(unit : Unit) => self(u) -> (unit == u)` cannot synthesize a `Π`-type via
+        `InferDec1` because `self(u) -> ...` requires an ambient self `S`; Premise 1
+        therefore checks the head-applied form `(λ(a : A) => K)(a)` by substituting `a`
+        under `CheckSelfDec1`. -/
     | betaVar {Γ : Ctx} {S A K B : Term} {i : Nat} :
         CheckDec1 Γ (.var i) A →
         CheckSelfDec1 Γ S (subst0 K (.var i)) B →
         CheckSelfDec1 Γ S (.app (.lamTy A K) (.var i)) B
-    /-- The December 1 self-propagating application rule (`eduardo_dec1_rules.jpg`):
+    /-- December 1 self-propagating application rule:
         `Γ, a : A | S ⊢ M(a) : B(a)` and `Γ, a : A, S = M(a) | a ⊢ N : A`
         imply `Γ | S ⊢ M(N) : B(N)`. -/
     | propApp {Γ : Ctx} {S M N A B : Term} :
@@ -1169,17 +1011,15 @@ private theorem checkDec1_var (Γ : Ctx) (i : Nat) (A : Term)
   refine .checkToSelf (.fromInfer (.var ?_) (.refl (shift 0 1 A)))
   simp [Ctx.pushVar, Ctx.lookupVar?, h]
 
-/-- Context `[Unit : Type]` from `eduardo_dec1_rules.jpg` line 6. -/
+/-- Context `[Unit : Type]` from the December 1 counterexample. -/
 def dec1Ctx : Ctx :=
   Ctx.empty.pushVar .univ
 
-/-- `(λ(unit : Unit) => self(u) -> (unit == u))(fix(u) => refl())`
-(`eduardo_dec1_rules.jpg`, line 7). -/
+/-- `(λ(unit : Unit) => self(u) -> (unit == u))(fix(u) => refl())`. -/
 def dec1AppTerm : Term :=
   .app (.lamTy (.var 0) (.selfTy (.idTy (.var 1) (.var 0)))) (.fix .refl)
 
-/-- Annotated 1-step β-reduct `self(u) -> ((fix(u) => refl() : Unit) == u)`
-(`eduardo_dec1_rules.jpg`, line 10). -/
+/-- Annotated 1-step β-reduct `self(u) -> ((fix(u) => refl() : Unit) == u)`. -/
 def dec1AnnotReduct : Term :=
   .selfTy (.idTy (.annot (.fix .refl) (.var 1)) (.var 0))
 
@@ -1187,95 +1027,136 @@ def dec1AnnotReduct : Term :=
 def dec1RawReduct : Term :=
   .selfTy (.idTy (.fix .refl) (.var 0))
 
-theorem dec1_step_annot : Step dec1AppTerm dec1AnnotReduct :=
-  Step.betaLamTyAnnot (.var 0) (.selfTy (.idTy (.var 1) (.var 0))) (.fix .refl)
+theorem dec1_headStep_annot : HeadStep dec1AppTerm dec1AnnotReduct :=
+  .betaLamTyAnnot (.var 0) (.selfTy (.idTy (.var 1) (.var 0))) (.fix .refl)
 
-theorem dec1_step_raw : Step dec1AppTerm dec1RawReduct :=
-  Step.betaLamTy (.var 0) (.selfTy (.idTy (.var 1) (.var 0))) (.fix .refl)
+theorem dec1_headStep_raw : HeadStep dec1AppTerm dec1RawReduct :=
+  .betaLamTy (.var 0) (.selfTy (.idTy (.var 1) (.var 0))) (.fix .refl)
 
 /-- Before β-reduction, `dec1AppTerm` checks against `Type` with self `Unit`
 in `dec1Ctx = [Unit : Type]`. -/
-theorem dec1AppTerm_checks :
-    CheckSelfDec1 dec1Ctx (.var 0) dec1AppTerm .univ := by
-  -- Apply `propApp` with `A = .var 0` (`Unit`), `B = .univ` (`subst0 .univ _ = .univ`)
-  refine CheckSelfDec1.propApp (A := .var 0) (B := .univ) ?_ ?_ ?_
-  · -- `dec1Ctx |- Unit ⇐ Type`
-    exact checkDec1_var dec1Ctx 0 .univ rfl
-  · -- Premise 1: `[a : Unit, Unit : Type] | Unit |- (λ(unit : Unit) => self(u) -> (unit == u))(a) ⇐ Type`
-    apply CheckSelfDec1.betaVar
-    · exact checkDec1_var _ 0 (.var 1) rfl
-    · -- `subst0 (.selfTy (.idTy (.var 1) (.var 0))) (.var 0) = .selfTy (.idTy (.var 1) (.var 0))`
-      apply CheckSelfDec1.fromInferSelf
-      refine InferSelfDec1.selfForm ?_ ?_
-      · exact checkDec1_var _ 1 .univ rfl
-      · -- In `[u : Unit, a : Unit, Unit : Type]`, `.var 1` is `a : Unit` (`.var 2`) and `.var 0` is `u : Unit` (`.var 2`)
-        apply CheckDec1.checkToSelf
-        -- Now in `[s : Type, u : Unit, a : Unit, Unit : Type]`, `.var 2` is `a : .var 3` and `.var 1` is `u : .var 3`
-        refine CheckSelfDec1.fromInfer ?_ (.refl .univ)
-        refine InferDec1.idTy (A := .var 3) (InferDec1.var rfl) ?_
-        exact checkDec1_var _ 1 (.var 3) rfl
-  · -- Premise 2: `[a : Unit, Unit : Type, Unit == M(a)] | a |- fix(u) => refl() ⇐ Unit`
-    let appA : Term := .app (.lamTy (.var 1) (.selfTy (.idTy (.var 1) (.var 0)))) (.var 0)
+theorem dec1AppTerm_checks_in (Γ : Ctx) (unitTy : Γ.lookupVar? 0 = some .univ) :
+    CheckSelfDec1 Γ (.var 0) dec1AppTerm .univ := by
+  refine .propApp (A := .var 0) (B := .univ) (checkDec1_var Γ 0 .univ unitTy) ?_ ?_
+  · refine .betaVar (checkDec1_var _ 0 (.var 1) rfl) (.fromInferSelf ?_)
+    refine .selfForm (checkDec1_var _ 1 .univ (by
+      simpa [Ctx.pushVar, Ctx.lookupVar?, shift] using congrArg (Option.map (shift 0 1)) unitTy)) (.checkToSelf ?_)
+    exact .fromInfer (.idTy (A := .var 3) (.var rfl) (checkDec1_var _ 1 (.var 3) rfl)) (.refl .univ)
+  · let appA : Term := .app (.lamTy (.var 1) (.selfTy (.idTy (.var 1) (.var 0)))) (.var 0)
     have hUnitEq :
-        DefEq ((dec1Ctx.pushVar (.var 0)).pushEq (.var 1) appA)
-          (.var 1) (.selfTy (.idTy (.var 1) (.var 0))) := by
-      apply DefEq.trans (DefEq.ctxEq (rhs := appA) (.head _))
-      exact DefEq.betaLamTy (.var 1) (.selfTy (.idTy (.var 1) (.var 0))) (.var 0)
-    refine CheckSelfDec1.fix (B := .idTy (.var 1) (.var 0)) hUnitEq ?_
-    refine CheckSelfDec1.refl (.refl _) ?_
-    apply DefEq.symm
-    exact DefEq.ctxEq (.head _)
+        DefEq ((Γ.pushVar (.var 0)).pushEq (.var 1) appA)
+          (.var 1) (.selfTy (.idTy (.var 1) (.var 0))) :=
+      .trans (.ctxEq (rhs := appA) (.head _))
+        (.betaLamTy (.var 1) (.selfTy (.idTy (.var 1) (.var 0))) (.var 0))
+    exact .fix (B := .idTy (.var 1) (.var 0)) hUnitEq (.refl (.refl _) (.symm (.ctxEq (.head _))))
 
-/-- **Theorem 2 (`subject_reduction_fails_propagating_app`)**:
-Under the December 1 self-propagating application rule (`eduardo_dec1_rules.jpg`),
-`dec1AppTerm` checks against `Type` with self `Unit` in `[Unit : Type]`,
-steps in 1 β-reduction step to both `dec1AnnotReduct` and `dec1RawReduct`,
-and neither β-reduct is typable (neither with self `Unit` nor via standalone `CheckDec1`). -/
+theorem dec1AppTerm_checks : CheckSelfDec1 dec1Ctx (.var 0) dec1AppTerm .univ :=
+  dec1AppTerm_checks_in dec1Ctx rfl
+
+theorem dec1AnnotShape_untypable_ctx {Γ : Ctx} (heq : Γ.JoinableEqs) (v : Nat) (S : Term)
+    {body rhs A : Term} :
+    ¬ CheckSelfDec1 Γ S (.selfTy (.idTy (.annot (.fix body) (.var v)) rhs)) A
+  | .fromInfer hInf _ => nomatch hInf
+  | .fromInferSelf (.selfForm _ (.checkToSelf hBodyCS)) =>
+      match hBodyCS with
+      | .fromInferSelf hBodyIS => nomatch hBodyIS
+      | .fromInfer (.idTy (.annot _ (.checkToSelf hFixCS)) _) _ =>
+          match hFixCS with
+          | .fromInfer hFixInf _ => nomatch hFixInf
+          | .fromInferSelf hFixIS => nomatch hFixIS
+          | .fix hEq _ =>
+              (((heq.pushVar _).pushVar _).pushVar _).var_ne_selfTy _ _ hEq
+      | .fromInfer (.idTySym _ (.checkToSelf hAnnotCS)) _ =>
+          match hAnnotCS with
+          | .fromInferSelf hAnnotIS => nomatch hAnnotIS
+          | .fromInfer (.annot _ (.checkToSelf hFixCS)) _ =>
+              match hFixCS with
+              | .fromInfer hFixInf _ => nomatch hFixInf
+              | .fromInferSelf hFixIS => nomatch hFixIS
+              | .fix hEq _ =>
+                  ((((heq.pushVar _).pushVar _).pushVar _).pushVar _).var_ne_selfTy _ _ hEq
+
+/-- Even with symmetric `idTySym` allowing the RHS `u` (`.var 0`) to synthesize its classifier,
+`self(u) -> ((fix(u) => body) == u)` fails under every variable self `S = .var w` by Takahashi
+confluence (`var_ne_selfTy`): `u` synthesizes the shifted variable `.var (w + 2)`, against which
+checking `.fix _` requires `DefEq _ (.var (w + 3)) (.selfTy B)`. -/
+theorem dec1RawShape_untypable_var_self {Γ : Ctx} (heq : Γ.JoinableEqs) (w : Nat)
+    {body A : Term} :
+    ¬ CheckSelfDec1 Γ (.var w) (.selfTy (.idTy (.fix body) (.var 0))) A
+  | .fromInfer hInf _ => nomatch hInf
+  | .fromInferSelf (.selfForm _ (.checkToSelf hBodyCS)) =>
+      match hBodyCS with
+      | .fromInferSelf hBodyIS => nomatch hBodyIS
+      | .fromInfer (.idTy hFixInf _) _ => nomatch hFixInf
+      | .fromInfer (.idTySym (.var hLookup) (.checkToSelf hFixCS)) _ => by
+          simp only [Ctx.pushVar, Ctx.lookupVar?, List.getElem?_cons_succ, shift,
+            Nat.not_lt_zero, ↓reduceIte] at hLookup
+          cases hLookup
+          exact match hFixCS with
+          | .fromInfer hFixInf _ => nomatch hFixInf
+          | .fromInferSelf hFixIS => nomatch hFixIS
+          | .fix hEq _ =>
+              (((heq.pushVar _).pushVar _).pushVar _).var_ne_selfTy _ _ hEq
+
+/-- Sharpness witness: once unannotated β-reduction erases `: Unit` from `dec1RawReduct`,
+picking the self-referential `S = self(v) -> (v == v)` allows `idTySym` to synthesize
+`self(v) -> (v == v)` for `u` and check `fix(w) => refl()` against it (whereas `dec1AnnotReduct`
+remains untypable for *every* `S : Term`). -/
+theorem dec1RawReduct_checks_at_selfRef_self :
+    CheckSelfDec1 dec1Ctx (.selfTy (.idTy (.var 0) (.var 0))) dec1RawReduct .univ := by
+  let selfRef : Term := .selfTy (.idTy (.var 0) (.var 0))
+  refine .fromInferSelf (.selfForm ?_ (.checkToSelf ?_))
+  · refine .checkToSelf (.fromInferSelf (.selfForm (checkDec1_var _ 0 .univ rfl) (.checkToSelf ?_)))
+    exact .fromInfer (.idTy (.var (A := .var 2) rfl) (checkDec1_var _ 1 (.var 2) rfl)) (.refl .univ)
+  · refine .fromInfer (.idTySym (.var (A := selfRef) rfl) (.checkToSelf ?_)) (.refl .univ)
+    exact .fix (.refl selfRef) (.refl (.refl (.idTy (.var 0) (.var 0))) (.refl (.var 0)))
+
+theorem dec1AnnotReduct_untypable_any_self (S : Term) :
+    ¬ CheckSelfDec1 dec1Ctx S dec1AnnotReduct .univ :=
+  dec1AnnotShape_untypable_ctx (Ctx.joinableEqs_of_empty rfl) 1 S
+
+theorem dec1RawReduct_untypable_var_self (v : Nat) :
+    ¬ CheckSelfDec1 dec1Ctx (.var v) dec1RawReduct .univ :=
+  dec1RawShape_untypable_var_self (Ctx.joinableEqs_of_empty rfl) v
+
+theorem dec1AnnotReduct_untypable_check :
+    ¬ CheckDec1 dec1Ctx dec1AnnotReduct .univ
+  | .checkToSelf hCS => dec1AnnotShape_untypable_ctx (Ctx.joinableEqs_of_empty rfl) 2 _ hCS
+
+theorem dec1RawReduct_untypable_check :
+    ¬ CheckDec1 dec1Ctx dec1RawReduct .univ
+  | .checkToSelf hCS => dec1RawShape_untypable_var_self (Ctx.joinableEqs_of_empty rfl) 0 hCS
+
+/-- **Weak-Head / CBV Subject Reduction Failure (`subject_reduction_fails_propagating_app_headStep`)**:
+Under the December 1 self-propagating application rule (including symmetric `idTySym` and `lamTy`),
+`dec1AppTerm` checks against `Type` with self `Unit` in `[Unit : Type]`, contracts in one strict
+outermost CBV `HeadStep` on a syntactic value argument (`fix(u) => refl()`, with zero reduction
+under binders) to both `dec1AnnotReduct` and `dec1RawReduct`:
+- `dec1AnnotReduct` fails under *every* self `S : Term` and standalone `CheckDec1`;
+- `dec1RawReduct` fails under every variable self `S = .var v` (including the pre-step self
+  `Unit = .var 0`) and standalone `CheckDec1` via `DefEq` confluence (`var_ne_selfTy`). -/
+theorem subject_reduction_fails_propagating_app_headStep :
+    CheckSelfDec1 dec1Ctx (.var 0) dec1AppTerm .univ ∧
+    HeadStep dec1AppTerm dec1AnnotReduct ∧
+    HeadStep dec1AppTerm dec1RawReduct ∧
+    (∀ S : Term, ¬ CheckSelfDec1 dec1Ctx S dec1AnnotReduct .univ) ∧
+    (∀ v : Nat, ¬ CheckSelfDec1 dec1Ctx (.var v) dec1RawReduct .univ) ∧
+    ¬ CheckDec1 dec1Ctx dec1AnnotReduct .univ ∧
+    ¬ CheckDec1 dec1Ctx dec1RawReduct .univ :=
+  ⟨dec1AppTerm_checks, dec1_headStep_annot, dec1_headStep_raw,
+   dec1AnnotReduct_untypable_any_self, dec1RawReduct_untypable_var_self,
+   dec1AnnotReduct_untypable_check, dec1RawReduct_untypable_check⟩
+
+/-- **Corollary (`subject_reduction_fails_propagating_app`)**:
+Small-step `Step` projection of `subject_reduction_fails_propagating_app_headStep` at `S = Unit`. -/
 theorem subject_reduction_fails_propagating_app :
     CheckSelfDec1 dec1Ctx (.var 0) dec1AppTerm .univ ∧
     Step dec1AppTerm dec1AnnotReduct ∧
     Step dec1AppTerm dec1RawReduct ∧
     ¬ CheckSelfDec1 dec1Ctx (.var 0) dec1AnnotReduct .univ ∧
-    ¬ CheckSelfDec1 dec1Ctx (.var 0) dec1RawReduct .univ := by
-  refine ⟨dec1AppTerm_checks, dec1_step_annot, dec1_step_raw, ?_, ?_⟩
-  · -- Annotated reduct `self(u) -> ((fix(u) => refl() : Unit) == u)` fails:
-    intro hCS
-    cases hCS with
-    | fromInfer hInf _ => cases hInf
-    | fromInferSelf hIS =>
-        cases hIS with
-        | selfForm _ hBody =>
-            cases hBody with
-            | checkToSelf hBodyCS =>
-                cases hBodyCS with
-                | fromInferSelf hBodyIS => cases hBodyIS
-                | fromInfer hBodyInf _ =>
-                    cases hBodyInf with
-                    | idTy hLhsInf _ =>
-                        cases hLhsInf with
-                        | annot _ hFixChk =>
-                            cases hFixChk with
-                            | checkToSelf hFixCS =>
-                                cases hFixCS with
-                                | fromInfer hFixInf _ => cases hFixInf
-                                | fromInferSelf hFixIS => cases hFixIS
-                                | fix hEq _ =>
-                                    -- Context has `eqs = []`, so `.var 3` (`Unit`) cannot convert to `.selfTy _`
-                                    exact not_defEq_var_selfTy rfl 3 _ hEq
-  · -- Unannotated reduct `self(u) -> ((fix(u) => refl()) == u)` also fails:
-    intro hCS
-    cases hCS with
-    | fromInfer hInf _ => cases hInf
-    | fromInferSelf hIS =>
-        cases hIS with
-        | selfForm _ hBody =>
-            cases hBody with
-            | checkToSelf hBodyCS =>
-                cases hBodyCS with
-                | fromInferSelf hBodyIS => cases hBodyIS
-                | fromInfer hBodyInf _ =>
-                    cases hBodyInf with
-                    | idTy hFixInf _ => cases hFixInf
+    ¬ CheckSelfDec1 dec1Ctx (.var 0) dec1RawReduct .univ :=
+  let ⟨hChk, hA, hR, hUA, hUR, _, _⟩ := subject_reduction_fails_propagating_app_headStep
+  ⟨hChk, hA.toStep, hR.toStep, hUA (.var 0), hUR 0⟩
 
 end Dec1PropagatingApp
 

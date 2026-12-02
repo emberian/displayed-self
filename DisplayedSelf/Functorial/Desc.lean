@@ -5,32 +5,39 @@ Copyright (c) 2026. All rights reserved.
 /-!
 # Strictly Positive Functorial Descriptions, Displayed Algebras, and Duplicability
 
-This module formalizes the categorical and type-theoretic foundations required to substantiate
-two central ideas from discussions of Self types and inductive data:
+This module formalizes the categorical and type-theoretic foundations for strictly positive
+inductive data, displayed induction, and linear duplicability:
 
-1. **Induction as Displayed Algebra Sections** (Awodey, Gambino & Sojakova 2012/2017;
-   Kaposi, Kovács & Altenkirch 2019): Over any endofunctor algebra `(A, α : F A → A)`, a
-   dependent elimination principle into `Type v` (or `Sort v`) with β-computation is
-   constructively equivalent to the existence of sections for every *displayed algebra* over
-   `(A, α)`. Initiality of `μ F` implies both existence and uniqueness of displayed sections.
+1. **Initiality and Displayed Algebra Sections** (Awodey, Gambino & Sojakova 2012/2017;
+   Kaposi, Kovács & Altenkirch 2019):
+   - **Genuine Awodey–Gambino–Sojakova Theorem (`initiality_implies_displayed_sections`,
+     `initiality_iff_unique_displayed_sections`)**: For any endofunctor `F` on `Type u`,
+     non-dependent initiality of an algebra `(A, α : F A → A)` in `Type u` implies (and is
+     equivalent to) the existence and uniqueness of sections for every same-universe
+     total-space displayed algebra over `(A, α)`, proved via the total-space algebra on
+     `(x : A) × P x` and uniqueness of the projection homomorphism `A → A`.
+   - **Packaging & Large Elimination (`displayed_section_equiv_induction`,
+     `mu_has_displayed_sections`, `mu_initial_unique`)**: Over `D : Desc`, currying packages
+     displayed-algebra section families as dependent elimination principles, while container
+     recursion on `Mu D : Type 0` strengthens same-universe initiality to universe-polymorphic
+     large elimination into arbitrary `Type v` and `Sort v`.
 
-2. **A Closed Strictly Positive Sub-Universe (`Desc : Type 0`) with Large Elimination and
-   Intrinsic Duplicability** (Chapman, Dagand, McBride & Morris 2010; Abbott, Altenkirch &
-   Ghani 2005; Girard 1987; Filinski 1996): By restricting a first-order code universe `Desc`
-   to strictly positive polynomial/container descriptions indexed over finite base codes, its
-   initial algebras `Mu D : Type 0` simultaneously enjoy:
-   - **Predicative smallness with large elimination**: `Mu D` inhabits `Type 0`, yet eliminates
-     dependently into arbitrary `Type v` and `Sort v` without `Type : Type`.
-   - **Linear/catamorphic duplicability**: Every `D : Desc` admits a canonical diagonal
-     map `dupMu D : Mu D → Mu D × Mu D` defined purely via the non-dependent catamorphism of
-     `Mu D`—projecting recursive pairs `(p.1, p.2)` linearly without contraction on `Mu D`
-     variables—satisfying `dupMu D x = (x, x)`. By contrast, general function spaces fail to
-     admit single-evaluation duplication without contraction.
+2. **A Closed Strictly Positive Sub-Universe (`Desc : Type 0`) with Intrinsic Duplicability**
+   (Chapman, Dagand, McBride & Morris 2010; Abbott, Altenkirch & Ghani 2005; Girard 1987;
+   Filinski 1996): Every `D : Desc` admits a canonical catamorphic diagonal
+   `dupMu D : Mu D → Mu D × Mu D` satisfying `dupMu D x = (x, x)` without variable contraction:
+   recursive pairs at `.recVar` split linearly into `(p.1, p.2)`, finite base values at `.const`
+   and `.sigma` split structurally via `dupBase` and `splitSigma`, and finite strict products
+   `.pi A B` (`∏_{a ∈ evalBase A} B a`) tabulate each index `a : evalBase A` once via `splitPi`
+   rather than duplicating closures. By contrast, an affine/single-invocation black-box arrow
+   `Bool ⊸ Bool` cannot be duplicated in one invocation (`function_space_not_linearly_duplicable`);
+   converting an unrestricted (`ω`-graded) function `f : evalBase A → Mu D` into a duplicable
+   trie (`Dilemma.finTrie_iso`) evaluates `f` once at each inhabitant of `evalBase A`.
 -/
 
 namespace DisplayedSelf.Functorial.Desc
 
-universe u v
+universe u v w
 
 /-! ## 1. Finite Index Universe `BaseCode` -/
 
@@ -63,16 +70,6 @@ def enumBase : (A : BaseCode) → List (evalBase A)
   | .sum A B  =>
       (enumBase A).map Sum.inl ++ (enumBase B).map Sum.inr
 
-private theorem mem_flatMap_of_mem {α β : Type} {xs : List α} {f : α → List β} {a : α} {b : β}
-    (ha : a ∈ xs) (hb : b ∈ f a) : b ∈ xs.flatMap f := by
-  induction xs with
-  | nil => cases ha
-  | cons x xs ih =>
-    simp only [List.flatMap_cons, List.mem_append]
-    cases ha with
-    | head => exact Or.inl hb
-    | tail _ hmem => exact Or.inr (ih hmem)
-
 /-- Every inhabitant of `evalBase A` appears in `enumBase A`. -/
 theorem mem_enumBase : (A : BaseCode) → (x : evalBase A) → x ∈ enumBase A
   | .void,     x => Empty.elim x
@@ -80,7 +77,7 @@ theorem mem_enumBase : (A : BaseCode) → (x : evalBase A) → x ∈ enumBase A
   | .bool,     false => List.Mem.head _
   | .bool,     true  => List.Mem.tail _ (List.Mem.head _)
   | .prod A B, (a, b) =>
-      mem_flatMap_of_mem (mem_enumBase A a) (List.mem_map_of_mem (mem_enumBase B b))
+      List.mem_flatMap.mpr ⟨a, mem_enumBase A a, List.mem_map_of_mem (mem_enumBase B b)⟩
   | .sum A _,  .inl a =>
       List.mem_append_left _ (List.mem_map_of_mem (mem_enumBase A a))
   | .sum _ B,  .inr b =>
@@ -88,27 +85,117 @@ theorem mem_enumBase : (A : BaseCode) → (x : evalBase A) → x ∈ enumBase A
 
 /-- Constructive decidable equality on `evalBase A`. -/
 def decEqBase : (A : BaseCode) → DecidableEq (evalBase A)
-  | .void,     x, _ => Empty.elim x
-  | .unit,     (), () => isTrue rfl
-  | .bool,     (b₁ : Bool), (b₂ : Bool) => decEq b₁ b₂
-  | .prod A B, (a₁, b₁), (a₂, b₂) =>
-      match decEqBase A a₁ a₂, decEqBase B b₁ b₂ with
-      | isTrue ha, isTrue hb => isTrue (by subst ha; subst hb; rfl)
-      | isFalse ha, _ => isFalse (by intro h; cases h; exact ha rfl)
-      | _, isFalse hb => isFalse (by intro h; cases h; exact hb rfl)
-  | .sum A _,  .inl a₁, .inl a₂ =>
-      match decEqBase A a₁ a₂ with
-      | isTrue ha => isTrue (congrArg Sum.inl ha)
-      | isFalse ha => isFalse (by intro h; cases h; exact ha rfl)
-  | .sum _ B,  .inr b₁, .inr b₂ =>
-      match decEqBase B b₁ b₂ with
-      | isTrue hb => isTrue (congrArg Sum.inr hb)
-      | isFalse hb => isFalse (by intro h; cases h; exact hb rfl)
-  | .sum _ _,  .inl _, .inr _ => isFalse (by intro h; cases h)
-  | .sum _ _,  .inr _, .inl _ => isFalse (by intro h; cases h)
+  | .void     => fun x _ => Empty.elim x
+  | .unit     => inferInstanceAs (DecidableEq Unit)
+  | .bool     => inferInstanceAs (DecidableEq Bool)
+  | .prod A B =>
+      letI := decEqBase A; letI := decEqBase B
+      inferInstanceAs (DecidableEq (evalBase A × evalBase B))
+  | .sum A B  =>
+      letI := decEqBase A; letI := decEqBase B
+      inferInstanceAs (DecidableEq (evalBase A ⊕ evalBase B))
 
 instance instDecidableEqEvalBase (A : BaseCode) : DecidableEq (evalBase A) :=
   decEqBase A
+
+/-- Structural contraction-free diagonal on finite base domains `evalBase A`. -/
+def dupBase : (A : BaseCode) → evalBase A → evalBase A × evalBase A
+  | .void,     a      => a.elim
+  | .unit,     ()     => ((), ())
+  | .bool,     false  => (false, false)
+  | .bool,     true   => (true, true)
+  | .prod A B, (a, b) =>
+      let (a₁, a₂) := dupBase A a
+      let (b₁, b₂) := dupBase B b
+      ((a₁, b₁), (a₂, b₂))
+  | .sum A _,  .inl a =>
+      let (a₁, a₂) := dupBase A a
+      (.inl a₁, .inl a₂)
+  | .sum _ B,  .inr b =>
+      let (b₁, b₂) := dupBase B b
+      (.inr b₁, .inr b₂)
+
+theorem dupBase_diag : (A : BaseCode) → (a : evalBase A) → dupBase A a = (a, a)
+  | .void,     a      => a.elim
+  | .unit,     ()     => rfl
+  | .bool,     false  => rfl
+  | .bool,     true   => rfl
+  | .prod A B, (a, b) => by dsimp [dupBase]; rw [dupBase_diag A a, dupBase_diag B b]
+  | .sum A _,  .inl a => by dsimp [dupBase]; rw [dupBase_diag A a]
+  | .sum _ B,  .inr b => by dsimp [dupBase]; rw [dupBase_diag B b]
+
+/-- Structural contraction-free splitting of a dependent pair over `evalBase A` without `Eq.rec`. -/
+def splitSigma : (A : BaseCode) → {X : evalBase A → Type u} → {Y : evalBase A → Type v} →
+    (a : evalBase A) → X a × Y a → ((a : evalBase A) × X a) × ((a : evalBase A) × Y a)
+  | .void,     _, _, a,      _      => a.elim
+  | .unit,     _, _, (),     (x, y) => (⟨(), x⟩, ⟨(), y⟩)
+  | .bool,     _, _, false,  (x, y) => (⟨false, x⟩, ⟨false, y⟩)
+  | .bool,     _, _, true,   (x, y) => (⟨true, x⟩, ⟨true, y⟩)
+  | .prod A B, X, Y, (a, b), xy     =>
+      let inner := splitSigma B (X := fun b' => X (a, b')) (Y := fun b' => Y (a, b')) b xy
+      let (l, r) := splitSigma A
+        (X := fun a' => (b' : evalBase B) × X (a', b'))
+        (Y := fun a' => (b' : evalBase B) × Y (a', b')) a inner
+      (⟨(l.1, l.2.1), l.2.2⟩, ⟨(r.1, r.2.1), r.2.2⟩)
+  | .sum A _,  X, Y, .inl a, xy     =>
+      let (l, r) := splitSigma A (X := fun a' => X (.inl a')) (Y := fun a' => Y (.inl a')) a xy
+      (⟨.inl l.1, l.2⟩, ⟨.inl r.1, r.2⟩)
+  | .sum _ B,  X, Y, .inr b, xy     =>
+      let (l, r) := splitSigma B (X := fun b' => X (.inr b')) (Y := fun b' => Y (.inr b')) b xy
+      (⟨.inr l.1, l.2⟩, ⟨.inr r.1, r.2⟩)
+
+theorem splitSigma_eq : (A : BaseCode) → {X : evalBase A → Type u} → {Y : evalBase A → Type v} →
+    (a : evalBase A) → (xy : X a × Y a) →
+    splitSigma A a xy = (⟨a, xy.1⟩, ⟨a, xy.2⟩)
+  | .void,     _, _, a,      _      => a.elim
+  | .unit,     _, _, (),     (_, _) => rfl
+  | .bool,     _, _, false,  (_, _) => rfl
+  | .bool,     _, _, true,   (_, _) => rfl
+  | .prod A B, X, Y, (a, b), xy     => by
+      dsimp [splitSigma]
+      rw [splitSigma_eq B (X := fun b' => X (a, b')) (Y := fun b' => Y (a, b')) b xy,
+          splitSigma_eq A
+            (X := fun a' => (b' : evalBase B) × X (a', b'))
+            (Y := fun a' => (b' : evalBase B) × Y (a', b')) a]
+  | .sum A _,  X, Y, .inl a, xy     => by
+      dsimp [splitSigma]
+      rw [splitSigma_eq A (X := fun a' => X (.inl a')) (Y := fun a' => Y (.inl a')) a xy]
+  | .sum _ B,  X, Y, .inr b, xy     => by
+      dsimp [splitSigma]
+      rw [splitSigma_eq B (X := fun b' => X (.inr b')) (Y := fun b' => Y (.inr b')) b xy]
+
+/-- Split a finite strict dependent product of pairs by tabulating each input in `evalBase A`
+exactly once, avoiding closure contraction across projections. -/
+def splitPi : (A : BaseCode) → {X : evalBase A → Type u} → {Y : evalBase A → Type v} →
+    ((a : evalBase A) → X a × Y a) → ((a : evalBase A) → X a) × ((a : evalBase A) → Y a)
+  | .void, _, _, _ => (fun a => a.elim, fun a => a.elim)
+  | .unit, _, _, f =>
+      let (x, y) := f ()
+      (fun () => x, fun () => y)
+  | .bool, _, _, f =>
+      let (x₀, y₀) := f false
+      let (x₁, y₁) := f true
+      (fun | false => x₀ | true => x₁, fun | false => y₀ | true => y₁)
+  | .prod A B, _, _, f =>
+      let (xs, ys) := splitPi A (fun a => splitPi B (fun b => f (a, b)))
+      (fun (a, b) => xs a b, fun (a, b) => ys a b)
+  | .sum A B, _, _, f =>
+      let (xl, yl) := splitPi A (fun a => f (.inl a))
+      let (xr, yr) := splitPi B (fun b => f (.inr b))
+      (fun | .inl a => xl a | .inr b => xr b, fun | .inl a => yl a | .inr b => yr b)
+
+theorem splitPi_apply : (A : BaseCode) → {X : evalBase A → Type u} →
+    {Y : evalBase A → Type v} → (f : (a : evalBase A) → X a × Y a) → (a : evalBase A) →
+    ((splitPi A f).1 a, (splitPi A f).2 a) = f a
+  | .void, _, _, _, a => a.elim
+  | .unit, _, _, _, () | .bool, _, _, _, false | .bool, _, _, _, true => rfl
+  | .prod A B, X, Y, f, (a, b) => by
+      let rows := fun a' => splitPi B (fun b' => f (a', b'))
+      have h := splitPi_apply A rows a
+      exact (congrArg (fun (q : ((j : evalBase B) → X (a, j)) × ((j : evalBase B) → Y (a, j))) =>
+        (q.1 b, q.2 b)) h).trans (splitPi_apply B (fun j => f (a, j)) b)
+  | .sum A _, _, _, f, .inl a => splitPi_apply A (fun x => f (.inl x)) a
+  | .sum _ B, _, _, f, .inr b => splitPi_apply B (fun y => f (.inr y)) b
 
 /-! ## 2. Strictly Positive Functor Universe `Desc : Type 0` -/
 
@@ -149,26 +236,6 @@ abbrev treeDesc : Desc := .sum .unit (.pi .bool (fun _ => .recVar))
 
 end Desc
 
-/-- Helper checking decidable predicate across all elements of a list. -/
-def allList {α : Type} (xs : List α) (p : α → Bool) : Bool :=
-  match xs with
-  | [] => true
-  | x :: rest => p x && allList rest p
-
-theorem allList_iff {α : Type} {xs : List α} {p : α → Bool} :
-    allList xs p = true ↔ ∀ x ∈ xs, p x = true := by
-  induction xs with
-  | nil =>
-    simp [allList]
-  | cons x rest ih =>
-    simp only [allList, Bool.and_eq_true, List.mem_cons]
-    constructor
-    · rintro ⟨hx, hrest⟩ y (rfl | hy)
-      · exact hx
-      · exact ih.mp hrest y hy
-    · intro h
-      exact ⟨h x (Or.inl rfl), ih.mpr (fun y hy => h y (Or.inr hy))⟩
-
 /-- Boolean equality test on `Desc` (deciding pointwise equality over finite index domains). -/
 def descEq : Desc → Desc → Bool
   | .void,        .void        => true
@@ -179,15 +246,9 @@ def descEq : Desc → Desc → Bool
   | .prod D₁ D₂,  .prod E₁ E₂  => descEq D₁ E₁ && descEq D₂ E₂
   | .sum D₁ D₂,   .sum E₁ E₂   => descEq D₁ E₁ && descEq D₂ E₂
   | .sigma A₁ B₁, .sigma A₂ B₂ =>
-      if h : A₁ = A₂ then
-        allList (enumBase A₁) (fun a => descEq (B₁ a) (B₂ (h ▸ a)))
-      else
-        false
+      if h : A₁ = A₂ then (enumBase A₁).all (fun a => descEq (B₁ a) (B₂ (h ▸ a))) else false
   | .pi A₁ B₁,    .pi A₂ B₂    =>
-      if h : A₁ = A₂ then
-        allList (enumBase A₁) (fun a => descEq (B₁ a) (B₂ (h ▸ a)))
-      else
-        false
+      if h : A₁ = A₂ then (enumBase A₁).all (fun a => descEq (B₁ a) (B₂ (h ▸ a))) else false
   | _,            _            => false
 
 theorem descEq_refl : (D : Desc) → descEq D D = true
@@ -198,46 +259,34 @@ theorem descEq_refl : (D : Desc) → descEq D D = true
   | .recVar     => rfl
   | .prod D₁ D₂ => by simp [descEq, descEq_refl D₁, descEq_refl D₂]
   | .sum D₁ D₂  => by simp [descEq, descEq_refl D₁, descEq_refl D₂]
-  | .sigma A B  => by
-      simp only [descEq, dite_true, allList_iff]
-      intro a _
-      exact descEq_refl (B a)
-  | .pi A B     => by
-      simp only [descEq, dite_true, allList_iff]
-      intro a _
-      exact descEq_refl (B a)
+  | .sigma _ B  => by simp only [descEq, dite_true, List.all_eq_true]; exact fun a _ => descEq_refl (B a)
+  | .pi _ B     => by simp only [descEq, dite_true, List.all_eq_true]; exact fun a _ => descEq_refl (B a)
 
 theorem descEq_eq : {D₁ D₂ : Desc} → descEq D₁ D₂ = true → D₁ = D₂
   | .void,        .void,        _ => rfl
   | .unit,        .unit,        _ => rfl
-  | .const A₁,    .const A₂,    h => by
-      simp only [descEq, decide_eq_true_eq] at h
-      exact congrArg Desc.const h
-  | .ind E₁,      .ind E₂,      h => congrArg Desc.ind (descEq_eq h)
+  | .const _,     .const _,     h => by simp only [descEq, decide_eq_true_eq] at h; exact congrArg Desc.const h
+  | .ind _,       .ind _,       h => congrArg Desc.ind (descEq_eq h)
   | .recVar,      .recVar,      _ => rfl
-  | .prod D₁ D₂,  .prod E₁ E₂,  h => by
+  | .prod _ _,    .prod _ _,    h => by
       simp only [descEq, Bool.and_eq_true] at h
       rw [descEq_eq h.1, descEq_eq h.2]
-  | .sum D₁ D₂,   .sum E₁ E₂,   h => by
+  | .sum _ _,     .sum _ _,     h => by
       simp only [descEq, Bool.and_eq_true] at h
       rw [descEq_eq h.1, descEq_eq h.2]
   | .sigma A₁ B₁, .sigma A₂ B₂, h => by
       simp only [descEq] at h
       split at h
       · next hA =>
-        subst hA
-        rw [allList_iff] at h
-        have hB : B₁ = B₂ := funext fun a => descEq_eq (h a (mem_enumBase A₁ a))
-        exact congrArg (Desc.sigma A₁) hB
+        subst hA; rw [List.all_eq_true] at h
+        exact congrArg (Desc.sigma A₁) (funext fun a => descEq_eq (h a (mem_enumBase A₁ a)))
       · contradiction
   | .pi A₁ B₁,    .pi A₂ B₂,    h => by
       simp only [descEq] at h
       split at h
       · next hA =>
-        subst hA
-        rw [allList_iff] at h
-        have hB : B₁ = B₂ := funext fun a => descEq_eq (h a (mem_enumBase A₁ a))
-        exact congrArg (Desc.pi A₁) hB
+        subst hA; rw [List.all_eq_true] at h
+        exact congrArg (Desc.pi A₁) (funext fun a => descEq_eq (h a (mem_enumBase A₁ a)))
       · contradiction
 
 instance instDecidableEqDesc : DecidableEq Desc := fun D₁ D₂ =>
@@ -248,9 +297,8 @@ instance instDecidableEqDesc : DecidableEq Desc := fun D₁ D₂ =>
 
 /-! ## 3. W-Types, Container Translation, and Small Initial Algebras `Mu D : Type 0` -/
 
-/-- Martin-Löf well-founded tree type in `Type 0`, enjoying kernel large elimination into
-arbitrary `Sort v`. -/
-inductive W (S : Type) (P : S → Type) : Type where
+/-- Martin-Löf well-founded trees with independent universes for shapes and positions. -/
+inductive W (S : Type u) (P : S → Type v) : Type (max u v) where
   | sup (s : S) (kids : P s → W S P) : W S P
 
 /-- Simultaneous structural translation of any `D : Desc` into its Abbott–Altenkirch–Ghani
@@ -313,81 +361,48 @@ theorem mem_enumPos : (D : Desc) → (s : Shape D) → (p : Pos D s) → p ∈ e
   | .sum _ D₂,   .inr s₂,  p₂      => mem_enumPos D₂ s₂ p₂
   | .sigma _ B,  ⟨a, s⟩,   p       => mem_enumPos (B a) s p
   | .pi A B,     f,        ⟨a, p⟩  =>
-      mem_flatMap_of_mem (mem_enumBase A a) (List.mem_map_of_mem (mem_enumPos (B a) (f a) p))
-
-/-- Generic decidability of bounded universal quantification over a list. -/
-def decForallList {α : Type} {P : α → Prop} :
-    (xs : List α) → ((x : α) → Decidable (P x)) → Decidable (∀ x ∈ xs, P x)
-  | [], _ => isTrue (fun _ hx => nomatch hx)
-  | x :: rest, decP =>
-      match decP x, decForallList rest decP with
-      | isTrue hx, isTrue hrest =>
-          isTrue (by
-            intro y hy
-            cases hy with
-            | head => exact hx
-            | tail _ hmem => exact hrest y hmem)
-      | isFalse hx, _ =>
-          isFalse (fun hall => hx (hall x (List.Mem.head _)))
-      | _, isFalse hrest =>
-          isFalse (fun hall => hrest (fun y hy => hall y (List.Mem.tail _ hy)))
+      List.mem_flatMap.mpr ⟨a, mem_enumBase A a, List.mem_map_of_mem (mem_enumPos (B a) (f a) p)⟩
 
 /-- Constructive decidable equality on `W S P` whenever `S` has decidable equality and `P s` is
 finitely enumerable. -/
-def decEqW {S : Type} {P : S → Type} (decS : DecidableEq S)
+def decEqW {S : Type u} {P : S → Type v} (decS : DecidableEq S)
     (enumP : (s : S) → List (P s)) (memP : (s : S) → (p : P s) → p ∈ enumP s) :
     DecidableEq (W S P)
   | .sup s₁ k₁, .sup s₂ k₂ =>
       match decS s₁ s₂ with
-      | isFalse hs => isFalse (by intro h; cases h; exact hs rfl)
+      | isFalse hs => isFalse (fun h => by cases h; exact hs rfl)
       | isTrue hs => by
           subst hs
-          exact match decForallList (enumP s₁)
-              (fun p => decEqW decS enumP memP (k₁ p) (k₂ p)) with
-            | isTrue hall =>
-                isTrue (congrArg (W.sup s₁) (funext fun p => hall p (memP s₁ p)))
-            | isFalse hnall =>
-                isFalse (by
-                  intro h
-                  cases h
-                  exact hnall (fun _ _ => rfl))
+          letI : (p : P s₁) → Decidable (k₁ p = k₂ p) :=
+            fun p => decEqW decS enumP memP (k₁ p) (k₂ p)
+          exact if hall : ∀ p ∈ enumP s₁, k₁ p = k₂ p then
+            isTrue (congrArg (W.sup s₁) (funext fun p => hall p (memP s₁ p)))
+          else
+            isFalse (fun h => by cases h; exact hall (fun _ _ => rfl))
 
 /-- Constructive decidable equality on `Shape D` for every `D : Desc`. -/
 def decEqShape : (D : Desc) → DecidableEq (Shape D)
   | .void       => fun x _ => Empty.elim x
-  | .unit       => fun () () => isTrue rfl
+  | .unit       => inferInstanceAs (DecidableEq Unit)
   | .const A    => decEqBase A
   | .ind E      => decEqW (decEqShape E) (enumPos E) (mem_enumPos E)
-  | .recVar     => fun () () => isTrue rfl
-  | .prod D₁ D₂ => fun (a₁, b₁) (a₂, b₂) =>
-      match decEqShape D₁ a₁ a₂, decEqShape D₂ b₁ b₂ with
-      | isTrue ha, isTrue hb => isTrue (by subst ha; subst hb; rfl)
-      | isFalse ha, _ => isFalse (by intro h; cases h; exact ha rfl)
-      | _, isFalse hb => isFalse (by intro h; cases h; exact hb rfl)
-  | .sum D₁ D₂  => fun x y =>
-      match x, y with
-      | .inl a₁, .inl a₂ =>
-          match decEqShape D₁ a₁ a₂ with
-          | isTrue ha => isTrue (congrArg Sum.inl ha)
-          | isFalse ha => isFalse (by intro h; cases h; exact ha rfl)
-      | .inr b₁, .inr b₂ =>
-          match decEqShape D₂ b₁ b₂ with
-          | isTrue hb => isTrue (congrArg Sum.inr hb)
-          | isFalse hb => isFalse (by intro h; cases h; exact hb rfl)
-      | .inl _, .inr _ => isFalse (by intro h; cases h)
-      | .inr _, .inl _ => isFalse (by intro h; cases h)
-  | .sigma A B  => fun ⟨a₁, s₁⟩ ⟨a₂, s₂⟩ =>
-      match decEqBase A a₁ a₂ with
-      | isFalse ha => isFalse (by intro h; cases h; exact ha rfl)
-      | isTrue ha => by
-          subst ha
-          exact match decEqShape (B a₁) s₁ s₂ with
-            | isTrue hs => isTrue (congrArg (Sigma.mk a₁) hs)
-            | isFalse hs => isFalse (by intro h; cases h; exact hs rfl)
+  | .recVar     => inferInstanceAs (DecidableEq Unit)
+  | .prod D₁ D₂ =>
+      letI := decEqShape D₁; letI := decEqShape D₂
+      inferInstanceAs (DecidableEq (Shape D₁ × Shape D₂))
+  | .sum D₁ D₂  =>
+      letI := decEqShape D₁; letI := decEqShape D₂
+      inferInstanceAs (DecidableEq (Shape D₁ ⊕ Shape D₂))
+  | .sigma A B  =>
+      letI := decEqBase A; letI := fun a => decEqShape (B a)
+      inferInstanceAs (DecidableEq ((a : evalBase A) × Shape (B a)))
   | .pi A B     => fun f₁ f₂ =>
-      match decForallList (enumBase A) (fun a => decEqShape (B a) (f₁ a) (f₂ a)) with
-      | isTrue hall => isTrue (funext fun a => hall a (mem_enumBase A a))
-      | isFalse hnall => isFalse (fun h => hnall (fun a _ => congrFun h a))
+      letI : (a : evalBase A) → Decidable (f₁ a = f₂ a) :=
+        fun a => decEqShape (B a) (f₁ a) (f₂ a)
+      if hall : ∀ a ∈ enumBase A, f₁ a = f₂ a then
+        isTrue (funext fun a => hall a (mem_enumBase A a))
+      else
+        isFalse (fun h => hall (fun a _ => congrFun h a))
 
 instance instDecidableEqShape (D : Desc) : DecidableEq (Shape D) :=
   decEqShape D
@@ -436,7 +451,7 @@ theorem fmap_id {X : Type u} : (D : Desc) → (xs : Interp D X) → fmap D id xs
   | .pi _ B,     g      => funext fun a => fmap_id (B a) (g a)
 
 /-- Second functor law: `fmap D (g ∘ f) = fmap D g ∘ fmap D f`. -/
-theorem fmap_comp {X Y Z : Type u} : (D : Desc) → (g : Y → Z) → (f : X → Y) →
+theorem fmap_comp {X : Type u} {Y : Type v} {Z : Type w} : (D : Desc) → (g : Y → Z) → (f : X → Y) →
     (xs : Interp D X) → fmap D (fun x => g (f x)) xs = fmap D g (fmap D f xs)
   | .void,       _, _, e      => PEmpty.elim e
   | .unit,       _, _, ⟨⟩     => rfl
@@ -519,56 +534,49 @@ private def sigmaPiPack {I : Type} {S : I → Type} {P : (i : I) → S i → Typ
 theorem packContainer_fill {X : Type u} : (D : Desc) → (s : Shape D) → (k : Pos D s → X) →
     packContainer D (fill D s k) = ⟨s, k⟩
   | .void,       s,        _ => Empty.elim s
-  | .unit,       (),       k => congrArg (Sigma.mk ()) (funext fun p => Empty.elim p)
-  | .const _,    a,        k => congrArg (Sigma.mk a) (funext fun p => Empty.elim p)
-  | .ind _,      m,        k => congrArg (Sigma.mk m) (funext fun p => Empty.elim p)
-  | .recVar,     (),       k => congrArg (Sigma.mk ()) (funext fun () => rfl)
+  | .unit,       (),       _ => congrArg (Sigma.mk ()) (funext fun p => Empty.elim p)
+  | .const _,    a,        _ => congrArg (Sigma.mk a) (funext fun p => Empty.elim p)
+  | .ind _,      m,        _ => congrArg (Sigma.mk m) (funext fun p => Empty.elim p)
+  | .recVar,     (),       _ => congrArg (Sigma.mk ()) (funext fun () => rfl)
   | .prod D₁ D₂, (s₁, s₂), k => by
-      have ih₁ := packContainer_fill D₁ s₁ (fun p₁ => k (.inl p₁))
-      have ih₂ := packContainer_fill D₂ s₂ (fun p₂ => k (.inr p₂))
-      let combine : ((a : Shape D₁) × (Pos D₁ a → X)) →
-          ((b : Shape D₂) × (Pos D₂ b → X)) →
-          (ab : Shape D₁ × Shape D₂) × ((Pos D₁ ab.1 ⊕ Pos D₂ ab.2) → X) :=
-        fun ⟨a, ka⟩ ⟨b, kb⟩ => ⟨(a, b), fun p => match p with | .inl p₁ => ka p₁ | .inr p₂ => kb p₂⟩
+      let combine : ((a : Shape D₁) × (Pos D₁ a → X)) → ((b : Shape D₂) × (Pos D₂ b → X)) →
+          (ab : Shape (.prod D₁ D₂)) × (Pos (.prod D₁ D₂) ab → X) :=
+        fun ⟨a, ka⟩ ⟨b, kb⟩ => ⟨(a, b), Sum.elim ka kb⟩
       have hcomb : packContainer (.prod D₁ D₂) (fill (.prod D₁ D₂) (s₁, s₂) k) =
-          combine (packContainer D₁ (fill D₁ s₁ (fun p₁ => k (.inl p₁))))
-                  (packContainer D₂ (fill D₂ s₂ (fun p₂ => k (.inr p₂)))) := by
-        apply congrArg (Sigma.mk _)
-        funext p
-        cases p <;> rfl
-      rw [hcomb, ih₁, ih₂]
-      apply congrArg (Sigma.mk (s₁, s₂))
-      funext p
-      cases p <;> rfl
-  | .sum D₁ D₂,  .inl s₁,  k => by
-      have ih₁ := packContainer_fill D₁ s₁ k
-      let liftL : ((a : Shape D₁) × (Pos D₁ a → X)) →
-          (ab : Shape D₁ ⊕ Shape D₂) × (Pos (.sum D₁ D₂) ab → X) :=
-        fun ⟨a, ka⟩ => ⟨.inl a, ka⟩
-      exact congrArg liftL ih₁
-  | .sum D₁ D₂,  .inr s₂,  k => by
-      have ih₂ := packContainer_fill D₂ s₂ k
-      let liftR : ((b : Shape D₂) × (Pos D₂ b → X)) →
-          (ab : Shape D₁ ⊕ Shape D₂) × (Pos (.sum D₁ D₂) ab → X) :=
-        fun ⟨b, kb⟩ => ⟨.inr b, kb⟩
-      exact congrArg liftR ih₂
-  | .sigma A B,  ⟨a, s⟩,   k => by
-      have ih := packContainer_fill (B a) s k
-      let liftSig : ((b : Shape (B a)) × (Pos (B a) b → X)) →
-          (ab : (x : evalBase A) × Shape (B x)) × (Pos (.sigma A B) ab → X) :=
-        fun ⟨b, kb⟩ => ⟨⟨a, b⟩, kb⟩
-      exact congrArg liftSig ih
+          combine (packContainer D₁ (fill D₁ s₁ (k ∘ .inl)))
+                  (packContainer D₂ (fill D₂ s₂ (k ∘ .inr))) :=
+        congrArg (Sigma.mk _) (funext fun | .inl _ => rfl | .inr _ => rfl)
+      rw [hcomb, packContainer_fill D₁ s₁ (k ∘ .inl), packContainer_fill D₂ s₂ (k ∘ .inr)]
+      exact congrArg (Sigma.mk (s₁, s₂)) (funext fun | .inl _ => rfl | .inr _ => rfl)
+  | .sum D₁ D₂,  .inl s₁,  k =>
+      congrArg (fun ⟨a, ka⟩ => (⟨.inl a, ka⟩ : (ab : Shape (.sum D₁ D₂)) × (Pos (.sum D₁ D₂) ab → X)))
+        (packContainer_fill D₁ s₁ k)
+  | .sum D₁ D₂,  .inr s₂,  k =>
+      congrArg (fun ⟨b, kb⟩ => (⟨.inr b, kb⟩ : (ab : Shape (.sum D₁ D₂)) × (Pos (.sum D₁ D₂) ab → X)))
+        (packContainer_fill D₂ s₂ k)
+  | .sigma A B,  ⟨a, s⟩,   k =>
+      congrArg (fun ⟨b, kb⟩ => (⟨⟨a, b⟩, kb⟩ : (ab : Shape (.sigma A B)) × (Pos (.sigma A B) ab → X)))
+        (packContainer_fill (B a) s k)
   | .pi A B,     f,        k => by
       have ih : (fun a => packContainer (B a) (fill (B a) (f a) (fun p => k ⟨a, p⟩))) =
           (fun a => ⟨f a, fun p => k ⟨a, p⟩⟩) :=
         funext fun a => packContainer_fill (B a) (f a) (fun p => k ⟨a, p⟩)
-      have hpack : packContainer (.pi A B) (fill (.pi A B) f k) =
-          sigmaPiPack (fun a => packContainer (B a) (fill (B a) (f a) (fun p => k ⟨a, p⟩))) :=
-        rfl
-      rw [hpack, ih]
-      apply congrArg (Sigma.mk f)
-      funext ⟨a, p⟩
-      rfl
+      exact (congrArg sigmaPiPack ih).trans (congrArg (Sigma.mk f) (funext fun ⟨_, _⟩ => rfl))
+
+/-- Mapping a filled container acts pointwise on its children while preserving the shape. -/
+theorem fmap_fill {X : Type u} {Y : Type v} (f : X → Y) :
+    (D : Desc) → (s : Shape D) → (k : Pos D s → X) →
+    fmap D f (fill D s k) = fill D s (fun p => f (k p))
+  | .void,       s,        _ => Empty.elim s
+  | .unit,       (),       _ => rfl
+  | .const _,    _,        _ => rfl
+  | .ind _,      _,        _ => rfl
+  | .recVar,     (),       _ => rfl
+  | .prod D₁ D₂, (_, _),   _ => Prod.ext (fmap_fill f D₁ _ _) (fmap_fill f D₂ _ _)
+  | .sum D₁ _,   .inl _,   _ => congrArg Sum.inl (fmap_fill f D₁ _ _)
+  | .sum _ D₂,   .inr _,   _ => congrArg Sum.inr (fmap_fill f D₂ _ _)
+  | .sigma _ B,  ⟨a, _⟩,   _ => congrArg (Sigma.mk a) (fmap_fill f (B a) _ _)
+  | .pi _ B,     _,        _ => funext fun a => fmap_fill f (B a) _ _
 
 /-- Constructor folding one layer `Interp D (Mu D)` into `Mu D`. -/
 def Mu.mk {D : Desc} (xs : Interp D (Mu D)) : Mu D :=
@@ -707,7 +715,7 @@ structure InductionPrinciple (D : Desc) (alg : Algebra.{u} D) : Type (max u (v +
            (xs : Interp D alg.Carrier),
          elim P step (alg.car_step xs) = step xs (liftAllP D (elim P step) xs)
 
-/-! ## 7. Core Theorem 1: Displayed Algebra Sections ≃ Dependent Induction -/
+/-! ## 7. Core Theorem 1: Initiality ⟹ Displayed Sections & Induction Packaging -/
 
 /-- Constructive equivalence of types. -/
 structure Equiv (α : Type u) (β : Type v) : Type (max u v) where
@@ -716,9 +724,9 @@ structure Equiv (α : Type u) (β : Type v) : Type (max u v) where
   left_inv  : ∀ a, invFun (toFun a) = a
   right_inv : ∀ b, toFun (invFun b) = b
 
-/-- Awodey–Gambino–Sojakova / Kaposi–Kovács–Altenkirch equivalence: for *any* `D`-algebra `alg`,
-possessing a computation-preserving dependent eliminator into `Type v` is constructively
-isomorphic to possessing a `Section` for every `DisplayedAlgebra` over `alg` at level `v`. -/
+/-- Definitional currying/packaging correspondence: for any `D`-algebra `alg`, packaging a
+dependent eliminator into `Type v` with its β-rule is definitionally isomorphic to assigning
+a `Section` to every `DisplayedAlgebra` over `alg` at level `v` (inverse laws hold by `rfl`). -/
 def displayed_section_equiv_induction (D : Desc) (alg : Algebra.{u} D) :
     Equiv (InductionPrinciple.{u, v} D alg)
           ((disp : DisplayedAlgebra.{u, v} D alg) → Section D alg disp) where
@@ -728,13 +736,8 @@ def displayed_section_equiv_induction (D : Desc) (alg : Algebra.{u} D) :
   invFun sec :=
     { elim := fun P step => (sec ⟨P, step⟩).app
       beta := fun P step => (sec ⟨P, step⟩).comm }
-  left_inv ind := by
-    cases ind
-    rfl
-  right_inv sec := by
-    funext disp
-    cases disp
-    rfl
+  left_inv _ := rfl
+  right_inv _ := rfl
 
 /-- Logical bi-implication corollary of `displayed_section_equiv_induction`. -/
 theorem displayed_sections_iff_induction (D : Desc) (alg : Algebra.{u} D) :
@@ -742,6 +745,195 @@ theorem displayed_sections_iff_induction (D : Desc) (alg : Algebra.{u} D) :
       Nonempty ((disp : DisplayedAlgebra.{u, v} D alg) → Section D alg disp) := by
   let e := displayed_section_equiv_induction.{u, v} D alg
   exact ⟨fun ⟨i⟩ => ⟨e.toFun i⟩, fun ⟨s⟩ => ⟨e.invFun s⟩⟩
+
+/-- Covariant endofunctor on `Type u` with identity and composition laws. -/
+structure Endofunctor : Type (u + 1) where
+  obj : Type u → Type u
+  map {X Y : Type u} : (X → Y) → obj X → obj Y
+  map_id {X : Type u} (xs : obj X) : map id xs = xs
+  map_comp {X Y Z : Type u} (g : Y → Z) (f : X → Y) (xs : obj X) :
+    map (fun x => g (f x)) xs = map g (map f xs)
+
+/-- An `F`-algebra in `Type u`. -/
+structure FAlgebra (F : Endofunctor.{u}) : Type (u + 1) where
+  Carrier : Type u
+  step    : F.obj Carrier → Carrier
+
+/-- Homomorphism of `F`-algebras. -/
+structure AlgebraHom {F : Endofunctor.{u}} (A B : FAlgebra F) : Type u where
+  toFun    : A.Carrier → B.Carrier
+  map_step : ∀ xs : F.obj A.Carrier, toFun (A.step xs) = B.step (F.map toFun xs)
+
+@[ext]
+theorem AlgebraHom.ext {F : Endofunctor.{u}} {A B : FAlgebra F}
+    {h₁ h₂ : AlgebraHom A B} (h : ∀ x, h₁.toFun x = h₂.toFun x) : h₁ = h₂ := by
+  cases h₁; cases h₂; simp only [AlgebraHom.mk.injEq]; exact funext h
+
+/-- Non-dependent initiality of `alg` in the category of `F`-algebras on `Type u`. -/
+structure IsInitial {F : Endofunctor.{u}} (alg : FAlgebra F) : Type (u + 1) where
+  fold   (B : FAlgebra F) : AlgebraHom alg B
+  unique (B : FAlgebra F) (h : AlgebraHom alg B) : h = fold B
+
+/-- Categorical displayed algebra over `alg : FAlgebra F` using the total-space predicate lifting
+`{ ys : F.obj ((x : alg.Carrier) × Fiber x) // F.map Sigma.fst ys = xs }`
+(Awodey, Gambino & Sojakova 2012/2017). -/
+structure TotalSpaceDisplayedAlgebra {F : Endofunctor.{u}} (alg : FAlgebra F) : Type (u + 1) where
+  Fiber : alg.Carrier → Type u
+  dstep : (xs : F.obj alg.Carrier) →
+    { ys : F.obj ((x : alg.Carrier) × Fiber x) // F.map Sigma.fst ys = xs } →
+    Fiber (alg.step xs)
+
+/-- Section of a total-space displayed algebra over `alg : FAlgebra F`. -/
+structure TotalSpaceSection {F : Endofunctor.{u}} {alg : FAlgebra F}
+    (disp : TotalSpaceDisplayedAlgebra alg) : Type u where
+  app  : (x : alg.Carrier) → disp.Fiber x
+  comm : ∀ xs : F.obj alg.Carrier,
+    app (alg.step xs) = disp.dstep xs
+      ⟨F.map (fun x => ⟨x, app x⟩) xs,
+       (F.map_comp Sigma.fst (fun x => ⟨x, app x⟩) xs).symm.trans (F.map_id xs)⟩
+
+@[ext]
+theorem TotalSpaceSection.ext {F : Endofunctor.{u}} {alg : FAlgebra F}
+    {disp : TotalSpaceDisplayedAlgebra alg} {s₁ s₂ : TotalSpaceSection disp}
+    (h : ∀ x, s₁.app x = s₂.app x) : s₁ = s₂ := by
+  cases s₁; cases s₂; simp only [TotalSpaceSection.mk.injEq]; exact funext h
+
+private theorem sigma_transport_eta {A : Type u} {P : A → Type v}
+    (p : (x : A) × P x) {a : A} (e : p.1 = a) :
+    (⟨a, e ▸ p.2⟩ : (x : A) × P x) = p := by
+  cases p; dsimp at e; cases e; rfl
+
+private theorem totalSpace_step_eq {F : Endofunctor.{u}} {alg : FAlgebra F}
+    (disp : TotalSpaceDisplayedAlgebra alg)
+    (ys : F.obj ((x : alg.Carrier) × disp.Fiber x))
+    {xs : F.obj alg.Carrier} (hxs : F.map Sigma.fst ys = xs) :
+    (⟨alg.step (F.map Sigma.fst ys), disp.dstep (F.map Sigma.fst ys) ⟨ys, rfl⟩⟩ :
+      (x : alg.Carrier) × disp.Fiber x) =
+    ⟨alg.step xs, disp.dstep xs ⟨ys, hxs⟩⟩ := by
+  cases hxs; rfl
+
+/-- **Awodey–Gambino–Sojakova Theorem (`initiality_implies_displayed_sections`)**:
+If an `F`-algebra `alg` is initial in `Type u`, then *every* same-universe displayed algebra
+`disp` over `alg` admits a **unique** displayed section.
+The proof constructs the total-space `F`-algebra on `(x : alg.Carrier) × disp.Fiber x`, takes
+the unique algebra homomorphism `h : alg → totalAlg`, proves `Sigma.fst ∘ h = id` by initiality
+of `alg → alg`, and transports `h` along that identity. -/
+def initiality_implies_displayed_sections {F : Endofunctor.{u}} {alg : FAlgebra F}
+    (init : IsInitial alg) (disp : TotalSpaceDisplayedAlgebra alg) :
+    { s : TotalSpaceSection disp // ∀ t : TotalSpaceSection disp, t = s } :=
+  let Total := (x : alg.Carrier) × disp.Fiber x
+  let totalAlg : FAlgebra F :=
+    { Carrier := Total
+      step := fun ys =>
+        let xs := F.map Sigma.fst ys
+        ⟨alg.step xs, disp.dstep xs ⟨ys, rfl⟩⟩ }
+  let h : AlgebraHom alg totalAlg := init.fold totalAlg
+  let projHom : AlgebraHom alg alg :=
+    { toFun := fun x => (h.toFun x).1
+      map_step := fun xs =>
+        (congrArg Sigma.fst (h.map_step xs)).trans
+          (congrArg alg.step (F.map_comp Sigma.fst h.toFun xs).symm) }
+  let idHom : AlgebraHom alg alg :=
+    { toFun := id
+      map_step := fun xs => (congrArg alg.step (F.map_id xs)).symm }
+  let hProjId : projHom = idHom := (init.unique alg projHom).trans (init.unique alg idHom).symm
+  let baseEq : ∀ x : alg.Carrier, (h.toFun x).1 = x :=
+    fun x => congrFun (congrArg AlgebraHom.toFun hProjId) x
+  let app : (x : alg.Carrier) → disp.Fiber x := fun x => baseEq x ▸ (h.toFun x).2
+  let hPair : (fun x => (⟨x, app x⟩ : Total)) = h.toFun :=
+    funext fun x => sigma_transport_eta (h.toFun x) (baseEq x)
+  let sec : TotalSpaceSection disp :=
+    { app := app
+      comm := fun xs => by
+        have hstep := h.map_step xs
+        rw [← hPair] at hstep
+        have heq := hstep.trans (totalSpace_step_eq disp
+          (F.map (fun x => ⟨x, app x⟩) xs)
+          ((F.map_comp Sigma.fst (fun x => ⟨x, app x⟩) xs).symm.trans (F.map_id xs)))
+        exact eq_of_heq (Sigma.mk.inj heq).2 }
+  ⟨sec, fun t => by
+    apply TotalSpaceSection.ext
+    intro x
+    let tHom : AlgebraHom alg totalAlg :=
+      { toFun := fun y => ⟨y, t.app y⟩
+        map_step := fun xs =>
+          (congrArg (Sigma.mk (alg.step xs)) (t.comm xs)).trans
+            (totalSpace_step_eq disp (F.map (fun y => ⟨y, t.app y⟩) xs)
+              ((F.map_comp Sigma.fst (fun y => ⟨y, t.app y⟩) xs).symm.trans (F.map_id xs))).symm }
+    have htEq : tHom = h := init.unique totalAlg tHom
+    have hx : (⟨x, t.app x⟩ : Total) = ⟨x, app x⟩ :=
+      (congrFun (congrArg AlgebraHom.toFun htEq) x).trans (congrFun hPair.symm x)
+    exact eq_of_heq (Sigma.mk.inj hx).2⟩
+
+/-- **Converse of Awodey–Gambino–Sojakova (`displayed_sections_imply_initiality`)**:
+If every same-universe displayed algebra over `alg` admits a unique displayed section, then
+`alg` is an initial `F`-algebra in `Type u` (proved via constant-fiber displayed algebras). -/
+def displayed_sections_imply_initiality {F : Endofunctor.{u}} {alg : FAlgebra F}
+    (hasUniqueSec : (disp : TotalSpaceDisplayedAlgebra alg) →
+      { s : TotalSpaceSection disp // ∀ t : TotalSpaceSection disp, t = s }) :
+    IsInitial alg where
+  fold B :=
+    let constDisp : TotalSpaceDisplayedAlgebra alg :=
+      { Fiber := fun _ => B.Carrier
+        dstep := fun _ ys => B.step (F.map Sigma.snd ys.1) }
+    let s := (hasUniqueSec constDisp).1
+    { toFun := s.app
+      map_step := fun xs =>
+        (s.comm xs).trans
+          (congrArg B.step (F.map_comp Sigma.snd (fun x => (⟨x, s.app x⟩ : (_ : alg.Carrier) × B.Carrier)) xs).symm) }
+  unique B h := by
+    let constDisp : TotalSpaceDisplayedAlgebra alg :=
+      { Fiber := fun _ => B.Carrier
+        dstep := fun _ ys => B.step (F.map Sigma.snd ys.1) }
+    let hSec : TotalSpaceSection constDisp :=
+      { app := h.toFun
+        comm := fun xs =>
+          (h.map_step xs).trans
+            (congrArg B.step (F.map_comp Sigma.snd (fun x => (⟨x, h.toFun x⟩ : (_ : alg.Carrier) × B.Carrier)) xs)) }
+    have hEq := (hasUniqueSec constDisp).2 hSec
+    exact AlgebraHom.ext fun x => congrFun (congrArg TotalSpaceSection.app hEq) x
+
+@[ext]
+theorem IsInitial.ext {F : Endofunctor.{u}} {alg : FAlgebra F}
+    {i₁ i₂ : IsInitial alg} (h : ∀ B, i₁.fold B = i₂.fold B) : i₁ = i₂ := by
+  cases i₁ with
+  | mk f₁ u₁ =>
+    cases i₂ with
+    | mk f₂ u₂ =>
+      have hf : f₁ = f₂ := funext h
+      subst hf
+      rfl
+
+/-- **Full Constructive Awodey–Gambino–Sojakova Equivalence (`initiality_equiv_unique_displayed_sections`)**:
+Non-dependent initiality of `alg` in `Type u` is constructively equivalent to unique displayed
+sections for every same-universe total-space displayed algebra over `alg`. Neither inverse law
+is definitional: `left_inv` uses initiality uniqueness on `AlgebraHom alg B`, and `right_inv`
+uses uniqueness of displayed sections. -/
+def initiality_equiv_unique_displayed_sections {F : Endofunctor.{u}} (alg : FAlgebra F) :
+    Equiv (IsInitial alg)
+      ((disp : TotalSpaceDisplayedAlgebra alg) →
+        { s : TotalSpaceSection disp // ∀ t : TotalSpaceSection disp, t = s }) where
+  toFun := initiality_implies_displayed_sections
+  invFun := displayed_sections_imply_initiality
+  left_inv init := IsInitial.ext fun B =>
+    init.unique B ((displayed_sections_imply_initiality (initiality_implies_displayed_sections init)).fold B)
+  right_inv f := funext fun disp => Subtype.ext <|
+    (f disp).2 (initiality_implies_displayed_sections (displayed_sections_imply_initiality f) disp).1
+
+/-- Propositional bi-implication corollary of `initiality_equiv_unique_displayed_sections`. -/
+theorem initiality_iff_unique_displayed_sections {F : Endofunctor.{u}} (alg : FAlgebra F) :
+    Nonempty (IsInitial alg) ↔
+      Nonempty ((disp : TotalSpaceDisplayedAlgebra alg) →
+        { s : TotalSpaceSection disp // ∀ t : TotalSpaceSection disp, t = s }) := by
+  let e := initiality_equiv_unique_displayed_sections alg
+  exact ⟨fun ⟨i⟩ => ⟨e.toFun i⟩, fun ⟨s⟩ => ⟨e.invFun s⟩⟩
+
+/-- Canonical `Endofunctor.{u}` induced by any strictly positive description `D : Desc`. -/
+def descEndofunctor (D : Desc) : Endofunctor.{u} where
+  obj X := Interp D X
+  map f := fmap D f
+  map_id := fmap_id D
+  map_comp g f := fmap_comp D g f
 
 /-! ## 8. Core Theorem 2: Initiality, Large Elimination, and Unique Sections on `Mu D` -/
 
@@ -760,30 +952,21 @@ def elimMu (D : Desc) {P : Mu D → Type v}
         (step (fill D s k) (allPFill D P s k (fun p => elimMu D step (k p))))
         (mk_fill D s k)
 
-/-- β-computation law for `elimMu` on `Mu.mk xs` (using Hedberg UIP from the constructive
-`DecidableEq (Mu D)` instance, hence zero classical axioms). -/
+/-- β-computation law for `elimMu` on `Mu.mk xs`. Proof irrelevance identifies the
+transport along the constructor equality once its endpoints coincide. -/
 theorem elimMu_beta (D : Desc) {P : Mu D → Type v}
     (step : (xs : Interp D (Mu D)) → AllP D P xs → P (Mu.mk xs))
     (xs : Interp D (Mu D)) :
     elimMu D step (Mu.mk xs) = step xs (liftAllP D (elimMu D step) xs) := by
-  have hdef : elimMu D step (Mu.mk xs) =
-      Eq.rec (motive := fun w _ => P w)
-        (step (fill D (shapeOf D xs) (posVal D xs))
-          (allPFill D P (shapeOf D xs) (posVal D xs)
-            (fun p => elimMu D step (posVal D xs p))))
-        (mk_fill D (shapeOf D xs) (posVal D xs)) := rfl
-  rw [hdef, allPFill_eq_liftAllP D (elimMu D step) (shapeOf D xs) (posVal D xs)]
-  have hfill : fill D (shapeOf D xs) (posVal D xs) = xs := fill_shapeOf_posVal D xs
-  have generalize_proof :
-      ∀ (ys : Interp D (Mu D)) (h : Mu.mk ys = Mu.mk xs) (hys : ys = xs),
-        Eq.rec (motive := fun w _ => P w)
-          (step ys (liftAllP D (elimMu D step) ys)) h =
-          step xs (liftAllP D (elimMu D step) xs) := by
-    intro ys h hys
-    subst hys
-    have hrfl : h = rfl := Subsingleton.elim h rfl
-    rw [hrfl]
-  exact generalize_proof _ (mk_fill D (shapeOf D xs) (posVal D xs)) hfill
+  change Eq.rec (motive := fun w _ => P w)
+    (step (fill D (shapeOf D xs) (posVal D xs))
+      (allPFill D P (shapeOf D xs) (posVal D xs) (fun p => elimMu D step (posVal D xs p))))
+    (mk_fill D (shapeOf D xs) (posVal D xs)) = _
+  rw [allPFill_eq_liftAllP]
+  generalize mk_fill D (shapeOf D xs) (posVal D xs) = hmk
+  revert hmk
+  rw [fill_shapeOf_posVal D xs]
+  exact fun _ => rfl
 
 /-- Dependent eliminator on `Mu D` into **any** `Sort v` (covering both `Prop` and `Type u`). -/
 def elimMuSort (D : Desc) {P : Mu D → Sort v}
@@ -856,28 +1039,78 @@ theorem foldMu_beta (D : Desc) {C : Type v} (alg : Interp D C → C) (xs : Inter
   unfold foldMu
   rw [elimMu_beta, allPToInterp_liftAllP]
 
-/-- Auxiliary bundle of catamorphic duplicators for any nested `.ind E` sub-descriptions inside
+/-- Bundle of auxiliary data `F E` attached to every nested `.ind E` sub-description inside
 `D : Desc`, enabling purely structural (non-mutual, definitionally computing) recursion. -/
-def SubIndDup : Desc → Type
+def SubInd (F : Desc → Type) : Desc → Type
   | .void       => Unit
   | .unit       => Unit
   | .const _    => Unit
-  | .ind E      => Mu E → Mu E × Mu E
+  | .ind E      => F E
   | .recVar     => Unit
-  | .prod D₁ D₂ => SubIndDup D₁ × SubIndDup D₂
-  | .sum D₁ D₂  => SubIndDup D₁ × SubIndDup D₂
-  | .sigma A B  => (a : evalBase A) → SubIndDup (B a)
-  | .pi A B     => (a : evalBase A) → SubIndDup (B a)
+  | .prod D₁ D₂ => SubInd F D₁ × SubInd F D₂
+  | .sum D₁ D₂  => SubInd F D₁ × SubInd F D₂
+  | .sigma A B  => (a : evalBase A) → SubInd F (B a)
+  | .pi A B     => (a : evalBase A) → SubInd F (B a)
 
-/-- Pointwise unzipping of `Interp D (X × Y)` into `Interp D X × Interp D Y`.
-Crucially, at `.recVar`, the recursive pair `p : X × Y` is split **linearly** into `(p.1, p.2)`
-with zero contraction on `X` or `Y`; nested closed ADTs `.ind E` use their catamorphic
-duplicator from `SubIndDup`. -/
-def unzipInterpAux {X Y : Type} :
+/-- Structural construction of `SubInd F D` from a step function at nested `.ind E` nodes. -/
+def buildSubInd {F : Desc → Type} (step : (E : Desc) → SubInd F E → F E) :
+    (D : Desc) → SubInd F D
+  | .void       => ()
+  | .unit       => ()
+  | .const _    => ()
+  | .ind E      => step E (buildSubInd step E)
+  | .recVar     => ()
+  | .prod D₁ D₂ => (buildSubInd step D₁, buildSubInd step D₂)
+  | .sum D₁ D₂  => (buildSubInd step D₁, buildSubInd step D₂)
+  | .sigma _ B  => fun a => buildSubInd step (B a)
+  | .pi _ B     => fun a => buildSubInd step (B a)
+
+/-- Lifting an invariant `P` across every nested `.ind E` payload in `SubInd F D`. -/
+def SubIndAll {F : Desc → Type} (P : (E : Desc) → F E → Prop) :
+    (D : Desc) → SubInd F D → Prop
+  | .void,       _        => True
+  | .unit,       _        => True
+  | .const _,    _        => True
+  | .ind E,      x        => P E x
+  | .recVar,     _        => True
+  | .prod D₁ D₂, (s₁, s₂) => SubIndAll P D₁ s₁ ∧ SubIndAll P D₂ s₂
+  | .sum D₁ D₂,  (s₁, s₂) => SubIndAll P D₁ s₁ ∧ SubIndAll P D₂ s₂
+  | .sigma A B,  sB       => ∀ a : evalBase A, SubIndAll P (B a) (sB a)
+  | .pi A B,     sB       => ∀ a : evalBase A, SubIndAll P (B a) (sB a)
+
+/-- Every `buildSubInd step D` satisfies `SubIndAll P D` whenever `step` preserves `P`. -/
+theorem buildSubInd_all {F : Desc → Type} {P : (E : Desc) → F E → Prop}
+    (step : (E : Desc) → SubInd F E → F E)
+    (hstep : ∀ (E : Desc) (s : SubInd F E), SubIndAll P E s → P E (step E s)) :
+    (D : Desc) → SubIndAll P D (buildSubInd step D)
+  | .void       => trivial
+  | .unit       => trivial
+  | .const _    => trivial
+  | .ind E      => hstep E (buildSubInd step E) (buildSubInd_all step hstep E)
+  | .recVar     => trivial
+  | .prod D₁ D₂ => ⟨buildSubInd_all step hstep D₁, buildSubInd_all step hstep D₂⟩
+  | .sum D₁ D₂  => ⟨buildSubInd_all step hstep D₁, buildSubInd_all step hstep D₂⟩
+  | .sigma _ B  => fun a => buildSubInd_all step hstep (B a)
+  | .pi _ B     => fun a => buildSubInd_all step hstep (B a)
+
+/-- Bundle of catamorphic duplicators for nested `.ind E` sub-descriptions inside `D : Desc`. -/
+abbrev SubIndDup : Desc → Type :=
+  SubInd (fun E => Mu E → Mu E × Mu E)
+
+/-- Pointwise unzipping of `Interp D (X × Y)` into `Interp D X × Interp D Y` with zero variable
+contraction:
+- at `.recVar`, the recursive pair `p : X × Y` splits linearly into `(p.1, p.2)`;
+- at `.const A` and `.sigma A B`, finite base values split structurally via `dupBase` and `splitSigma`;
+- at `.ind E`, nested closed ADTs use their catamorphic duplicator from `SubIndDup`;
+- at `.pi A B` (finite strict product `∏_{a ∈ evalBase A} B a`), `splitPi` tabulates each index
+  `a : evalBase A` once without duplicating recursive closures. -/
+def unzipInterpAux {X : Type u} {Y : Type v} :
     (D : Desc) → SubIndDup D → Interp D (X × Y) → Interp D X × Interp D Y
   | .void,       _,         e      => PEmpty.elim e
   | .unit,       _,         ⟨⟩     => (⟨⟩, ⟨⟩)
-  | .const _,    _,         ⟨a⟩    => (⟨a⟩, ⟨a⟩)
+  | .const A,    _,         ⟨a⟩    =>
+      let (a₁, a₂) := dupBase A a
+      (⟨a₁⟩, ⟨a₂⟩)
   | .ind _,      dupE,      ⟨m⟩    =>
       let (m₁, m₂) := dupE m
       (⟨m₁⟩, ⟨m₂⟩)
@@ -892,35 +1125,23 @@ def unzipInterpAux {X Y : Type} :
   | .sum _ D₂,   (_, s₂),   .inr y =>
       let (y₁, y₂) := unzipInterpAux D₂ s₂ y
       (.inr y₁, .inr y₂)
-  | .sigma _ B,  sB,        ⟨a, x⟩ =>
-      let (x₁, x₂) := unzipInterpAux (B a) (sB a) x
-      (⟨a, x₁⟩, ⟨a, x₂⟩)
-  | .pi _ B,     sB,        g      =>
-      let h := fun a => unzipInterpAux (B a) (sB a) (g a)
-      (fun a => (h a).1, fun a => (h a).2)
+  | .sigma A B,  sB,        ⟨a, x⟩ =>
+      splitSigma A a (unzipInterpAux (B a) (sB a) x)
+  | .pi A B,     sB,        g      =>
+      splitPi A (fun a => unzipInterpAux (B a) (sB a) (g a))
 
 /-- Structural construction of `SubIndDup D` across `D : Desc`. -/
-def buildSubIndDup : (D : Desc) → SubIndDup D
-  | .void       => ()
-  | .unit       => ()
-  | .const _    => ()
-  | .ind E      =>
-      let sE := buildSubIndDup E
-      foldMu E (fun xs =>
-        let (l, r) := unzipInterpAux E sE xs
-        (Mu.mk l, Mu.mk r))
-  | .recVar     => ()
-  | .prod D₁ D₂ => (buildSubIndDup D₁, buildSubIndDup D₂)
-  | .sum D₁ D₂  => (buildSubIndDup D₁, buildSubIndDup D₂)
-  | .sigma _ B  => fun a => buildSubIndDup (B a)
-  | .pi _ B     => fun a => buildSubIndDup (B a)
+def buildSubIndDup : (D : Desc) → SubIndDup D :=
+  buildSubInd (fun E sE => foldMu E (fun xs =>
+    let (l, r) := unzipInterpAux E sE xs
+    (Mu.mk l, Mu.mk r)))
 
 /-- Unzipping specialized to `buildSubIndDup D`. -/
-def unzipInterp {X Y : Type} (D : Desc) (xs : Interp D (X × Y)) : Interp D X × Interp D Y :=
+def unzipInterp {X : Type u} {Y : Type v} (D : Desc) (xs : Interp D (X × Y)) : Interp D X × Interp D Y :=
   unzipInterpAux D (buildSubIndDup D) xs
 
-/-- Canonical catamorphic duplication `Mu D → Mu D × Mu D`, defined purely via `foldMu`
-without contracting `Mu D` variables. -/
+/-- Canonical contraction-free catamorphic duplication `Mu D → Mu D × Mu D`, defined via `foldMu`
+with structural base splitting (`dupBase`, `splitSigma`) and finite-product tabulation (`splitPi`). -/
 def dupMu (D : Desc) : Mu D → Mu D × Mu D :=
   foldMu D (fun xs =>
     let (l, r) := unzipInterp D xs
@@ -943,73 +1164,60 @@ theorem fmap_congr_allP {A : Type u} {B : Type v} {f g : A → B} :
   | .sigma _ B,  ⟨a, x⟩, hx       => congrArg (Sigma.mk a) (fmap_congr_allP (B a) x hx)
   | .pi _ B,     h,      ih       => funext fun a => fmap_congr_allP (B a) (h a) (ih a)
 
+/-- Every algebra morphism out of the initial algebra agrees pointwise with its fold. -/
+theorem foldMu_unique (D : Desc) {C : Type v} (alg : Interp D C → C) (h : Mu D → C)
+    (comm : ∀ xs, h (Mu.mk xs) = alg (fmap D h xs)) (x : Mu D) :
+    foldMu D alg x = h x :=
+  elimMuSort D (P := fun m => foldMu D alg m = h m) (fun xs ih => by
+    rw [foldMu_beta, comm, fmap_congr_allP D xs ih]) x
+
+/-- Non-dependent `Type 0`-initiality of `(Mu D, Mu.mk)` as a `descEndofunctor D`-algebra,
+instantiating `initiality_implies_displayed_sections` on every `D : Desc`. -/
+def mu_isInitial (D : Desc) : IsInitial (F := descEndofunctor.{0} D) ⟨Mu D, Mu.mk⟩ where
+  fold B := ⟨foldMu D B.step, foldMu_beta D B.step⟩
+  unique B h := AlgebraHom.ext fun x => (foldMu_unique D B.step h.toFun h.map_step x).symm
+
 /-- Predicate stating that every nested duplicator in `SubIndDup D` computes the diagonal. -/
-def SubIndDupDiag : (D : Desc) → SubIndDup D → Prop
-  | .void,       _        => True
-  | .unit,       _        => True
-  | .const _,    _        => True
-  | .ind E,      dupE     => ∀ m : Mu E, dupE m = (m, m)
-  | .recVar,     _        => True
-  | .prod D₁ D₂, (s₁, s₂) => SubIndDupDiag D₁ s₁ ∧ SubIndDupDiag D₂ s₂
-  | .sum D₁ D₂,  (s₁, s₂) => SubIndDupDiag D₁ s₁ ∧ SubIndDupDiag D₂ s₂
-  | .sigma A B,  sB       => ∀ a : evalBase A, SubIndDupDiag (B a) (sB a)
-  | .pi A B,     sB       => ∀ a : evalBase A, SubIndDupDiag (B a) (sB a)
+abbrev SubIndDupDiag : (D : Desc) → SubIndDup D → Prop :=
+  SubIndAll (fun E dupE => ∀ m : Mu E, dupE m = (m, m))
 
 /-- Unzipping a diagonally mapped layer recovers `(xs, xs)` whenever nested `.ind` duplicators
 satisfy `SubIndDupDiag`. -/
-theorem unzipInterpAux_diag {X : Type} :
+theorem unzipInterpAux_diag {X : Type u} :
     (D : Desc) → (s : SubIndDup D) → SubIndDupDiag D s → (xs : Interp D X) →
     unzipInterpAux D s (fmap D (fun x => (x, x)) xs) = (xs, xs)
   | .void,       _,        _,         e      => PEmpty.elim e
   | .unit,       _,        _,         ⟨⟩     => rfl
-  | .const _,    _,        _,         ⟨_⟩    => rfl
-  | .ind _,      dupE,     hE,        ⟨m⟩    => by
-      dsimp [fmap, unzipInterpAux]
-      rw [hE m]
+  | .const A,    _,        _,         ⟨a⟩    => by dsimp [fmap, unzipInterpAux]; rw [dupBase_diag A a]
+  | .ind _,      dupE,     hE,        ⟨m⟩    => by dsimp [fmap, unzipInterpAux]; rw [hE m]
   | .recVar,     _,        _,         _      => rfl
   | .prod D₁ D₂, (s₁, s₂), ⟨h₁, h₂⟩, (x, y) => by
       dsimp [fmap, unzipInterpAux]
       rw [unzipInterpAux_diag D₁ s₁ h₁ x, unzipInterpAux_diag D₂ s₂ h₂ y]
   | .sum D₁ _,   (s₁, _),  ⟨h₁, _⟩,  .inl x => by
-      dsimp [fmap, unzipInterpAux]
-      rw [unzipInterpAux_diag D₁ s₁ h₁ x]
+      dsimp [fmap, unzipInterpAux]; rw [unzipInterpAux_diag D₁ s₁ h₁ x]
   | .sum _ D₂,   (_, s₂),  ⟨_, h₂⟩,  .inr y => by
+      dsimp [fmap, unzipInterpAux]; rw [unzipInterpAux_diag D₂ s₂ h₂ y]
+  | .sigma A B,  sB,       hB,        ⟨a, x⟩ => by
       dsimp [fmap, unzipInterpAux]
-      rw [unzipInterpAux_diag D₂ s₂ h₂ y]
-  | .sigma _ B,  sB,       hB,        ⟨a, x⟩ => by
-      dsimp [fmap, unzipInterpAux]
-      rw [unzipInterpAux_diag (B a) (sB a) (hB a) x]
-  | .pi _ B,     sB,       hB,        g      =>
-      Prod.ext
-        (funext fun a => congrArg Prod.fst (unzipInterpAux_diag (B a) (sB a) (hB a) (g a)))
-        (funext fun a => congrArg Prod.snd (unzipInterpAux_diag (B a) (sB a) (hB a) (g a)))
+      rw [unzipInterpAux_diag (B a) (sB a) (hB a) x, splitSigma_eq A a]; rfl
+  | .pi A B,     sB,       hB,        g      => by
+      let pairs := fun a => unzipInterpAux (B a) (sB a) (fmap (B a) (fun x => (x, x)) (g a))
+      have h a := (splitPi_apply A pairs a).trans (unzipInterpAux_diag (B a) (sB a) (hB a) (g a))
+      exact Prod.ext
+        (funext fun a => congrArg Prod.fst (h a))
+        (funext fun a => congrArg Prod.snd (h a))
 
 /-- General fold-diagonal lemma for any `D : Desc` whose `SubIndDup` satisfies `SubIndDupDiag`. -/
 theorem foldDup_diag (D : Desc) (s : SubIndDup D) (hs : SubIndDupDiag D s) (x : Mu D) :
     foldMu D (fun xs => let (l, r) := unzipInterpAux D s xs; (Mu.mk l, Mu.mk r)) x = (x, x) := by
-  let fn := foldMu D (fun xs => let (l, r) := unzipInterpAux D s xs; (Mu.mk l, Mu.mk r))
-  exact elimMuSort D (P := fun y => fn y = (y, y))
-    (fun xs ih => by
-      dsimp [fn]
-      rw [foldMu_beta]
-      have hfmap : fmap D fn xs = fmap D (fun y => (y, y)) xs :=
-        fmap_congr_allP D xs ih
-      change (let (l, r) := unzipInterpAux D s (fmap D fn xs); (Mu.mk l, Mu.mk r)) =
-        (Mu.mk xs, Mu.mk xs)
-      rw [hfmap, unzipInterpAux_diag D s hs xs])
-    x
+  apply foldMu_unique
+  intro xs
+  rw [unzipInterpAux_diag D s hs xs]
 
 /-- Every `buildSubIndDup D` satisfies `SubIndDupDiag D`. -/
-theorem buildSubIndDup_diag : (D : Desc) → SubIndDupDiag D (buildSubIndDup D)
-  | .void       => trivial
-  | .unit       => trivial
-  | .const _    => trivial
-  | .ind E      => foldDup_diag E (buildSubIndDup E) (buildSubIndDup_diag E)
-  | .recVar     => trivial
-  | .prod D₁ D₂ => ⟨buildSubIndDup_diag D₁, buildSubIndDup_diag D₂⟩
-  | .sum D₁ D₂  => ⟨buildSubIndDup_diag D₁, buildSubIndDup_diag D₂⟩
-  | .sigma _ B  => fun a => buildSubIndDup_diag (B a)
-  | .pi _ B     => fun a => buildSubIndDup_diag (B a)
+theorem buildSubIndDup_diag : (D : Desc) → SubIndDupDiag D (buildSubIndDup D) :=
+  buildSubInd_all _ foldDup_diag
 
 /-- **Filinski / Girard Duplicability Theorem**: For every `D : Desc` in the strictly positive
 functorial universe, the catamorphic duplication `dupMu D` equals the exact diagonal
@@ -1036,43 +1244,24 @@ def runAffineConsumer {A B R : Type} : AffineArrowConsumer A B R → (A → B) �
   | .pure r,       _ => r
   | .query a cont, f => cont (f a)
 
-/-- **Companion Obstruction**: General function spaces do *not* preserve contraction-free
-diagonal coalgebra structure. Even on `Bool → Bool`, no single-invocation consumer can
-duplicate an arbitrary function `f : Bool → Bool` into `(f, f)`. -/
+/-- **Companion Obstruction**: Unlike `.pi A B` inside `Mu D`—which stores a pre-tabulated strict
+product over `evalBase A` whose components `splitPi` inspects once—an affine/linear black-box arrow
+`f :¹ Bool ⊸ Bool` cannot be duplicated in a single invocation. (Tabulating an unrestricted
+function `f : Bool → Mu D` via `Dilemma.toTrie` evaluates `f` twice, on `false` and `true`.) -/
 theorem function_space_not_linearly_duplicable
     (prog : AffineArrowConsumer Bool Bool ((Bool → Bool) × (Bool → Bool))) :
     ∃ f : Bool → Bool, runAffineConsumer prog f ≠ (f, f) := by
-  cases prog with
-  | pure pair =>
-    let f : Bool → Bool := fun b => !(pair.1 b)
-    refine ⟨f, fun h => ?_⟩
-    have h₁ : pair.1 = f := congrArg Prod.fst h
-    have hfalse : pair.1 false = !(pair.1 false) := congrFun h₁ false
-    cases hval : pair.1 false <;> simp [hval] at hfalse
-  | query q cont =>
-    let out := cont false
-    let f₀ : Bool → Bool := fun _ => false
-    let f₁ : Bool → Bool := fun b => b != q
-    have hf₀q : f₀ q = false := rfl
-    have hf₁q : f₁ q = false := by simp [f₁]
-    cases hcheck : out.1 (!q) with
-    | false =>
-      refine ⟨f₁, fun h => ?_⟩
-      have heval : runAffineConsumer (.query q cont) f₁ = out := by
-        simp [runAffineConsumer, hf₁q, out]
-      rw [heval] at h
-      have h₁ : out.1 (!q) = f₁ (!q) := congrFun (congrArg Prod.fst h) (!q)
-      have hf₁not : f₁ (!q) = true := by cases q <;> rfl
-      rw [hcheck, hf₁not] at h₁
-      cases h₁
-    | true =>
-      refine ⟨f₀, fun h => ?_⟩
-      have heval : runAffineConsumer (.query q cont) f₀ = out := by
-        simp [runAffineConsumer, hf₀q, out]
-      rw [heval] at h
-      have h₁ : out.1 (!q) = f₀ (!q) := congrFun (congrArg Prod.fst h) (!q)
-      rw [hcheck] at h₁
-      cases h₁
+  let missed := match prog with | .pure _ => false | .query q _ => !q
+  let out := runAffineConsumer prog (fun _ => false)
+  let f (b : Bool) := if b = missed then !out.1 missed else false
+  have same : runAffineConsumer prog f = out := by
+    cases prog with
+    | pure => rfl
+    | query q _ => cases q <;> rfl
+  refine ⟨f, fun h => ?_⟩
+  rw [same] at h
+  have diag := congrFun (congrArg Prod.fst h) missed
+  simp [f] at diag
 
 /-! ## 10. Concrete Inhabited Encodings & Large-Elimination Discrimination (`0 ≠ 1`) -/
 
@@ -1108,6 +1297,18 @@ def leafMu : Mu .treeDesc :=
 
 def branchMu (l r : Mu .treeDesc) : Mu .treeDesc :=
   Mu.mk (.inr fun (b : Bool) => if b then r else l)
+
+/-- Constructive decidable equality (`instDecidableEqMu`) separates leaves and branches in `Mu .treeDesc`. -/
+theorem leafMu_ne_branchMu (l r : Mu .treeDesc) : leafMu ≠ branchMu l r := by
+  intro h
+  have hout := congrArg Mu.out h
+  change Sum.inl PUnit.unit = Sum.inr _ at hout
+  cases hout
+
+/-- Tabulated `.pi .bool` duplication on `Mu .treeDesc` duplicates `branchMu` cleanly. -/
+theorem dupMu_branchMu (l r : Mu .treeDesc) :
+    dupMu .treeDesc (branchMu l r) = (branchMu l r, branchMu l r) :=
+  dupMu_diag .treeDesc (branchMu l r)
 
 /-- Step function for `IsZeroMu`. -/
 def isZeroStep (xs : Interp .natDesc (Mu .natDesc))

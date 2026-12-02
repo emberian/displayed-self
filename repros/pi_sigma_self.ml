@@ -1,6 +1,6 @@
-(* Verbatim copy of Eduardo Rafael's pi_sigma_self.ml prototype
+(* Verbatim copy of Eduardo Rafael's pi_sigma_self.ml prototype (420 lines)
    Source: https://gist.github.com/EduardoRFS/22b1082094e7bfcd09c605db41c79f34
-   Included unmodified as primary reference artifact for reproducible evaluation. *)
+   Note: this 3-line header shifts local file line numbers by +3 relative to gist line citations. *)
 module Syntax = struct
   type var = string
 

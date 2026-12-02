@@ -3,14 +3,14 @@ Copyright (c) 2026. All rights reserved.
 -/
 
 /-!
-# Resource Semiring & Graded Usage Vectors (`DisplayedSelf.Mixin.Grades`)
+# Resource Semiring & Graded Usage Vectors (`DisplayedSelf.Core.Grades`)
 
 This module formalizes the three-element quantitative resource rig `{0, 1, ω}`
 ("none-one-tons") introduced by McBride (2016) and refined in Atkey's Quantitative
 Type Theory (LICS 2018) and Abel, Danielsson, and Eriksson's graded modal dependent
 type theory (ICFP 2023 / JFP 2026).
 
-In `λ_GMix`, grades classify object members and context assumptions along three axes:
+In `λ_GDS`, grades classify object members and context assumptions along three axes:
 * `Grade.zero` (`0`): compile-time / erased content (type members, state invariants,
   and specification proof slots), incurring zero runtime storage or execution cost.
 * `Grade.one` (`1`): linear / custody resources, which must be consumed **exactly once**
@@ -25,7 +25,7 @@ making zero-scaling `0 • γ`, scalar multiplication `q • γ`, and context ad
 `γ₁ + γ₂` clean structural operations over de Bruijn indices.
 -/
 
-namespace DisplayedSelf.Mixin.Grades
+namespace DisplayedSelf.Core.Grades
 
 /-- Quantitative resource grades `{0, 1, ω}` ("none-one-tons", McBride 2016; Atkey 2018). -/
 inductive Grade where
@@ -268,32 +268,6 @@ end Mode
 /-- A parallel usage vector assigning a `Grade` to each de Bruijn entry of a typing context. -/
 abbrev Usage := List Grade
 
-/-- An explicit graded context pairing variable types with their grades `List (α × Grade)`. -/
-abbrev GCtx (α : Type) := List (α × Grade)
-
-namespace GCtx
-
-/-- Projects the underlying type context `Γ` from a `GCtx`. -/
-def types {α : Type} (G : GCtx α) : List α :=
-  G.map Prod.fst
-
-/-- Projects the parallel `Usage` vector `γ` from a `GCtx`. -/
-def usage {α : Type} (G : GCtx α) : Usage :=
-  G.map Prod.snd
-
-/-- Zips a type context `Γ` and a `Usage` vector `γ` back into a `GCtx`. -/
-def ofPair {α : Type} : List α → Usage → GCtx α
-  | x :: xs, g :: gs => (x, g) :: ofPair xs gs
-  | _, _             => []
-
-theorem types_length {α : Type} (G : GCtx α) : (types G).length = G.length :=
-  List.length_map _
-
-theorem usage_length {α : Type} (G : GCtx α) : (usage G).length = G.length :=
-  List.length_map _
-
-end GCtx
-
 /-- All-zero usage vector `0 • Γ` of length `n`. -/
 def zeroVec : Nat → Usage
   | 0     => []
@@ -328,6 +302,15 @@ inductive SubUsage : Usage → Usage → Prop where
   | nil : SubUsage [] []
   | cons {g₁ g₂ : Grade} {γ₁ γ₂ : Usage} :
       Grade.SubGrade g₁ g₂ → SubUsage γ₁ γ₂ → SubUsage (g₁ :: γ₁) (g₂ :: γ₂)
+
+/-- Decide finite usage-vector inequalities pointwise, including length mismatches. -/
+instance instDecidableSubUsage : (a b : Usage) → Decidable (SubUsage a b)
+  | [], [] => isTrue .nil
+  | [], _ :: _ | _ :: _, [] => isFalse (fun h => nomatch h)
+  | a :: as, b :: bs =>
+    let _ := instDecidableSubUsage as bs
+    decidable_of_iff (Grade.SubGrade a b ∧ SubUsage as bs)
+      ⟨fun ⟨hg, ht⟩ => .cons hg ht, fun | .cons hg ht => ⟨hg, ht⟩⟩
 
 /-! ## Vector Algebraic & Structural Lemmas -/
 
@@ -567,7 +550,7 @@ theorem scaleVec_mono {q₁ q₂ : Grade} {γ₁ γ₂ : Usage}
   | cons hg _ ih => exact SubUsage.cons (Grade.mul_mono hq hg) ih
 
 /-- Adding a vector `γ_c` that dominates `0` (`∀ i, 0 ⊑ γ_c[i]`, so `γ_c[i] ∈ {0, ω}`)
-to `γ` always yields an upper bound on `γ`. Used for `ifDep` and `natElim` β/ι steps. -/
+to `γ` always yields an upper bound on `γ`. -/
 theorem subUsage_addVec_of_zero_sub {γ_c γ : Usage}
     (hc : SubUsage (zeroVec γ.length) γ_c) :
     SubUsage γ (addVec γ_c γ) := by
@@ -655,4 +638,4 @@ theorem lookupGrade_unitVec_self {n i : Nat} (hi : i < n) (q : Grade) :
     | zero => rfl
     | succ i => exact ih (Nat.lt_of_succ_lt_succ hi)
 
-end DisplayedSelf.Mixin.Grades
+end DisplayedSelf.Core.Grades

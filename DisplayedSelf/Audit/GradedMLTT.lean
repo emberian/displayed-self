@@ -1,25 +1,29 @@
 /-
-  DisplayedSelf.Audit.GradedMLTT
+Copyright (c) 2026. All rights reserved.
+-/
 
-  Mechanized audit of Eduardo Rafael's "Graded MLTT" specification
-  (gist `6b7769d070177e1bea46d1c7da56266f`, `graded_mltt.md`, lines 14–60).
+/-!
+# Graded MLTT Specification Audit (`DisplayedSelf.Audit.GradedMLTT`)
 
-  Key findings mechanized in this module:
-  1. `pi_codomain_grade_leak`: In the `Π`-formation rule (lines 49–51),
-     the codomain `B` may use the bound variable `a` at an arbitrary grade `H`
-     (`Φ, a : A $ H ⊢ B : Type`), completely unconstrained by the binder's
-     declared runtime grade `G` in `Π(a : A $ G) -> B`. Meanwhile, the
-     `app` rule (lines 57–59) scales the argument context `Δ` only by `G`
-     (`Γ + (Δ * G) ⊢ M(N) : B{a := N}`). Setting `G = 0` and `H = 1 + 1`
-     produces a valid derivation in which `z` has grade `0` in the conclusion
-     context while the resulting type `B{a := z}` contains two non-erased
-     domain occurrences of `z`.
-  2. `regularity_refuted`: For that derivable judgment `ctx0 ⊢ appTerm : resTy`
-     (where `z` has grade `0` in `ctx0`), every context `ctxT` deriving
-     `ctxT ⊢ resTy : Type` must assign `z` a grade of semiring value `2`;
-     hence no context bounded by `ctx0` (`ctxT ≤ ctx0`) can type `resTy`.
-     Type regularity and preservation of type well-formedness under
-     `0`-graded substitution therefore fail.
+Mechanized audit of Eduardo Rafael's "Graded MLTT" specification
+(gist `6b7769d070177e1bea46d1c7da56266f`, `graded_mltt.md`, lines 14–60).
+
+Key findings mechanized in this module:
+1. `pi_codomain_grade_leak`: In the `Π`-formation rule (lines 49–51),
+   the codomain `B` may use the bound variable `a` at an arbitrary grade `H`
+   (`Φ, a : A $ H ⊢ B : Type`), unconstrained by the binder's declared runtime
+   grade `G` in `Π(a : A $ G) -> B`. Meanwhile, the `app` rule (lines 57–59)
+   scales the argument context `Δ` only by `G` (`Γ + (Δ * G) ⊢ M(N) : B{a := N}`).
+   Setting `G = 0` and `H = 1 + 1` produces a valid derivation in which `z` has
+   grade `0` in the conclusion context while the resulting type `B{a := z}`
+   contains two non-erased domain occurrences of `z`.
+2. `regularity_refuted_any_type` (and corollary `regularity_refuted`): For that
+   derivable judgment `ctx0 ⊢ appTerm : resTy` (where `z` has grade `0` in `ctx0`),
+   every context `ctxT` deriving `ctxT ⊢ resTy : T` (for *any* classifier `T`)
+   must assign `z` a grade of semiring value `2`; hence neither any context
+   bounded by `ctx0` (`CtxLe ctxT ctx0`) nor the QTT `0`-scaled context `ctx0 * 0`
+   can type `resTy`. Type regularity and preservation of type well-formedness
+   under `0`-graded substitution therefore fail.
 -/
 
 namespace DisplayedSelf.Audit.GradedMLTT
@@ -127,6 +131,7 @@ inductive GradeEq : Term → Term → Prop where
   | mulZeroR (g : Term) : GradeEq (.mul g .zero) .zero
   | mulOneL (g : Term) : GradeEq (.mul .one g) g
   | mulOneR (g : Term) : GradeEq (.mul g .one) g
+  | mulComm (g₁ g₂ : Term) : GradeEq (.mul g₁ g₂) (.mul g₂ g₁)
   | mulAssoc (g₁ g₂ g₃ : Term) : GradeEq (.mul (.mul g₁ g₂) g₃) (.mul g₁ (.mul g₂ g₃))
   | distribL (g₁ g₂ g₃ : Term) : GradeEq (.mul g₁ (.add g₂ g₃)) (.add (.mul g₁ g₂) (.mul g₁ g₃))
   | distribR (g₁ g₂ g₃ : Term) : GradeEq (.mul (.add g₁ g₂) g₃) (.add (.mul g₁ g₃) (.mul g₂ g₃))
@@ -180,7 +185,7 @@ inductive HasType : Ctx → Term → Term → Prop where
       VarLookup Γ i A →
       HasType Γ (.var i) A
   /-- `Γ |- A : Type  Δ |- G : Grade  Φ, a : A $ H |- B : Type  ⟹  Γ + Δ + Φ |- Π(a : A $ G) -> B : Type`
-      (lines 49–51). Note that `H` is unconstrained by `G`. -/
+      (lines 49–51). Here `H` is unconstrained by `G`. -/
   | piForm {Γ Δ Φ ΓΔ Ψ : Ctx} {A G H B : Term} :
       HasType Γ A .univ →
       HasType Δ G .gradeTy →
@@ -224,9 +229,8 @@ theorem evalGrade_shift (c amt : Nat) (t : Term) :
     evalGrade (shift c amt t) = evalGrade t := by
   induction t generalizing c with
   | zero | one | gradeTy | univ | pi _ _ _ | lam _ _ _ | app _ _ => rfl
-  | var i => simp only [shift]; split <;> rfl
-  | add g h ihg ihh => simp [shift, evalGrade, ihg, ihh]
-  | mul g h ihg ihh => simp [shift, evalGrade, ihg, ihh]
+  | var _ => simp only [shift]; split <;> rfl
+  | add _ _ ihg ihh | mul _ _ ihg ihh => simp [shift, evalGrade, ihg, ihh]
 
 theorem GradeEq.eval_eq {g₁ g₂ : Term} (h : GradeEq g₁ g₂) :
     evalGrade g₁ = evalGrade g₂ := by
@@ -234,16 +238,11 @@ theorem GradeEq.eval_eq {g₁ g₂ : Term} (h : GradeEq g₁ g₂) :
   | refl _ => rfl
   | symm _ ih => exact ih.symm
   | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
-  | congAdd _ _ ih₁ ih₂ => simp [evalGrade, ih₁, ih₂]
-  | congMul _ _ ih₁ ih₂ => simp [evalGrade, ih₁, ih₂]
-  | addZeroL _ => simp [evalGrade]
-  | addZeroR _ => simp [evalGrade]
+  | congAdd _ _ ih₁ ih₂ | congMul _ _ ih₁ ih₂ => simp [evalGrade, ih₁, ih₂]
+  | addZeroL _ | addZeroR _ | mulZeroL _ | mulZeroR _ | mulOneL _ | mulOneR _ => simp [evalGrade]
   | addComm _ _ => simp [evalGrade, Nat.add_comm]
   | addAssoc _ _ _ => simp [evalGrade, Nat.add_assoc]
-  | mulZeroL _ => simp [evalGrade]
-  | mulZeroR _ => simp [evalGrade]
-  | mulOneL _ => simp [evalGrade]
-  | mulOneR _ => simp [evalGrade]
+  | mulComm _ _ => simp [evalGrade, Nat.mul_comm]
   | mulAssoc _ _ _ => simp [evalGrade, Nat.mul_assoc]
   | distribL _ _ _ => simp [evalGrade, Nat.mul_add]
   | distribR _ _ _ => simp [evalGrade, Nat.add_mul]
@@ -258,7 +257,7 @@ theorem ctxGradeAt_shiftCtx (Γ : Ctx) (idx : Nat) :
     ctxGradeAt (shiftCtx Γ) idx = ctxGradeAt Γ idx := by
   induction Γ generalizing idx with
   | nil => rfl
-  | cons e rest ih =>
+  | cons e _ ih =>
       cases idx with
       | zero => exact evalGrade_shift 0 1 e.grade
       | succ k => exact ih k
@@ -271,7 +270,7 @@ theorem ctxGradeAt_mul_zero (Γ : Ctx) (idx : Nat) :
     ctxGradeAt (Γ.mul .zero) idx = 0 := by
   induction Γ generalizing idx with
   | nil => rfl
-  | cons e rest ih =>
+  | cons _ _ ih =>
       cases idx with
       | zero => simp [Ctx.mul, ctxGradeAt, evalGrade]
       | succ k => exact ih k
@@ -294,14 +293,17 @@ theorem CtxEq.gradeAt {Γ₁ Γ₂ : Ctx} (h : CtxEq Γ₁ Γ₂) (idx : Nat) :
       | zero => exact hg.eval_eq
       | succ k => exact ih k
 
-theorem VarLookup.gradeAt_self {Γ : Ctx} {i : Nat} {A : Term}
-    (h : VarLookup Γ i A) : ctxGradeAt Γ i = 1 := by
-  induction h with
-  | zero Γ₀ A₀ =>
-      simp [Ctx.ext, ctxGradeAt, evalGrade_shift, evalGrade]
-  | succ B _ ih =>
-      rw [ctxGradeAt_ext_succ]
-      exact ih
+theorem VarLookup.gradeAt {Γ : Ctx} {i : Nat} {A : Term}
+    (h : VarLookup Γ i A) (j : Nat) : ctxGradeAt Γ j = countVar j (.var i) := by
+  induction h generalizing j with
+  | zero Γ A =>
+    cases j with
+    | zero => rfl
+    | succ j => exact (ctxGradeAt_ext_succ ..).trans (ctxGradeAt_mul_zero Γ j)
+  | succ _ _ ih =>
+    cases j with
+    | zero => rfl
+    | succ j => rw [ctxGradeAt_ext_succ]; exact ih j
 
 /-! ### Concrete Counterexample Witness -/
 
@@ -343,140 +345,87 @@ theorem resTy_uses_z_twice :
     countVar 0 resTy = 2 :=
   rfl
 
-private theorem grade_zero_mul_zero_3 :
-    GradeEq .zero (.add (.add (.mul .zero .zero) (.mul .zero .zero)) .zero) := by
-  apply GradeEq.symm
-  apply GradeEq.trans (GradeEq.addZeroR _)
-  apply GradeEq.trans (GradeEq.congAdd (GradeEq.mulZeroR _) (GradeEq.mulZeroR _))
-  exact GradeEq.addZeroL .zero
+private def allZeroGrades : Ctx → Bool
+  | [] => true
+  | e :: rest => (e.grade == .zero) && allZeroGrades rest
 
-private theorem grade_zero_from_one_mul_zero :
-    GradeEq .zero (.add (.add (.mul .one .zero) (.mul .zero .zero)) .zero) := by
-  apply GradeEq.symm
-  apply GradeEq.trans (GradeEq.addZeroR _)
-  apply GradeEq.trans (GradeEq.congAdd (GradeEq.mulZeroR _) (GradeEq.mulZeroR _))
-  exact GradeEq.addZeroL .zero
+private theorem ctxEq_mul_zero_of_allZero : (Γ : Ctx) → allZeroGrades Γ = true → CtxEq Γ (Γ.mul .zero)
+  | [], _ => .nil
+  | ⟨_, grade⟩ :: rest, h => by
+      simp only [allZeroGrades, Bool.and_eq_true, beq_iff_eq] at h
+      rw [h.1]
+      exact .cons (.symm (.mulZeroR .zero)) (ctxEq_mul_zero_of_allZero rest h.2)
+
+private theorem zeroIntro_allZero (Γ : Ctx) (h : allZeroGrades Γ = true) : HasType Γ .zero .gradeTy :=
+  .convCtx (ctxEq_mul_zero_of_allZero Γ h) (.zeroIntro Γ)
+
+private theorem univForm_allZero (Γ : Ctx) (h : allZeroGrades Γ = true) : HasType Γ .univ .univ :=
+  .convCtx (ctxEq_mul_zero_of_allZero Γ h) (.univForm Γ)
+
+private theorem grade_zero_mul_add (a b : Term) :
+    GradeEq .zero (.add (.add (.mul a .zero) (.mul b .zero)) .zero) :=
+  .symm (.trans (.addZeroR _) (.trans (.congAdd (.mulZeroR a) (.mulZeroR b)) (.addZeroL .zero)))
 
 private theorem grade_zero_add_three :
-    GradeEq .zero (.add (.add .zero .zero) .zero) := by
-  apply GradeEq.symm
-  apply GradeEq.trans (GradeEq.addZeroR _)
-  exact GradeEq.addZeroL .zero
+    GradeEq .zero (.add (.add .zero .zero) .zero) :=
+  .symm (.trans (.addZeroR _) (.addZeroL .zero))
 
 private theorem grade_two_split :
-    GradeEq (.add .one .one) (.add (.add .one .zero) .one) := by
-  apply GradeEq.symm
-  exact GradeEq.congAdd (GradeEq.addZeroR .one) (GradeEq.refl .one)
+    GradeEq (.add .one .one) (.add (.add .one .zero) .one) :=
+  .symm (.congAdd (.addZeroR .one) (.refl .one))
+
+private theorem leak_var_typed : HasType (ctx0.ext .univ .one) (.var 0) .univ :=
+  .convCtx (.cons (.refl .one) (.cons (.symm (.mulZeroR .zero)) .nil))
+    (.var (VarLookup.zero ctx0 .univ))
+
+private theorem leak_var_shifted_typed :
+    HasType ((ctx0.ext .univ .one).ext (.var 0) .zero) (.var 1) .univ :=
+  .convCtx (.cons (.refl .zero) (.cons (.refl .one) (.cons (.symm (.mulZeroR .zero)) .nil)))
+    (.var (VarLookup.succ (.var 0) (VarLookup.zero ctx0 .univ)))
 
 /-- Well-formedness of `B : Type` under `[z : Type $ 0, a : Type $ (1 + 1)]`,
 explicitly witnessing `H = 1 + 1`. -/
 theorem leakCodomain_wf :
     HasType (ctx0.ext .univ (.add .one .one)) leakCodomain .univ := by
-  -- Context is `[a : Type $ (1 + 1), z : Type $ 0]`
-  -- Outer `pi`: `a : Type` in `[a : 1, z : 0]`, `0 : Grade` in `[a : 0, z : 0]`,
-  -- inner `Π(c : a $ 0) -> Type` in `[b : a $ 0, a : 1, z : 0]`.
-  have hDomOuter : HasType [{ ty := .univ, grade := .one }, { ty := .univ, grade := .zero }] (.var 0) .univ := by
-    refine .convCtx (.cons (.refl .one) (.cons (.symm (.mulZeroR .zero)) .nil)) ?_
-    exact .var (VarLookup.zero ctx0 .univ)
-  have hGradeOuter : HasType [{ ty := .univ, grade := .zero }, { ty := .univ, grade := .zero }] .zero .gradeTy := by
-    refine .convCtx (.cons (.symm (.mulZeroR .zero)) (.cons (.symm (.mulZeroR .zero)) .nil)) ?_
-    exact .zeroIntro [{ ty := .univ, grade := .zero }, { ty := .univ, grade := .zero }]
-  let Φ₁ : Ctx := [{ ty := .univ, grade := .one }, { ty := .univ, grade := .zero }]
-  have hInner : HasType (Φ₁.ext (.var 0) .zero) (.pi (.var 1) .zero .univ) .univ := by
-    -- `Φ₁.ext (.var 0) .zero` is `[b : var 1 $ 0, a : Type $ 1, z : Type $ 0]`
-    have hDomInner :
-        HasType [{ ty := .var 1, grade := .zero },
-                 { ty := .univ, grade := .one },
-                 { ty := .univ, grade := .zero }] (.var 1) .univ := by
-      have hV : VarLookup ((ctx0.mul .zero).ext .univ .one |>.ext (.var 0) .zero) 1 .univ :=
-        VarLookup.succ (.var 0) (VarLookup.zero ctx0 .univ)
-      refine .convCtx ?_ (.var hV)
-      exact .cons (.refl .zero) (.cons (.refl .one) (.cons (.symm (.mulZeroR .zero)) .nil))
-    let Z3 : Ctx := [{ ty := .var 1, grade := .zero },
-                     { ty := .univ, grade := .zero },
-                     { ty := .univ, grade := .zero }]
-    have hZ3Eq : CtxEq Z3 (Z3.mul .zero) :=
-      .cons (.symm (.mulZeroR .zero))
-        (.cons (.symm (.mulZeroR .zero))
-          (.cons (.symm (.mulZeroR .zero)) .nil))
-    have hGradeInner : HasType Z3 .zero .gradeTy :=
-      .convCtx hZ3Eq (.zeroIntro Z3)
-    have hCodInner : HasType (Z3.ext (.var 1) .zero) .univ .univ := by
-      let Z4 := Z3.ext (.var 1) .zero
-      have hZ4Eq : CtxEq Z4 (Z4.mul .zero) :=
-        .cons (.symm (.mulZeroR .zero))
-          (.cons (.symm (.mulZeroR .zero))
-            (.cons (.symm (.mulZeroR .zero))
-              (.cons (.symm (.mulZeroR .zero)) .nil)))
-      exact .convCtx hZ4Eq (.univForm Z4)
-    refine .convCtx ?_ (.piForm hDomInner hGradeInner hCodInner
+  have hGradeOuter : HasType [{ ty := .univ, grade := .zero }, { ty := .univ, grade := .zero }] .zero .gradeTy :=
+    zeroIntro_allZero _ rfl
+  have hInner : HasType ((ctx0.ext .univ .one).ext (.var 0) .zero) (.pi (.var 1) .zero .univ) .univ := by
+    let Z3 : Ctx := [{ ty := .var 1, grade := .zero }, { ty := .univ, grade := .zero }, { ty := .univ, grade := .zero }]
+    have hGradeInner : HasType Z3 .zero .gradeTy := zeroIntro_allZero Z3 rfl
+    have hCodInner : HasType (Z3.ext (.var 1) .zero) .univ .univ := univForm_allZero (Z3.ext (.var 1) .zero) rfl
+    refine .convCtx ?_ (.piForm leak_var_shifted_typed hGradeInner hCodInner
       (.cons (.cons (.cons .nil))) (.cons (.cons (.cons .nil))))
     exact .cons grade_zero_add_three
       (.cons (.symm (.trans (.addZeroR _) (.addZeroR .one)))
         (.cons grade_zero_add_three .nil))
-  refine .convCtx ?_ (.piForm hDomOuter hGradeOuter hInner
-    (.cons (.cons .nil)) (.cons (.cons .nil)))
-  exact .cons grade_two_split (.cons grade_zero_add_three .nil)
+  exact .convCtx (.cons grade_two_split (.cons grade_zero_add_three .nil))
+    (.piForm leak_var_typed hGradeOuter hInner (.cons (.cons .nil)) (.cons (.cons .nil)))
 
 /-- The `Π`-type `Π(a : Type $ 0) -> B` itself is derivable in `ctx0` via `H = 1 + 1`. -/
 theorem leakPi_wf :
-    HasType ctx0 (.pi .univ .zero leakCodomain) .univ := by
-  have hDom : HasType ctx0 .univ .univ :=
-    .convCtx (.cons (.symm (.mulZeroR .zero)) .nil) (.univForm ctx0)
-  have hGr : HasType ctx0 .zero .gradeTy :=
-    .convCtx (.cons (.symm (.mulZeroR .zero)) .nil) (.zeroIntro ctx0)
-  refine .convCtx (.cons grade_zero_add_three .nil) ?_
-  exact .piForm hDom hGr leakCodomain_wf (.cons .nil) (.cons .nil)
+    HasType ctx0 (.pi .univ .zero leakCodomain) .univ :=
+  .convCtx (.cons grade_zero_add_three .nil)
+    (.piForm (univForm_allZero ctx0 rfl) (zeroIntro_allZero ctx0 rfl)
+      leakCodomain_wf (.cons .nil) (.cons .nil))
 
 /-- Typing of `leakFn : Π(a : Type $ 0) -> B` in `ctx0 = [z : Type $ 0]`. -/
 theorem leakFn_typed :
     HasType ctx0 leakFn (.pi .univ .zero leakCodomain) := by
-  -- 1. Outermost domain `Type : Type` and grade `0 : Grade` in `ctx0`
-  have hDom0 : HasType ctx0 .univ .univ :=
-    .convCtx (.cons (.symm (.mulZeroR .zero)) .nil) (.univForm ctx0)
-  have hGr0 : HasType ctx0 .zero .gradeTy :=
-    .convCtx (.cons (.symm (.mulZeroR .zero)) .nil) (.zeroIntro ctx0)
-  -- 2. Context `ctxA = ctx0.ext .univ .zero = [a : Type $ 0, z : Type $ 0]`
   let ctxA : Ctx := ctx0.ext .univ .zero
-  have hDom1 : HasType [{ ty := .univ, grade := .one }, { ty := .univ, grade := .zero }] (.var 0) .univ := by
-    refine .convCtx (.cons (.refl .one) (.cons (.symm (.mulZeroR .zero)) .nil)) ?_
-    exact .var (VarLookup.zero ctx0 .univ)
-  have hGr1 : HasType ctxA .zero .gradeTy :=
-    .convCtx (.cons (.symm (.mulZeroR .zero)) (.cons (.symm (.mulZeroR .zero)) .nil)) (.zeroIntro ctxA)
-  -- 3. Context `ctxB = ctxA.ext (.var 0) .zero = [b : var 1 $ 0, a : Type $ 0, z : Type $ 0]`
   let ctxB : Ctx := ctxA.ext (.var 0) .zero
-  have hDom2 :
-      HasType [{ ty := .var 1, grade := .zero },
-               { ty := .univ, grade := .one },
-               { ty := .univ, grade := .zero }] (.var 1) .univ := by
-    have hV : VarLookup ((ctx0.mul .zero).ext .univ .one |>.ext (.var 0) .zero) 1 .univ :=
-      VarLookup.succ (.var 0) (VarLookup.zero ctx0 .univ)
-    refine .convCtx ?_ (.var hV)
-    exact .cons (.refl .zero) (.cons (.refl .one) (.cons (.symm (.mulZeroR .zero)) .nil))
-  have hGr2 : HasType ctxB .zero .gradeTy :=
-    .convCtx (.cons (.symm (.mulZeroR .zero))
-      (.cons (.symm (.mulZeroR .zero))
-        (.cons (.symm (.mulZeroR .zero)) .nil))) (.zeroIntro ctxB)
-  -- 4. Context `ctxC = ctxB.ext (.var 1) .zero`
-  let ctxC : Ctx := ctxB.ext (.var 1) .zero
-  have hBody : HasType ctxC .univ .univ :=
-    .convCtx (.cons (.symm (.mulZeroR .zero))
-      (.cons (.symm (.mulZeroR .zero))
-        (.cons (.symm (.mulZeroR .zero))
-          (.cons (.symm (.mulZeroR .zero)) .nil)))) (.univForm ctxC)
-  -- Assemble innermost `lam`: `λ(c : a $ 0) => Type` in `ctxB`
-  have hLam2 : HasType ctxB (.lam (.var 1) .zero .univ) (.pi (.var 1) .zero .univ) := by
-    refine .convCtx ?_ (.lamIntro hDom2 hGr2 hBody (.cons (.cons (.cons .nil))) (.cons (.cons (.cons .nil))))
-    exact .cons grade_zero_mul_zero_3
-      (.cons grade_zero_from_one_mul_zero
-        (.cons grade_zero_mul_zero_3 .nil))
-  -- Assemble middle `lam`: `λ(b : a $ 0) => ...` in `ctxA`
-  have hLam1 : HasType ctxA (.lam (.var 0) .zero (.lam (.var 1) .zero .univ)) leakCodomain := by
-    refine .convCtx ?_ (.lamIntro hDom1 hGr1 hLam2 (.cons (.cons .nil)) (.cons (.cons .nil)))
-    exact .cons grade_zero_from_one_mul_zero (.cons grade_zero_mul_zero_3 .nil)
-  -- Assemble outer `lam`: `λ(a : Type $ 0) => ...` in `ctx0`
-  refine .convCtx (.cons grade_zero_mul_zero_3 .nil) ?_
-  exact .lamIntro hDom0 hGr0 hLam1 (.cons .nil) (.cons .nil)
+  have hLam2 : HasType ctxB (.lam (.var 1) .zero .univ) (.pi (.var 1) .zero .univ) :=
+    .convCtx (.cons (grade_zero_mul_add .zero .zero)
+      (.cons (grade_zero_mul_add .one .zero) (.cons (grade_zero_mul_add .zero .zero) .nil)))
+      (.lamIntro leak_var_shifted_typed (zeroIntro_allZero ctxB rfl)
+        (univForm_allZero (ctxB.ext (.var 1) .zero) rfl)
+        (.cons (.cons (.cons .nil))) (.cons (.cons (.cons .nil))))
+  have hLam1 : HasType ctxA (.lam (.var 0) .zero (.lam (.var 1) .zero .univ)) leakCodomain :=
+    .convCtx (.cons (grade_zero_mul_add .one .zero) (.cons (grade_zero_mul_add .zero .zero) .nil))
+      (.lamIntro leak_var_typed (zeroIntro_allZero ctxA rfl) hLam2
+        (.cons (.cons .nil)) (.cons (.cons .nil)))
+  exact .convCtx (.cons (grade_zero_mul_add .zero .zero) .nil)
+    (.lamIntro (univForm_allZero ctx0 rfl) (zeroIntro_allZero ctx0 rfl)
+      hLam1 (.cons .nil) (.cons .nil))
 
 /-- Argument `z : Type` typed in `ctx1 = [z : Type $ 1]`. -/
 theorem argZ_typed :
@@ -494,104 +443,82 @@ theorem pi_codomain_grade_leak :
     ctxGradeAt ctx0 0 = 0 ∧
     countVar 0 resTy = 2 := by
   refine ⟨leakPi_wf, ?_, rfl, rfl⟩
-  have hEq : CtxEq ctx0 [{ ty := .univ, grade := .add .zero (.mul .one .zero) }] := by
-    refine .cons ?_ .nil
-    apply GradeEq.symm
-    exact GradeEq.trans (GradeEq.congAdd (.refl .zero) (.mulZeroR .one)) (.addZeroL .zero)
+  have hEq : CtxEq ctx0 [{ ty := .univ, grade := .add .zero (.mul .one .zero) }] :=
+    .cons (.symm (.trans (.congAdd (.refl .zero) (.mulZeroR .one)) (.addZeroL .zero))) .nil
   exact .convCtx hEq (.appElim leakFn_typed argZ_typed (.cons .nil))
 
 /-! ### Inversion and Refutation of Type Regularity -/
 
-private theorem invert_var_grade {Γ : Ctx} {i : Nat} {T : Term}
-    (h : HasType Γ (.var i) T) : ctxGradeAt Γ i = 1 := by
-  generalize ht : Term.var i = tm at h
-  induction h with
-  | var hv =>
-      cases ht
-      exact hv.gradeAt_self
-  | convCtx hEq _ ih =>
-      rw [hEq.gradeAt]
-      exact ih ht
-  | _ => cases ht
+/-- The formation fragment counts every free occurrence at unit cost. Lambda and
+application have separate scaling rules. -/
+inductive Formation : Term → Prop where
+  | zero : Formation .zero
+  | one : Formation .one
+  | gradeTy : Formation .gradeTy
+  | univ : Formation .univ
+  | var (i : Nat) : Formation (.var i)
+  | add {a b} : Formation a → Formation b → Formation (.add a b)
+  | mul {a b} : Formation a → Formation b → Formation (.mul a b)
+  | pi {a g b} : Formation a → Formation g → Formation b → Formation (.pi a g b)
 
-private theorem invert_zero_grade {Γ : Ctx} {T : Term}
-    (h : HasType Γ .zero T) (idx : Nat) : ctxGradeAt Γ idx = 0 := by
-  generalize ht : Term.zero = tm at h
-  induction h with
-  | zeroIntro Γ₀ =>
-      exact ctxGradeAt_mul_zero Γ₀ idx
-  | convCtx hEq _ ih =>
-      rw [hEq.gradeAt]
-      exact ih ht
-  | _ => cases ht
+/-- For every type formation in this fragment, every classifier `T` (so the bound is
+invariant under arbitrary classifier type conversion), and every variable, the context
+must supply the exact semiring count `countVar i t` of free occurrences. -/
+theorem formation_grade_exact {Γ : Ctx} {t T : Term} (ht : HasType Γ t T)
+    (form : Formation t) (i : Nat) : ctxGradeAt Γ i = countVar i t := by
+  induction ht generalizing i with
+  | gradeForm | univForm | zeroIntro | oneIntro => exact ctxGradeAt_mul_zero _ i
+  | var lookup => exact lookup.gradeAt i
+  | addIntro _ _ hAdd ih₁ ih₂ | mulIntro _ _ hAdd ih₁ ih₂ =>
+    cases form
+    rename_i ha hb
+    rw [hAdd.gradeAt, ih₁ ha i, ih₂ hb i, countVar]
+  | piForm _ _ _ h₁ h₂ ihA ihG ihB =>
+    cases form with
+    | pi ha hg hb =>
+      have cod := ihB hb (i + 1)
+      rw [ctxGradeAt_ext_succ] at cod
+      rw [h₂.gradeAt, h₁.gradeAt, ihA ha i, ihG hg i, cod, countVar]
+  | lamIntro | appElim => cases form
+  | convCtx eq _ ih => exact (eq.gradeAt i).trans (ih form i)
 
-private theorem invert_univ_grade {Γ : Ctx} {T : Term}
-    (h : HasType Γ .univ T) (idx : Nat) : ctxGradeAt Γ idx = 0 := by
-  generalize ht : Term.univ = tm at h
-  induction h with
-  | univForm Γ₀ =>
-      exact ctxGradeAt_mul_zero Γ₀ idx
-  | convCtx hEq _ ih =>
-      rw [hEq.gradeAt]
-      exact ih ht
-  | _ => cases ht
-
-private theorem invert_inner_pi_grade {Γ : Ctx} {T : Term}
-    (h : HasType Γ (.pi (.var 1) .zero .univ) T) : ctxGradeAt Γ 1 = 1 := by
-  generalize ht : Term.pi (.var 1) .zero .univ = tm at h
-  induction h with
-  | @piForm Γ₁ Δ₁ Φ₁ _ _ _ _ _ _ hA hG hB hAdd₁ hAdd₂ =>
-      cases ht
-      have gA : ctxGradeAt Γ₁ 1 = 1 := invert_var_grade hA
-      have gG : ctxGradeAt Δ₁ 1 = 0 := invert_zero_grade hG 1
-      have gB : ctxGradeAt Φ₁ 1 = 0 := by
-        have hUniv := invert_univ_grade hB 2
-        rw [ctxGradeAt_ext_succ] at hUniv
-        exact hUniv
-      rw [hAdd₂.gradeAt, hAdd₁.gradeAt, gA, gG, gB]
-  | convCtx hEq _ ih =>
-      rw [hEq.gradeAt]
-      exact ih ht
-  | _ => cases ht
-
-/-- Any context deriving `ctxT ⊢ resTy : T` must assign `z` (index `0`) a grade
-whose semiring value is `2`. -/
+/-- Typing the substituted result requires exactly two uses of the argument. -/
 theorem resTy_requires_grade_two {ctxT : Ctx} {T : Term}
-    (h : HasType ctxT resTy T) : ctxGradeAt ctxT 0 = 2 := by
-  rw [resTy_eq] at h
-  generalize ht : Term.pi (.var 0) .zero (.pi (.var 1) .zero .univ) = tm at h
-  induction h with
-  | @piForm Γ₁ Δ₁ Φ₁ _ _ _ _ _ _ hA hG hB hAdd₁ hAdd₂ =>
-      cases ht
-      have gA : ctxGradeAt Γ₁ 0 = 1 := invert_var_grade hA
-      have gG : ctxGradeAt Δ₁ 0 = 0 := invert_zero_grade hG 0
-      have gB : ctxGradeAt Φ₁ 0 = 1 := by
-        have hInner := invert_inner_pi_grade hB
-        rw [ctxGradeAt_ext_succ] at hInner
-        exact hInner
-      rw [hAdd₂.gradeAt, hAdd₁.gradeAt, gA, gG, gB]
-  | convCtx hEq _ ih =>
-      rw [hEq.gradeAt]
-      exact ih ht
-  | _ => cases ht
+    (h : HasType ctxT resTy T) : ctxGradeAt ctxT 0 = 2 :=
+  formation_grade_exact h (.pi (.var 0) .zero (.pi (.var 1) .zero .univ)) 0
+
+/-- The application is derivable, but its type cannot be classified in any context
+whose grade at index zero differs from two, irrespective of all other entries. -/
+theorem regularity_refuted_of_grade_ne_two :
+    HasType ctx0 appTerm resTy ∧
+    ∀ {Γ : Ctx} {T : Term}, ctxGradeAt Γ 0 ≠ 2 → ¬ HasType Γ resTy T :=
+  ⟨pi_codomain_grade_leak.2.1, fun ne ht => ne (resTy_requires_grade_two ht)⟩
 
 /-- Pointwise grade ordering `ctx₁ ≤ ctx₂` under the semiring valuation: every
 variable's grade in `ctx₁` is bounded by its grade in `ctx₂`. -/
 def CtxLe (ctx₁ ctx₂ : Ctx) : Prop :=
   ∀ idx : Nat, ctxGradeAt ctx₁ idx ≤ ctxGradeAt ctx₂ idx
 
-/-- **Theorem 2 (`regularity_refuted`)**:
-Although `ctx0 ⊢ appTerm : resTy` holds (`pi_codomain_grade_leak`), there is
-no context `ctxT` bounded by `ctx0` (`CtxLe ctxT ctx0`, i.e., assigning `z`
-grade `≤ 0`) such that `ctxT ⊢ resTy : Type`. Consequently, type regularity
-(`Γ ⊢ t : A ⟹ ∃ Γ' ≤ Γ, Γ' ⊢ A : Type`) fails in `graded_mltt.md`. -/
+/-- **Strong Regularity Refutation (`regularity_refuted_any_type`)**:
+Although `ctx0 ⊢ appTerm : resTy` holds (`pi_codomain_grade_leak`), `resTy` fails
+to type against *any* classifier `T` in any context `ctxT` bounded by `ctx0`
+(`CtxLe ctxT ctx0`), and in particular fails QTT-style `0`-scaled type regularity
+(`ctx0 * 0 ⊢ resTy : T`). -/
+theorem regularity_refuted_any_type :
+    HasType ctx0 appTerm resTy ∧
+    (¬ ∃ (ctxT : Ctx) (T : Term), CtxLe ctxT ctx0 ∧ HasType ctxT resTy T) ∧
+    (¬ ∃ T : Term, HasType (ctx0.mul .zero) resTy T) := by
+  obtain ⟨app, reject⟩ := regularity_refuted_of_grade_ne_two
+  refine ⟨app, fun ⟨Γ, _, le, h⟩ => reject ?_ h, fun ⟨_, h⟩ => reject (by decide) h⟩
+  have bound : ctxGradeAt Γ 0 ≤ 0 := le 0
+  omega
+
+/-- **Corollary (`regularity_refuted`)**:
+Specialization of `regularity_refuted_any_type` to classifier `T = .univ`. -/
 theorem regularity_refuted :
     HasType ctx0 appTerm resTy ∧
-    ¬ ∃ ctxT : Ctx, CtxLe ctxT ctx0 ∧ HasType ctxT resTy .univ := by
-  refine ⟨pi_codomain_grade_leak.2.1, ?_⟩
-  rintro ⟨ctxT, hLe, hTy⟩
-  have hTwo : ctxGradeAt ctxT 0 = 2 := resTy_requires_grade_two hTy
-  have hZero : ctxGradeAt ctxT 0 ≤ 0 := hLe 0
-  omega
+    ¬ ∃ ctxT : Ctx, CtxLe ctxT ctx0 ∧ HasType ctxT resTy .univ :=
+  ⟨regularity_refuted_any_type.1,
+   fun ⟨ctxT, hLe, hTy⟩ => regularity_refuted_any_type.2.1 ⟨ctxT, .univ, hLe, hTy⟩⟩
 
 end DisplayedSelf.Audit.GradedMLTT

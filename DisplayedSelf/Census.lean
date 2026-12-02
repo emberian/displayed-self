@@ -1,0 +1,325 @@
+/-
+Copyright (c) 2026. All rights reserved.
+-/
+import DisplayedSelf.Audit
+import DisplayedSelf.Functorial
+import DisplayedSelf.Core
+import DisplayedSelf.Mixin
+import DisplayedSelf.Bridge
+import DisplayedSelf.CensusCheck
+
+/-!
+# Compile-Time Axiom & Constructivity Census (`DisplayedSelf.Census`)
+
+This module runs kernel-environment verification at compile time over the complete
+inventory of headline theorems across all five parts of the formalization:
+
+* **Part I (`DisplayedSelf.Audit`)**: Bidirectional Self Types (`SelfTypesAreGreat`),
+  `pi_sigma_self` (`PiSigmaSelf`), and Graded MLTT (`GradedMLTT`).
+* **Part II (`DisplayedSelf.Functorial`)**: Strictly positive descriptions and the
+  Awodey–Gambino–Sojakova theorem (`Desc`), indexed strictly positive descriptions
+  (`IDesc`), the two-horn function-space dilemma (`Dilemma`), constructive M-types
+  and `Mu`/`Nu` duality (`Coind`), and formal polynomial derivatives / Huet zippers
+  (`Derivative`).
+* **Part IIIa (`DisplayedSelf.Core`)**: Unified Graded Dependent Calculus (`λ_GDS`)
+  with a minimal 31-constructor AST, countable cumulative universes `U_l` (`l : Nat`),
+  primitive open-variable displayed-algebra induction (`indBox` + `allPoly`), derived
+  polynomial `Bool`/`Nat`/`foldBox`, kernel evaluation reflection (`EvalCheck`),
+  confluence, QTT substitution, type regularity, subject reduction, linear conservation,
+  unboxed erasure soundness, Kopylov–Stump dependent intersections (`DependentIsect`),
+  functorial `box P` initial algebras (`FunctorialBox`), constructive logical consistency,
+  closed canonicity, and universal linear resource safety (`Consistency`), verified
+  executable bidirectional QTT typechecking (`Checker`), usage-aware graded heap
+  operational semantics (`HeapSemantics`), progress/type safety and `Comp` non-interference
+  (`Safety`), and linear parametricity / arity-indexed large elimination (`Parametricity`).
+* **Part IIIb (`DisplayedSelf.Mixin`)**: Stratified graded dependent telescopes with
+  mixin monoid algebra, multi-layer framing, unboxed `Σ`-reification (`Telescope`),
+  and linear stateful Bracha–Cook open-recursive suites with two-way mutual dispatch
+  (`OpenSuite`).
+* **Cross-Part Synthesis (`DisplayedSelf.Bridge`)**: Rig homomorphism, field-level
+  canonicity transport, and five end-to-end synthesis bridges connecting Parts I–III.
+
+Every declaration listed in `headlineDeclarations` is verified via
+`DisplayedSelf.CensusCheck.auditDeclarations` (0 `sorryAx`, 0 custom axioms, 0 compiler
+trust axioms), and every declaration in `constructiveDeclarations` is additionally
+certified strictly constructive (`0 Classical.choice`) via
+`DisplayedSelf.CensusCheck.auditConstructiveDeclarations`.
+-/
+
+namespace DisplayedSelf.Census
+
+open Lean
+open DisplayedSelf.CensusCheck
+
+/-- Complete inventory of headline theorems verified across all five parts. -/
+def headlineDeclarations : List Name :=
+  [ -- Part I: Mechanized Audit (DisplayedSelf.Audit)
+    `DisplayedSelf.Audit.SelfTypesAreGreat.subject_reduction_fails_selfLet_in_context
+  , `DisplayedSelf.Audit.SelfTypesAreGreat.subject_reduction_fails_selfLet
+  , `DisplayedSelf.Audit.SelfTypesAreGreat.subject_reduction_fails_selfLet_headStep
+  , `DisplayedSelf.Audit.SelfTypesAreGreat.subject_reduction_fails_propagating_app
+  , `DisplayedSelf.Audit.SelfTypesAreGreat.subject_reduction_fails_propagating_app_headStep
+  , `DisplayedSelf.Audit.SelfTypesAreGreat.dec1RawReduct_checks_at_selfRef_self
+  , `DisplayedSelf.Audit.SelfTypesAreGreat.skolem_self_blocks_internal_unfold
+  , `DisplayedSelf.Audit.SelfTypesAreGreat.ParRedStar.confluence
+  , `DisplayedSelf.Audit.SelfTypesAreGreat.not_defEq_var_selfTy
+  , `DisplayedSelf.Audit.PiSigmaSelf.bootstrap_deadlock_checkNone
+  , `DisplayedSelf.Audit.PiSigmaSelf.bootstrap_deadlock_checkNone_unconditional
+  , `DisplayedSelf.Audit.PiSigmaSelf.false_inhabited_skolem
+  , `DisplayedSelf.Audit.PiSigmaSelf.curry_paradox_lambda_guarded
+  , `DisplayedSelf.Audit.PiSigmaSelf.curry_paradox_lambda_guarded_stable
+  , `DisplayedSelf.Audit.PiSigmaSelf.displayed_unit_pkg_checks
+  , `DisplayedSelf.Audit.PiSigmaSelf.equalState_self_diverges_of_domain_cycle
+  , `DisplayedSelf.Audit.PiSigmaSelf.displayed_unit_equal_diverges
+  , `DisplayedSelf.Audit.PiSigmaSelf.displayed_unit_id_never_checks
+  , `DisplayedSelf.Audit.PiSigmaSelf.displayed_unit_nbe_diverges_for_all_fuel
+  , `DisplayedSelf.Audit.PiSigmaSelf.oct12_equalState_exact
+  , `DisplayedSelf.Audit.PiSigmaSelf.oct12_pair_rule_breaks_self_invariant
+  , `DisplayedSelf.Audit.PiSigmaSelf.oct12_pair_rule_accepts_illTyped_subSelf
+  , `DisplayedSelf.Audit.PiSigmaSelf.oct12_closed_surface_accepted
+  , `DisplayedSelf.Audit.GradedMLTT.pi_codomain_grade_leak
+  , `DisplayedSelf.Audit.GradedMLTT.formation_grade_exact
+  , `DisplayedSelf.Audit.GradedMLTT.regularity_refuted_of_grade_ne_two
+  , `DisplayedSelf.Audit.GradedMLTT.regularity_refuted_any_type
+  , `DisplayedSelf.Audit.GradedMLTT.regularity_refuted
+
+    -- Part II: Functorial Descriptions, Indexed Induction, Duality, Derivatives & Dilemma (DisplayedSelf.Functorial)
+  , `DisplayedSelf.Functorial.Desc.initiality_implies_displayed_sections
+  , `DisplayedSelf.Functorial.Desc.displayed_sections_imply_initiality
+  , `DisplayedSelf.Functorial.Desc.initiality_equiv_unique_displayed_sections
+  , `DisplayedSelf.Functorial.Desc.displayed_section_equiv_induction
+  , `DisplayedSelf.Functorial.Desc.displayed_sections_iff_induction
+  , `DisplayedSelf.Functorial.Desc.mu_isInitial
+  , `DisplayedSelf.Functorial.Desc.mu_has_displayed_sections
+  , `DisplayedSelf.Functorial.Desc.mu_initial_unique
+  , `DisplayedSelf.Functorial.Desc.dupMu_diag
+  , `DisplayedSelf.Functorial.Desc.functorial_duplicable
+  , `DisplayedSelf.Functorial.Desc.function_space_not_linearly_duplicable
+  , `DisplayedSelf.Functorial.Desc.natMu_zero_ne_succ
+  , `DisplayedSelf.Functorial.Desc.trueMu_ne_falseMu
+  , `DisplayedSelf.Functorial.IDesc.indexed_initiality_implies_displayed_sections
+  , `DisplayedSelf.Functorial.IDesc.indexed_initiality_equiv_unique_displayed_sections
+  , `DisplayedSelf.Functorial.IDesc.imu_isInitial
+  , `DisplayedSelf.Functorial.IDesc.imu_has_displayed_sections
+  , `DisplayedSelf.Functorial.IDesc.imu_section_unique
+  , `DisplayedSelf.Functorial.IDesc.dupIMu_diag
+  , `DisplayedSelf.Functorial.IDesc.finIMu_zero_empty
+  , `DisplayedSelf.Functorial.IDesc.vcons_vhead_vtail
+  , `DisplayedSelf.Functorial.Dilemma.finTrie_iso
+  , `DisplayedSelf.Functorial.Dilemma.dupFinDomFunc_diag
+  , `DisplayedSelf.Functorial.Dilemma.cantor_nat_bool
+  , `DisplayedSelf.Functorial.Dilemma.descMu_enumerable
+  , `DisplayedSelf.Functorial.Dilemma.no_surjection_desc_adt_to_fun
+  , `DisplayedSelf.Functorial.Dilemma.no_surjection_desc_adt_to_nat_bool
+  , `DisplayedSelf.Functorial.Dilemma.no_iso_desc_adt_to_nat_bool
+  , `DisplayedSelf.Functorial.Dilemma.finitaryMu_enumerable
+  , `DisplayedSelf.Functorial.Dilemma.no_surjection_finitary_adt_to_nat_bool
+  , `DisplayedSelf.Functorial.Dilemma.no_iso_poly_adt_to_nat_bool
+  , `DisplayedSelf.Functorial.Dilemma.QueryTree.free_coordinate
+  , `DisplayedSelf.Functorial.Dilemma.QueryTree.collision
+  , `DisplayedSelf.Functorial.Dilemma.QueryTree.no_section
+  , `DisplayedSelf.Functorial.Dilemma.boundedQuery_collision
+  , `DisplayedSelf.Functorial.Dilemma.no_boundedQuery_id
+  , `DisplayedSelf.Functorial.Dilemma.no_boundedQuery_dup
+  , `DisplayedSelf.Functorial.Dilemma.no_boundedQuery_dup_nat_bool
+  , `DisplayedSelf.Functorial.Dilemma.no_oneQuery_dup
+  , `DisplayedSelf.Functorial.Dilemma.no_single_query_dup_nat_bool
+  , `DisplayedSelf.Functorial.Dilemma.no_peano_of_list_enumerable
+  , `DisplayedSelf.Functorial.Dilemma.no_peano_in_finDom
+  , `DisplayedSelf.Functorial.Dilemma.no_injective_muNat_to_finDom
+  , `DisplayedSelf.Functorial.Coind.nu_lambek_iso
+  , `DisplayedSelf.Functorial.Coind.nu_bisim_eq
+  , `DisplayedSelf.Functorial.Coind.unfoldNu_unique
+  , `DisplayedSelf.Functorial.Coind.streamBoolNu_equiv_nat_bool
+  , `DisplayedSelf.Functorial.Coind.mu_nu_duplicability_duality
+  , `DisplayedSelf.Functorial.Derivative.derivPoly_focus_equiv
+  , `DisplayedSelf.Functorial.Derivative.shapeOf_plugPoly
+  , `DisplayedSelf.Functorial.Derivative.zipUp_zipDown
+  , `DisplayedSelf.Functorial.Derivative.zipRebuild_zipDown
+  , `DisplayedSelf.Functorial.Derivative.zipUp_zipModify_zipDown
+  , `DisplayedSelf.Functorial.Derivative.zipModify_leaf
+
+    -- Part IIIa: Unified Graded Dependent Core (DisplayedSelf.Core)
+  , `DisplayedSelf.Core.parSteps_confluence
+  , `DisplayedSelf.Core.conv_confluence
+  , `DisplayedSelf.Core.qtt_substitution
+  , `DisplayedSelf.Core.allPoly_wf
+  , `DisplayedSelf.Core.indBoxStepTy_wf
+  , `DisplayedSelf.Core.qtt_type_regularity
+  , `DisplayedSelf.Core.zero_grade_double_occurrence_regular
+  , `DisplayedSelf.Core.liftAllPoly_typing
+  , `DisplayedSelf.Core.subject_reduction
+  , `DisplayedSelf.Core.subject_reductionM
+  , `DisplayedSelf.Core.subject_reductionM_steps
+  , `DisplayedSelf.Core.subject_reduction_and_linear_conservation
+  , `DisplayedSelf.Core.linear_capture_in_fixComp_rejected_any
+  , `DisplayedSelf.Core.linear_capture_in_fixComp_rejected
+  , `DisplayedSelf.Core.erase_unused_of_zero_grade
+  , `DisplayedSelf.Core.erase_simulation
+  , `DisplayedSelf.Core.erasure_soundness
+  , `DisplayedSelf.Core.erasure_soundness_comp
+  , `DisplayedSelf.Core.zero_sigma_unboxed_erasure
+  , `DisplayedSelf.Core.polyIdAppSeven_typed_and_simulated
+  , `DisplayedSelf.Core.steps_of_runSteps
+  , `DisplayedSelf.Core.pureSteps_of_pureRunSteps
+  , `DisplayedSelf.Core.conv_of_pureRunSteps
+  , `DisplayedSelf.Core.rSteps_of_rRunSteps
+  , `DisplayedSelf.Core.conv_of_cdIter
+  , `DisplayedSelf.Core.foldBox_typed
+  , `DisplayedSelf.Core.foldBox_roll_pureSteps
+  , `DisplayedSelf.Core.ifBool_typed
+  , `DisplayedSelf.Core.ifBool_true_pureSteps
+  , `DisplayedSelf.Core.ifBool_false_pureSteps
+  , `DisplayedSelf.Core.DependentIsect.trueEvidence_typed
+  , `DisplayedSelf.Core.DependentIsect.isect_zero_cost_erasure
+  , `DisplayedSelf.Core.DependentIsect.stump_isect_induction
+  , `DisplayedSelf.Core.DependentIsect.indCNat_indZero_pureSteps
+  , `DisplayedSelf.Core.DependentIsect.indCNat_indSucc_pureSteps
+  , `DisplayedSelf.Core.DependentIsect.indCNat_toNat_all
+  , `DisplayedSelf.Core.FunctorialBox.linear_dup_box
+  , `DisplayedSelf.Core.FunctorialBox.internal_displayed_induction_open
+  , `DisplayedSelf.Core.FunctorialBox.internal_displayed_induction
+  , `DisplayedSelf.Core.FunctorialBox.elimBox_roll_beta
+  , `DisplayedSelf.Core.FunctorialBox.reifyMu_typed
+  , `DisplayedSelf.Core.FunctorialBox.reifyMu_conv_iff
+  , `DisplayedSelf.Core.FunctorialBox.dupBox_reifyMu_pureSteps
+  , `DisplayedSelf.Core.FunctorialBox.dupBox_reifyMu_steps
+  , `DisplayedSelf.Core.FunctorialBox.box_is_whnf_and_unit_id_checks
+  , `DisplayedSelf.Core.FunctorialBox.direct_indBox_zero_ne_one
+  , `DisplayedSelf.Core.Consistency.fundamental_lemma
+  , `DisplayedSelf.Core.Consistency.logical_consistency
+  , `DisplayedSelf.Core.Consistency.closed_unit_canonicity_steps
+  , `DisplayedSelf.Core.Consistency.closed_eq_reflection
+  , `DisplayedSelf.Core.Consistency.closed_selfTrue_base
+  , `DisplayedSelf.Core.Consistency.closed_nat_eq_iff
+  , `DisplayedSelf.Core.Consistency.closed_box_canonicity_steps
+  , `DisplayedSelf.Core.Consistency.closed_indBox_canonicity_steps
+  , `DisplayedSelf.Core.Consistency.closed_foldBox_canonicity_steps
+  , `DisplayedSelf.Core.Consistency.closed_bool_canonicity_steps
+  , `DisplayedSelf.Core.Consistency.closed_bool_whnf_boundary
+  , `DisplayedSelf.Core.Consistency.closed_nat_canonicity_steps
+  , `DisplayedSelf.Core.Consistency.NatObservation.unique
+  , `DisplayedSelf.Core.Consistency.closed_box_canonicity_mu
+  , `DisplayedSelf.Core.Consistency.closed_box_duplication_steps
+  , `DisplayedSelf.Core.Consistency.closed_box_canonicity_unique
+  , `DisplayedSelf.Core.Consistency.closed_bool_canonicity
+  , `DisplayedSelf.Core.Consistency.closed_nat_canonicity
+  , `DisplayedSelf.Core.Consistency.no_surjection_closed_box_to_fun
+  , `DisplayedSelf.Core.Consistency.no_surjection_closed_box_to_nat_bool
+  , `DisplayedSelf.Core.Consistency.universal_linear_no_contraction
+  , `DisplayedSelf.Core.Consistency.universal_linear_no_weakening
+  , `DisplayedSelf.Core.Consistency.universal_linear_no_box_discard
+  , `DisplayedSelf.Core.Consistency.universal_linear_no_bool_discard
+  , `DisplayedSelf.Core.Consistency.universal_linear_no_omega_promotion
+  , `DisplayedSelf.Core.Consistency.universal_zero_no_unbox
+  , `DisplayedSelf.Core.Consistency.universal_linear_id_apply
+  , `DisplayedSelf.Core.Consistency.universal_linear_id_steps
+  , `DisplayedSelf.Core.Consistency.universal_linear_metatheory_summary
+  , `DisplayedSelf.Core.Checker.inferTypeM_sound
+  , `DisplayedSelf.Core.Checker.checkTypeM_sound
+  , `DisplayedSelf.Core.Checker.checkTypeOfUniv_sound
+  , `DisplayedSelf.Core.Checker.checkQType_sound
+  , `DisplayedSelf.Core.Checker.checkZeroType_sound
+  , `DisplayedSelf.Core.Checker.reflected_dupBox_polyNat
+  , `DisplayedSelf.Core.Checker.reflected_directBoxZeroNeOne
+  , `DisplayedSelf.Core.Checker.reflected_indCNat
+  , `DisplayedSelf.Core.Checker.reject_linear_duplication
+  , `DisplayedSelf.Core.Checker.reject_linear_discard
+  , `DisplayedSelf.Core.Checker.reject_linear_fixComp_capture
+  , `DisplayedSelf.Core.Checker.reject_mismatched_isectIntro
+  , `DisplayedSelf.Core.HeapSemantics.heap_simulates_step
+  , `DisplayedSelf.Core.HeapSemantics.heap_adequacy
+  , `DisplayedSelf.Core.HeapSemantics.heap_erasure_adequacy
+  , `DisplayedSelf.Core.HeapSemantics.heap_preservation
+  , `DisplayedSelf.Core.HeapSemantics.heap_preservation_trace
+  , `DisplayedSelf.Core.HeapSemantics.heap_no_zero_deref
+  , `DisplayedSelf.Core.HeapSemantics.zero_heap_noninterference
+  , `DisplayedSelf.Core.HeapSemantics.single_pointer_consumption
+  , `DisplayedSelf.Core.HeapSemantics.proofLinearUnpack_heap_witness
+  , `DisplayedSelf.Core.HeapSemantics.dupBox_polyNat_heap_witness
+  , `DisplayedSelf.Core.Safety.progress
+  , `DisplayedSelf.Core.Safety.type_safety
+  , `DisplayedSelf.Core.Safety.closed_canonical_values
+  , `DisplayedSelf.Core.Safety.closed_value_type_whnf
+  , `DisplayedSelf.Core.Safety.pure_closed_whnf
+  , `DisplayedSelf.Core.Safety.omegaComp_typed_and_diverges
+  , `DisplayedSelf.Core.Safety.comp_no_escape
+  , `DisplayedSelf.Core.Safety.comp_observer_constant
+  , `DisplayedSelf.Core.Safety.comp_observer_noninterference
+  , `DisplayedSelf.Core.Parametricity.linear_church_numeral_collapse
+  , `DisplayedSelf.Core.Parametricity.church_head_bound_is_sharp
+  , `DisplayedSelf.Core.Parametricity.box_vs_linear_church_separation
+  , `DisplayedSelf.Core.Parametricity.linear_swap_free_theorem
+  , `DisplayedSelf.Core.Parametricity.linear_pair_combinators_s2
+  , `DisplayedSelf.Core.Parametricity.linear_pair_uniform
+  , `DisplayedSelf.Core.Parametricity.pair_results_disjoint
+  , `DisplayedSelf.Core.Parametricity.nary_typed
+  , `DisplayedSelf.Core.Parametricity.nary_zero
+  , `DisplayedSelf.Core.Parametricity.nary_succ
+  , `DisplayedSelf.Core.Parametricity.naryId_typed
+  , `DisplayedSelf.Core.Parametricity.naryApply
+
+    -- Part IIIb: Graded Modal Dependent Mixins (DisplayedSelf.Mixin)
+  , `DisplayedSelf.Mixin.Telescope.composeMixin_assoc
+  , `DisplayedSelf.Mixin.Telescope.applyMixin_compose
+  , `DisplayedSelf.Mixin.Telescope.extendTele_compose
+  , `DisplayedSelf.Mixin.Telescope.dependent_mixin_frame
+  , `DisplayedSelf.Mixin.Telescope.dependent_mixin_frame_zero
+  , `DisplayedSelf.Mixin.Telescope.dependent_mixin_frame_layers
+  , `DisplayedSelf.Mixin.Telescope.eraseObj_frame_layers
+  , `DisplayedSelf.Mixin.Telescope.mixin_composition_wellTyped
+  , `DisplayedSelf.Mixin.Telescope.mixin_override_wellTyped
+  , `DisplayedSelf.Mixin.Telescope.erased_fields_absent_at_runtime
+  , `DisplayedSelf.Mixin.Telescope.wfTele_toSigma
+  , `DisplayedSelf.Mixin.Telescope.wellTypedObj_reifies_to_sigma
+  , `DisplayedSelf.Mixin.Telescope.erase_toPair_unboxed
+  , `DisplayedSelf.Mixin.OpenSuite.closeSuite_typed
+  , `DisplayedSelf.Mixin.OpenSuite.callSuiteMethod_typed
+  , `DisplayedSelf.Mixin.OpenSuite.callSuiteEntry_typed
+  , `DisplayedSelf.Mixin.OpenSuite.ledger_entry_steps
+  , `DisplayedSelf.Mixin.OpenSuite.mutual_override_typed
+  , `DisplayedSelf.Mixin.OpenSuite.mutual_override_dispatch
+  , `DisplayedSelf.Mixin.OpenSuite.mutual_override_erasure
+  , `DisplayedSelf.Mixin.OpenSuite.baseLedger_wellTyped
+  , `DisplayedSelf.Mixin.OpenSuite.baseLedger_reifies_to_sigma
+  , `DisplayedSelf.Mixin.OpenSuite.override_hook_late_binds_entry_and_frames_init_ok
+  , `DisplayedSelf.Mixin.OpenSuite.upstream_disjoint_override_frames_downstream_proof
+  , `DisplayedSelf.Mixin.OpenSuite.stale_override_rejected
+  , `DisplayedSelf.Mixin.OpenSuite.valid_override_accepted
+  , `DisplayedSelf.Mixin.OpenSuite.baseLedger_erasure_unboxed
+
+    -- Cross-Part Synthesis (DisplayedSelf.Bridge)
+  , `DisplayedSelf.Bridge.evalAuditGrade_hom
+  , `DisplayedSelf.Bridge.evalAuditGrade_preserves_step
+  , `DisplayedSelf.Bridge.evalAuditGrade_eq_of_gradeEq
+  , `DisplayedSelf.Bridge.graded_regularity_bridge
+  , `DisplayedSelf.Bridge.isectBase_selfTrue_preserves_and_erases_zero_steps
+  , `DisplayedSelf.Bridge.self_reduction_vs_isect_bridge
+  , `DisplayedSelf.Bridge.no_closed_eq_box_zero_one
+  , `DisplayedSelf.Bridge.nbe_divergence_vs_box_consistency_bridge
+  , `DisplayedSelf.Bridge.functorial_adequacy_dilemma_bridge
+  , `DisplayedSelf.Bridge.framed_box_field_canonicity
+  , `DisplayedSelf.Bridge.selfTrue_field_base
+  , `DisplayedSelf.Bridge.ledger_init_after_hook
+  , `DisplayedSelf.Bridge.full_stack_open_mixin_bridge
+  ]
+
+/-- Strictly constructive declarations certified to depend on zero `Classical.choice`,
+    zero `sorryAx`, and zero custom axioms (encompassing all headline theorems across
+    Audit, Functorial, Core, Mixin, and Bridge). -/
+def constructiveDeclarations : List Name :=
+  headlineDeclarations
+
+/-- Total count of headline declarations certified by `auditDeclarations`. -/
+def headlineCount : Nat :=
+  headlineDeclarations.length
+
+/-- Total count of strictly constructive declarations certified by
+    `auditConstructiveDeclarations`. -/
+def constructiveCount : Nat :=
+  constructiveDeclarations.length
+
+#eval auditDeclarations headlineDeclarations
+#eval auditConstructiveDeclarations constructiveDeclarations
+
+end DisplayedSelf.Census

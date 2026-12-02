@@ -1,5 +1,6 @@
 (* Reproducer 1: Bootstrap deadlock in unmodified pi_sigma_self.ml
-   (gist 22b1082094e7bfcd09c605db41c79f34, lines 343-345 & 384-389).
+   (gist 22b1082094e7bfcd09c605db41c79f34, lines 343-345 & 384-389;
+    mechanized in `DisplayedSelf.Audit.PiSigmaSelf.bootstrap_deadlock_checkNone_unconditional`).
 
    In Typer.check (line 345), `check_with_self ctx term expected None` passes
    `self = None`. Consequently, checking any top-level self type `@(x) -> B`
