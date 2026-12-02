@@ -82,6 +82,17 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Audit.GradedMLTT.regularity_refuted_of_grade_ne_two
   , `DisplayedSelf.Audit.GradedMLTT.regularity_refuted_any_type
   , `DisplayedSelf.Audit.GradedMLTT.regularity_refuted
+  , `DisplayedSelf.Audit.NatByJ.wrap_elim
+  , `DisplayedSelf.Audit.NatByJ.wrap_mod
+  , `DisplayedSelf.Audit.NatByJ.wrap_mod_self
+  , `DisplayedSelf.Audit.NatByJ.wrapInd_zero_std
+  , `DisplayedSelf.Audit.NatByJ.wrapInd_succ_std
+  , `DisplayedSelf.Audit.NatByJ.predicative_level_obstruction_natByJ
+  , `DisplayedSelf.Audit.NatByJ.prop_natByJ_collapses_under_PI
+  , `DisplayedSelf.Audit.NatByJ.decEq_total_comparisons_quadratic
+  , `DisplayedSelf.Audit.NatByJ.no_queryTree_decEq_nat_bool
+  , `DisplayedSelf.Audit.NatByJ.no_singleOracle_decEq_nat_bool
+  , `DisplayedSelf.Audit.NatByJ.natByJ_vs_linear_box_contrast
 
     -- Part II: Functorial Descriptions, Indexed Induction, Duality, Derivatives & Dilemma (DisplayedSelf.Functorial)
   , `DisplayedSelf.Functorial.Desc.initiality_implies_displayed_sections
