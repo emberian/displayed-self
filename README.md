@@ -29,12 +29,12 @@ Why not decompose function spaces into algebraic data types—say via $(A + B) \
 
 ### 3. A polarized quantitative core, $\lambda_{\mathrm{GDS}}$ (`DisplayedSelf/Core/`)
 
-Separating contemplative $0$-mode type formation from $1$-mode resource tracking over $\{0, 1, \omega\}$—and separating strictly positive data (`box P` / `indBox`), extrinsic dependent intersections (`isect`), and lax partiality (`Comp` / `fixComp`)—puts the pieces together cleanly:
+Separating contemplative $0$-mode type formation from $1$-mode resource tracking over $\{0, 1, \omega\}$—and internalizing parameterized initial algebras (`box`), coinductive M-types (`nuBox`), Forded indexed families (`ibox`), extrinsic dependent intersections (`isect`), and lax partiality (`Comp` / `fixComp`) across cumulative universes `U_l`—puts the pieces together cleanly:
 
-- **Metatheory (`Grades`, `Syntax`, `Reduction`, `Typing`, `Metatheory`, `Preservation`, `Erasure`)**: Confluence of `fixComp`-opaque parallel reduction, substitution, $0$-mode type regularity, subject reduction with linear resource conservation, rejection of linear capture inside `fixComp`, and unboxed erasure of $0$-graded arguments, $\Sigma$-fields, equality proofs, and intersection fibers.
-- **Consistency, safety, and parametricity (`LogicalRel`, `Consistency`, `Safety`, `Parametricity`)**: A `Nat`-indexed reducibility relation across cumulative universes `U_l` establishes logical consistency, closed canonicity (`Unit`, `Eq`, `box P`, `Bool`, `Nat`), two-mode progress, effect isolation of `Comp`, collapse of linear Church numerals vs. `box polyNat`, classification of binary linear pair combinators ($S_2$), and arity-indexed large elimination (`nary`).
-- **Zero-cost linear refinements (`DependentIsect`, `Refinement`)**: Because `isectIntro` shares a single linear usage vector $\gamma$ across both branches, `Refined A P := ι(x : A), Σ(_ :^0 P x), A` refines $1$-graded linear values with `erase = id` by `rfl`. Length-indexed `VecBool` views (`v2l`, `l2v`, `appL2appV_unconditional`, `vuncons_typed`) erase to plain list operations with all proof obligations discharged internally via `indBox`.
-- **Bidirectional checker and graded heap machine (`Checker`, `HeapSemantics`)**: An executable bidirectional QTT checker (`inferTypeM`, `checkQType`) and a usage-aware heap machine tracking $1 \mapsto 0$ cell consumption, progress, preservation, absence of $0$-cell dereferences, and non-interference of $0$-graded heap cells.
+- **Metatheory and open normalization (`Grades`, `Syntax`, `Reduction`, `Typing`, `Metatheory`, `Preservation`, `Erasure`, `OpenNorm/`)**: Confluence of `fixComp`-opaque parallel reduction, covariant `SubType` cumulativity, substitution, $0$-mode type regularity, subject reduction with linear conservation, rejection of linear capture inside `fixComp`, unboxed $0$-erasure, and a Kripke reducibility relation proving open-term weak normalization (`open_normalization`), decidability of `ParRed`-conversion on well-typed terms (`decidable_conv_wellTyped`), and head normalization (`Standardization.lean`).
+- **Consistency, safety, parametricity, and polarized data (`LogicalRel`, `Consistency`, `Safety`, `Parametricity`, `PolarizedData`)**: Operational reducibility across `U_l` establishes consistency, closed canonicity, two-mode progress, `Comp` isolation, collapse of linear Church numerals vs. `box`, $S_2$ linear pair classification, arity-indexed `nary`, functorial duplicability lifting `(A ⊸ A ⊗ A) →_ω ListBox A ⊸ ListBox A ⊗ ListBox A`, parameterized `Fin` (`fin_zero_empty`) and `Vec` (`vuncons`), `StreamNu A`, and linear non-duplicability of polymorphic lists and padded streams.
+- **Zero-cost linear refinements (`DependentIsect`, `Refinement`)**: Because `isectIntro` shares a single linear usage vector $\gamma$ across both branches, `Refined A P := ι(x : A), Σ(_ :^0 P x), A` refines $1$-graded linear values with `erase = id` by `rfl` (`VecRefined A n` at any `A :^0 U_l`, plus `VecBool` `appL2appV_unconditional` and `vuncons_typed` with proof obligations discharged internally via `indBox`).
+- **Sound and complete bidirectional checker & graded heap machine (`Checker`, `CheckerComplete`, `OpenErasure`, `HeapSemantics`)**: Bidirectional QTT synthesis and checking (`inferTypeM_sound`, `checkQType_sound`, `inferTypeM_complete'`, `checkQType_complete'`), paired with the open-context `Eq U₀ Bool (Bool →_ω Bool)` term whose source `ParRed` normalizes while its erasure reduces to $\Omega$ (`OpenErasure.omegaTerm_wellTyped`, isolating why `isectIntro` erasure checking tracks `RNormalizingIsect`); plus a usage-aware heap machine tracking $1 \mapsto 0$ cell consumption, progress, preservation, and $0$-cell non-interference.
 
 ### 4. Dependent telescopes, phase distinction, and mixins (`DisplayedSelf/Mixin/`, `DisplayedSelf/Bridge.lean`)
 
@@ -65,6 +65,7 @@ lake exe displayed-self
 
 # Typecheck, evaluate, erase, and heap-trace .gds programs
 lake exe displayed-self check examples/zero_cost_vec.gds
+lake exe displayed-self eval  examples/polarized_list.gds
 lake exe displayed-self eval  examples/phase_mixin.gds
 lake exe displayed-self erase examples/self_true.gds
 lake exe displayed-self heap  examples/heap_linear.gds
@@ -124,9 +125,11 @@ displayed-self/
     ├── Audit/                     # SelfTypesAreGreat, PiSigmaSelf, GradedMLTT, NatByJ
     ├── Functorial/                # Desc, IDesc, Dilemma, Coind (M-types), Derivative (zippers)
     ├── Core/                      # λ_GDS: Grades, Syntax, Reduction, Typing, Metatheory,
-    │                              #   Preservation, Erasure, EvalCheck, DependentIsect,
-    │                              #   FunctorialBox, LogicalRel, Consistency, Safety,
-    │                              #   Parametricity, Refinement, Checker, HeapSemantics
+    │   │                          #   Preservation, Erasure, OpenErasure, EvalCheck,
+    │   │                          #   DependentIsect, FunctorialBox, PolarizedData,
+    │   │                          #   LogicalRel, Consistency, Safety, Parametricity,
+    │   │                          #   Refinement, Checker, CheckerComplete, HeapSemantics
+    │   └── OpenNorm/              # Kripke open normalization, decidable Conv & standardization
     ├── Mixin/                     # Telescope, OpenSuite, PhaseModule, TelescopeBridge
     ├── FIP/                       # SkewRig, GIDesc, DerivativeFIP, CreditStore, Compile,
     │                              #   Conversion, Closure, OrnamentHeap, Examples
