@@ -4,6 +4,7 @@ Copyright (c) 2026. All rights reserved.
 import DisplayedSelf.Core.HeapSemantics
 import DisplayedSelf.Core.DependentIsect
 import DisplayedSelf.Core.Parametricity
+import DisplayedSelf.Core.PolarizedData
 
 /-!
 # Pretty-Printer for `λ_GDS` Terms, Erased Runtime Terms, and Graded Heaps (`DisplayedSelf.Surface.Pretty`)
@@ -191,9 +192,17 @@ def prettyTermAux (env : List String) (prec : Nat) (t : Term) : String :=
             s!"case^{prettyGrade r} {prettyTermAux env 0 scrut} motive ({z} => {prettyTermAux (z :: env) 0 C}) : {prettyTermAux env 2 A} + {prettyTermAux env 2 B} of inl {xl} => {prettyTermAux (xl :: env) 0 l} | inr {xr} => {prettyTermAux (xr :: env) 0 b}"
           parensIf (prec > 0) s
       | .box P Pa =>
+          if P == ppolyList then parensIf (prec > 2) s!"List {prettyTermAux env 3 Pa}" else
           parensIf (prec > 2) ((if Pa == .unitTy then s!"Box {prettyPolyDesc P}" else s!"Box {prettyPolyDesc P}" ++ " " ++ prettyTermAux env 3 Pa))
       | .roll P Pa arg =>
-          parensIf (prec > 2) ((if Pa == .unitTy then s!"roll {prettyPolyDesc P}" else s!"roll {prettyPolyDesc P}" ++ " " ++ prettyTermAux env 3 Pa) ++ s!" {prettyTermAux env 3 arg}")
+          let generic := parensIf (prec > 2) ((if Pa == .unitTy then s!"roll {prettyPolyDesc P}" else s!"roll {prettyPolyDesc P}" ++ " " ++ prettyTermAux env 3 Pa) ++ s!" {prettyTermAux env 3 arg}")
+          if P == ppolyList then
+            match arg with
+            | .inl _ _ _ => parensIf (prec > 2) s!"nil {prettyTermAux env 3 Pa}"
+            | .inr _ _ (.pair _ _ _ hd tl) =>
+                parensIf (prec > 2) s!"cons {prettyTermAux env 3 Pa} {prettyTermAux env 3 hd} {prettyTermAux env 3 tl}"
+            | _ => generic
+          else generic
       | .indBox P Pa M step scrut =>
           let z := freshName env "z"
           parensIf (prec > 2)

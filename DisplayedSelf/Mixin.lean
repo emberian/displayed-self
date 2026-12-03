@@ -3,6 +3,8 @@ Copyright (c) 2026. All rights reserved.
 -/
 import DisplayedSelf.Mixin.Telescope
 import DisplayedSelf.Mixin.OpenSuite
+import DisplayedSelf.Mixin.PhaseModule
+import DisplayedSelf.Mixin.TelescopeBridge
 
 /-!
 # Part III (Mixin Layer): Graded Modal Dependent Mixins (`DisplayedSelf.Mixin`)
@@ -58,6 +60,32 @@ export DisplayedSelf.Mixin.OpenSuite
    parametricLedger_override_frames_open parametricLedger_instantiate_any
    parametricLedger_instantiate_closed)
 
+export DisplayedSelf.Mixin.PhaseModule
+  (projStatic projStatic_typed projStatic_beta_conv
+   WhereStatic inStatic forgetManifest WhereStatic_wf inStatic_typed_and_zero_cost
+   forgetManifest_typed_and_zero_cost whereStatic_sharing_proof
+   CounterBody CounterSig counterClient counterClient_typed natCounter listCounter
+   natCounter_typed listCounter_typed counterClient_representation_independence
+   leakyCounterClient client_cannot_leak_rep
+   RefinedLedgerState RefinedLedgerState_wf isPosNat_succ_conv mkPosState mkPosState_typed
+   succRefinedState succRefinedState_typed_and_zero_cost
+   reject_zero_state_checker no_proof_isPosNat_zero reject_zero_state_refinement
+   OpenObj DepMixin idDepMixin compDepMixin applyDepMixin
+   idDepMixin_typed DepMixin_wf compDepMixin_typed_open compDepMixin_typed applyDepMixin_typed_open
+   applyDepMixin_comp_steps applyDepMixin_id_steps
+   compDepMixin_monoid_laws doubleHookDepMixin doubleHookDepMixin_typed
+   baseRefinedSuiteGen baseRefinedObj baseRefinedObj_typed
+   selectDepMixin selectDepMixin_typed runSelectedLedger runSelectedLedger_typed
+   abstractObjOf abstractObjOf_typed dynamic_mixin_selection_steps_and_conv
+   baseNatOpenObj baseNatOpenObj_typed runSelectedNatLedger runSelectedNatLedger_typed
+   heapTraceSelectTrue heapTraceSelectFalse dynamic_mixin_heap_witness)
+
+export DisplayedSelf.Mixin.TelescopeBridge
+  (compileRebuild compileUnpack compileMixinTerm TeleOvsScoped ConeClosedOverrides
+   reify_applyMixin_commutes_steps reify_applyMixin_commutes_conv
+   polyHookSuiteGen overridePolyGenAndMethodsMixin compiledLedgerPolyMixin
+   compiledLedgerPolyMixin_typed ledger_commuting_square)
+
 /-- Dependent object and method results displayed by the project executable. -/
 def summary : List (String × String) :=
   [ ("Telescope.composeMixin_assoc",
@@ -78,6 +106,10 @@ def summary : List (String × String) :=
      "The two linear boolean methods call one another through self. Replacing either changes its caller’s result, in the source calculus and after erasure.")
   , ("OpenSuite.stale_override_rejected & valid_override_accepted",
      "Changing the initial state to zero invalidates its retained proof. Replacing the state and proof together gives a well-typed override.")
+  , ("TelescopeBridge.reify_applyMixin_commutes_steps & ledger_commuting_square",
+     "Meta-to-object commuting square compiling cone-closed pure-override MixinLayers into first-class T.toSigma ⊸ T.toSigma functions and certifying the 7-field ledgerTele instance.")
+  , ("PhaseModule.WhereStatic & counterClient_representation_independence & dynamic_mixin_heap_witness",
+     "Phase-separated translucent modules, parametric representation-independence across Nat vs ListBool counters, open-context DepMixin monoid laws, and real dynamic selectDepMixin + OpenObj + closeSuite execution certified down to HeapSemantics.")
   ]
 
 end DisplayedSelf.Mixin

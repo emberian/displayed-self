@@ -16,6 +16,8 @@ Parameterized containers over an arbitrary payload type `A :^0 U_l`:
    and zero-cost index erasure.
 3. Non-duplicability of polymorphic lists and padded streams (`list_poly_not_linearly_duplicable`,
    `stream_poly_not_linearly_duplicable`) via the abstract-type-variable oracle and linear usage.
+4. Plain coinductive streams `StreamNu A := ν X. A ⊗ X` with the linear one-layer observation
+   `unconsStream : StreamNu A ⊸ A ⊗^1 StreamNu A`.
 -/
 
 namespace DisplayedSelf.Core.PolarizedData
@@ -2054,4 +2056,45 @@ theorem stream_poly_not_linearly_duplicable (l : Nat) (t : Term)
       (RFullConv.trans (congrArg rHead heq ▸ RFullConv.refl _) hF'.2))
 
 end Diagonal
+/-! ## Plain Coinductive Streams `ν X. A ⊗ X` -/
+
+/-- Plain (unpadded) streams over the payload type `A`: `StreamNu A := ν X. A ⊗ X`.
+`StreamBox A` is the padded variant over the head type `1 + A`. -/
+def StreamNu (A : Term) : Term := .nuBox ppolyStream A
+
+theorem streamNu_wf {Γ : Ctx} {A : Term} {l : Nat} (hA : HasZeroType Γ A (.univ l)) :
+    HasZeroType Γ (StreamNu A) (.univ l) :=
+  HasQTypeM.nuBox hA
+
+/-- Linear one-layer observation `StreamNu A ⊸ A ⊗^1 StreamNu A`, the head and the tail of a stream
+delivered together because neither may be dropped. -/
+def unconsStream (A : Term) : Term :=
+  .lam .one (StreamNu A) (.outNu ppolyStream (rename (· + 1) A) (.var 0))
+
+theorem unconsStream_typed_and_zero_cost {Γ : Ctx} {A : Term} {l : Nat}
+    (hA : HasZeroType Γ A (.univ l)) :
+    HasQType Γ (zeroVec Γ.length) (unconsStream A)
+      (.pi .one (StreamNu A) (.sigma .one (rename (· + 1) A) (StreamNu (rename (· + 2) A)))) ∧
+    erase (unconsStream A) = .rLam (.rOutNu ppolyStream (.rVar 0)) := by
+  have hA1 : HasZeroType (StreamNu A :: Γ) (rename (· + 1) A) (.univ l) := hasQTypeM_weaken0 hA
+  have hS := streamNu_wf hA
+  have hv : HasQType (StreamNu A :: Γ) (unitVec (Γ.length + 1) 0 .one) (.var 0)
+      (StreamNu (rename (· + 1) A)) :=
+    HasQTypeM.var (σ := .one) (Γ := StreamNu A :: Γ) (i := 0) (A₀ := StreamNu A) rfl
+      (streamNu_wf hA1)
+  have ho := HasQTypeM.outNu (σ := .one) hA1 hv
+  have hcod : HasZeroType (StreamNu A :: Γ)
+      (.sigma .one (rename (· + 1) A) (StreamNu (rename (· + 2) A))) (.univ (uMax l l)) := by
+    have hA2 : HasZeroType (rename (· + 1) A :: StreamNu A :: Γ) (rename (· + 2) A) (.univ l) := by
+      simpa [HasZeroType, zeroVec, rename, rename_rename] using
+        hasQTypeM_weaken_prefix [rename (· + 1) A, StreamNu A] hA
+    exact HasQTypeM.sigma hA1 (streamNu_wf hA2)
+  have e : interpPoly ppolyStream (rename (· + 1) A) (.nuBox ppolyStream (rename (· + 1) A)) =
+      .sigma .one (rename (· + 1) A) (StreamNu (rename (· + 2) A)) := by
+    simp [interpPoly, ppolyStream, StreamNu, rename, rename_rename]
+  rw [e] at ho
+  refine ⟨HasQTypeM.lam hS hcod ?_, rfl⟩
+  simpa [unitVec, zeroVec, Mode.toGrade, Grade.mul] using ho
+
+
 end DisplayedSelf.Core.PolarizedData

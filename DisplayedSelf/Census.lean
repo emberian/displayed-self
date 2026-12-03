@@ -4,15 +4,17 @@ Copyright (c) 2026. All rights reserved.
 import DisplayedSelf.Audit
 import DisplayedSelf.Functorial
 import DisplayedSelf.Core
+import DisplayedSelf.Core.Refinement
 import DisplayedSelf.Mixin
 import DisplayedSelf.Bridge
+import DisplayedSelf.FIP
 import DisplayedSelf.CensusCheck
 
 /-!
 # Compile-Time Axiom & Constructivity Census (`DisplayedSelf.Census`)
 
 This module runs kernel-environment verification at compile time over the complete
-inventory of headline theorems across all five parts of the formalization:
+inventory of headline theorems across all parts of the formalization:
 
 * **Part I (`DisplayedSelf.Audit`)**: Bidirectional Self Types (`SelfTypesAreGreat`),
   `pi_sigma_self` (`PiSigmaSelf`), and Graded MLTT (`GradedMLTT`).
@@ -22,7 +24,8 @@ inventory of headline theorems across all five parts of the formalization:
   and `Mu`/`Nu` duality (`Coind`), and formal polynomial derivatives / Huet zippers
   (`Derivative`).
 * **Part IIIa (`DisplayedSelf.Core`)**: Unified Graded Dependent Calculus (`λ_GDS`)
-  with a minimal 31-constructor AST, countable cumulative universes `U_l` (`l : Nat`),
+  with a minimal 37-constructor AST (boxes, coinductive boxes and indexed boxes parameterized by a
+  payload type `Param : U_l`), countable cumulative universes `U_l` (`l : Nat`),
   primitive open-variable displayed-algebra induction (`indBox` + `allPoly`), derived
   polynomial `Bool`/`Nat`/`foldBox`, kernel evaluation reflection (`EvalCheck`),
   confluence, QTT substitution, type regularity, subject reduction, linear conservation,
@@ -32,10 +35,24 @@ inventory of headline theorems across all five parts of the formalization:
   executable bidirectional QTT typechecking (`Checker`), usage-aware graded heap
   operational semantics (`HeapSemantics`), progress/type safety and `Comp` non-interference
   (`Safety`), and linear parametricity / arity-indexed large elimination (`Parametricity`).
+  Also a Kripke logical relation giving open normalization, a choice-free decidable conversion
+  and head normalization (`OpenNorm`), checker completeness (`CheckerComplete`), the erased-Omega
+  obstruction (`OpenErasure`), payload-parameterized lists, indexed vectors and coinductive streams
+  with their non-duplicability theorems (`PolarizedData`), and universal zero-cost refinements and
+  ornaments, monomorphic and payload-polymorphic (`Refinement`).
 * **Part IIIb (`DisplayedSelf.Mixin`)**: Stratified graded dependent telescopes with
   mixin monoid algebra, multi-layer framing, unboxed `Σ`-reification (`Telescope`),
   and linear stateful Bracha–Cook open-recursive suites with two-way mutual dispatch
-  (`OpenSuite`).
+  (`OpenSuite`), phase-separated modules (`PhaseModule`), and the bridge from telescopes
+  to the core calculus (`TelescopeBridge`).
+* **Part IV (`DisplayedSelf.FIP`)**: The uniqueness/linearity skew rig (`SkewRig`), graded
+  indexed descriptions and zero-cost ornaments (`GIDesc`), derivative arity preservation and
+  zipper frames (`DerivativeFIP`), the reuse-credit calculus over a fixed physical store
+  with progress, preservation, store conservation, termination by a ghost measure, mode-`0`
+  credit irrelevance and ghost non-interference (`CreditStore`), the compilation of
+  descriptions to signatures (`Compile`), conversion and closures (`Conversion`,
+  `Closure`), whole-structure ornament forgetting (`OrnamentHeap`), and verified
+  zero-allocation programs over arbitrary depth (`Examples`).
 * **Cross-Part Synthesis (`DisplayedSelf.Bridge`)**: Rig homomorphism, field-level
   canonicity transport, and five end-to-end synthesis bridges connecting Parts I–III.
 
@@ -51,7 +68,7 @@ namespace DisplayedSelf.Census
 open Lean
 open DisplayedSelf.CensusCheck
 
-/-- Complete inventory of headline theorems verified across all five parts. -/
+/-- Complete inventory of headline theorems verified across all parts. -/
 def headlineDeclarations : List Name :=
   [ -- Part I: Mechanized Audit (DisplayedSelf.Audit)
     `DisplayedSelf.Audit.SelfTypesAreGreat.subject_reduction_fails_selfLet_in_context
@@ -278,6 +295,8 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Core.PolarizedData.fin_zero_empty
   , `DisplayedSelf.Core.PolarizedData.list_poly_not_linearly_duplicable
   , `DisplayedSelf.Core.PolarizedData.stream_poly_not_linearly_duplicable
+  , `DisplayedSelf.Core.PolarizedData.streamNu_wf
+  , `DisplayedSelf.Core.PolarizedData.unconsStream_typed_and_zero_cost
   , `DisplayedSelf.Core.HeapSemantics.heap_simulates_step
   , `DisplayedSelf.Core.HeapSemantics.heap_adequacy
   , `DisplayedSelf.Core.HeapSemantics.heap_erasure_adequacy
@@ -311,6 +330,32 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Core.Parametricity.nary_succ
   , `DisplayedSelf.Core.Parametricity.naryId_typed
   , `DisplayedSelf.Core.Parametricity.naryApply
+  , `DisplayedSelf.Core.Refinement.Refined_wf
+  , `DisplayedSelf.Core.Refinement.refineIntro_typed
+  , `DisplayedSelf.Core.Refinement.refineVal_typed
+  , `DisplayedSelf.Core.Refinement.refineProof_typed
+  , `DisplayedSelf.Core.Refinement.refine_zero_cost_erasure
+  , `DisplayedSelf.Core.Refinement.refine2_tower_typed_and_zero_cost
+  , `DisplayedSelf.Core.Refinement.VecBool_wf
+  , `DisplayedSelf.Core.Refinement.v2l_typed_and_zero_cost
+  , `DisplayedSelf.Core.Refinement.l2v_typed_and_zero_cost
+  , `DisplayedSelf.Core.Refinement.appL2appV_typed_and_zero_cost
+  , `DisplayedSelf.Core.Refinement.listBoolElim_typed
+  , `DisplayedSelf.Core.Refinement.lenAppProof_typed
+  , `DisplayedSelf.Core.Refinement.appL2appV_unconditional
+  , `DisplayedSelf.Core.Refinement.vunconsWithProof_typed
+  , `DisplayedSelf.Core.Refinement.repackUnrollProof_typed
+  , `DisplayedSelf.Core.Refinement.vuncons_typed
+  , `DisplayedSelf.Core.Refinement.vunconsTrueFalse_typed
+  , `DisplayedSelf.Core.Refinement.vunconsTrueFalse_head_and_tail_steps
+  , `DisplayedSelf.Core.Refinement.isectWidthSubLin_typed_and_zero_cost
+  , `DisplayedSelf.Core.Refinement.isect_additive_choice_typed
+  , `DisplayedSelf.Core.Refinement.additive_both_projections_require_omega
+  , `DisplayedSelf.Core.Refinement.lenListPoly_typed
+  , `DisplayedSelf.Core.Refinement.lenList0_typed
+  , `DisplayedSelf.Core.Refinement.VecRefined_wf
+  , `DisplayedSelf.Core.Refinement.v2lParam_typed_and_zero_cost
+  , `DisplayedSelf.Core.Refinement.l2vParam_typed_and_zero_cost
 
     -- Part IIIb: Graded Modal Dependent Mixins (DisplayedSelf.Mixin)
   , `DisplayedSelf.Mixin.Telescope.composeMixin_assoc
@@ -355,6 +400,40 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_override_frames_open
   , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_instantiate_any
   , `DisplayedSelf.Mixin.OpenSuite.parametricLedger_instantiate_closed
+  , `DisplayedSelf.Mixin.PhaseModule.projStatic_typed
+  , `DisplayedSelf.Mixin.PhaseModule.projStatic_beta_conv
+  , `DisplayedSelf.Mixin.PhaseModule.WhereStatic_wf
+  , `DisplayedSelf.Mixin.PhaseModule.inStatic_typed_and_zero_cost
+  , `DisplayedSelf.Mixin.PhaseModule.forgetManifest_typed_and_zero_cost
+  , `DisplayedSelf.Mixin.PhaseModule.whereStatic_sharing_proof
+  , `DisplayedSelf.Mixin.PhaseModule.counterClient_typed
+  , `DisplayedSelf.Mixin.PhaseModule.natCounter_typed
+  , `DisplayedSelf.Mixin.PhaseModule.listCounter_typed
+  , `DisplayedSelf.Mixin.PhaseModule.counterClient_representation_independence
+  , `DisplayedSelf.Mixin.PhaseModule.client_cannot_leak_rep
+  , `DisplayedSelf.Mixin.PhaseModule.mkPosState_typed
+  , `DisplayedSelf.Mixin.PhaseModule.succRefinedState_typed_and_zero_cost
+  , `DisplayedSelf.Mixin.PhaseModule.reject_zero_state_checker
+  , `DisplayedSelf.Mixin.PhaseModule.no_proof_isPosNat_zero
+  , `DisplayedSelf.Mixin.PhaseModule.reject_zero_state_refinement
+  , `DisplayedSelf.Mixin.PhaseModule.idDepMixin_typed
+  , `DisplayedSelf.Mixin.PhaseModule.compDepMixin_typed_open
+  , `DisplayedSelf.Mixin.PhaseModule.compDepMixin_typed
+  , `DisplayedSelf.Mixin.PhaseModule.applyDepMixin_typed_open
+  , `DisplayedSelf.Mixin.PhaseModule.compDepMixin_monoid_laws
+  , `DisplayedSelf.Mixin.PhaseModule.doubleHookDepMixin_typed
+  , `DisplayedSelf.Mixin.PhaseModule.baseRefinedObj_typed
+  , `DisplayedSelf.Mixin.PhaseModule.selectDepMixin_typed
+  , `DisplayedSelf.Mixin.PhaseModule.abstractObjOf_typed
+  , `DisplayedSelf.Mixin.PhaseModule.runSelectedLedger_typed
+  , `DisplayedSelf.Mixin.PhaseModule.dynamic_mixin_selection_steps_and_conv
+  , `DisplayedSelf.Mixin.PhaseModule.baseNatOpenObj_typed
+  , `DisplayedSelf.Mixin.PhaseModule.runSelectedNatLedger_typed
+  , `DisplayedSelf.Mixin.PhaseModule.dynamic_mixin_heap_witness
+  , `DisplayedSelf.Mixin.TelescopeBridge.reify_applyMixin_commutes_steps
+  , `DisplayedSelf.Mixin.TelescopeBridge.reify_applyMixin_commutes_conv
+  , `DisplayedSelf.Mixin.TelescopeBridge.compiledLedgerPolyMixin_typed
+  , `DisplayedSelf.Mixin.TelescopeBridge.ledger_commuting_square
 
     -- Cross-Part Synthesis (DisplayedSelf.Bridge)
   , `DisplayedSelf.Bridge.evalAuditGrade_hom
@@ -370,11 +449,71 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Bridge.selfTrue_field_base
   , `DisplayedSelf.Bridge.ledger_init_after_hook
   , `DisplayedSelf.Bridge.full_stack_open_mixin_bridge
+
+    -- Part IV: Fully-In-Place Reuse (DisplayedSelf.FIP)
+  , `DisplayedSelf.FIP.SkewRig.FIPGrade.uniqueness_linearity_opposite
+  , `DisplayedSelf.FIP.SkewRig.FIPGrade.mul_skew_assoc
+  , `DisplayedSelf.FIP.SkewRig.FIPGrade.mul_not_assoc
+  , `DisplayedSelf.FIP.SkewRig.FIPGrade.closure_lock
+  , `DisplayedSelf.FIP.SkewRig.FIPGrade.forgetUniq_hom
+  , `DisplayedSelf.FIP.SkewRig.aliasing_corrupts_naive_linear_overwrite
+  , `DisplayedSelf.FIP.GIDesc.Orn₀.runtimeArity_eq
+  , `DisplayedSelf.FIP.GIDesc.Orn₀.words_forget
+  , `DisplayedSelf.FIP.GIDesc.orn₀_arity_invariance
+  , `DisplayedSelf.FIP.GIDesc.vecG_arities_eq_listG
+  , `DisplayedSelf.FIP.GIDesc.boundedTreeG_arities_eq_treeG
+  , `DisplayedSelf.FIP.DerivativeFIP.plugEquiv
+  , `DisplayedSelf.FIP.DerivativeFIP.frameEquiv
+  , `DisplayedSelf.FIP.DerivativeFIP.derivGIDesc_arity_preservation
+  , `DisplayedSelf.FIP.DerivativeFIP.zipGIDesc_frame_arity
+  , `DisplayedSelf.FIP.CreditStore.fip_progress
+  , `DisplayedSelf.FIP.CreditStore.fip_preservation
+  , `DisplayedSelf.FIP.CreditStore.fip_store_conservation
+  , `DisplayedSelf.FIP.CreditStore.fip_terminates_callFree
+  , `DisplayedSelf.FIP.CreditStore.fip_terminates_of_measure
+  , `DisplayedSelf.FIP.CreditStore.fip_total
+  , `DisplayedSelf.FIP.CreditStore.reuse_overwrites_free_slot_of_exact_width
+  , `DisplayedSelf.FIP.CreditStore.match_reads_live_cell
+  , `DisplayedSelf.FIP.CreditStore.storeTyped_disjoint
+  , `DisplayedSelf.FIP.CreditStore.dmatch_demands_uniq
+  , `DisplayedSelf.FIP.CreditStore.free_slot_origin
+  , `DisplayedSelf.FIP.CreditStore.runtime_credit_backed
+  , `DisplayedSelf.FIP.CreditStore.mode_zero_credit_irrelevance
+  , `DisplayedSelf.FIP.CreditStore.zero_ghost_noninterference
+  , `DisplayedSelf.FIP.CreditStore.zero_ghost_noninterference_steps
+  , `DisplayedSelf.FIP.Compile.compile_frame_arity
+  , `DisplayedSelf.FIP.Compile.hasTy_reuse_of_frame
+  , `DisplayedSelf.FIP.Compile.hasTy_reuse_from_frame
+  , `DisplayedSelf.FIP.Compile.zipper_compiled_widths
+  , `DisplayedSelf.FIP.Conversion.hasTy_conv
+  , `DisplayedSelf.FIP.Conversion.progTyped_conv
+  , `DisplayedSelf.FIP.Closure.capture_many_iff
+  , `DisplayedSelf.FIP.Closure.capture_many_rejects_owned
+  , `DisplayedSelf.FIP.Closure.view_many_owned_differs
+  , `DisplayedSelf.FIP.Closure.hasTy_callMany
+  , `DisplayedSelf.FIP.Closure.hasTy_mkClosMany
+  , `DisplayedSelf.FIP.Closure.capture_twice_rejected
+  , `DisplayedSelf.FIP.OrnamentHeap.vec_repr_forget_list
+  , `DisplayedSelf.FIP.Examples.sig_arities
+  , `DisplayedSelf.FIP.Examples.vrev_typed
+  , `DisplayedSelf.FIP.Examples.vrev_fip
+  , `DisplayedSelf.FIP.Examples.vrev_fip_total
+  , `DisplayedSelf.FIP.Examples.vrev_star_typed
+  , `DisplayedSelf.FIP.Examples.get_typed
+  , `DisplayedSelf.FIP.Examples.adder_many
+  , `DisplayedSelf.FIP.Examples.owned_not_many
+  , `DisplayedSelf.FIP.Examples.vrev_concrete
+  , `DisplayedSelf.FIP.Examples.zipper_typed
+  , `DisplayedSelf.FIP.Examples.tree_zipper_fip_total
+  , `DisplayedSelf.FIP.Examples.zipper_concrete
+  , `DisplayedSelf.FIP.Examples.zipNodeL_arity_eq_node
+  , `DisplayedSelf.FIP.Examples.borrow_peek_fip
+  , `DisplayedSelf.FIP.Examples.aliased_reuse_corrupts_machine
   ]
 
 /-- Strictly constructive declarations certified to depend on zero `Classical.choice`,
     zero `sorryAx`, and zero custom axioms (encompassing all headline theorems across
-    Audit, Functorial, Core, Mixin, and Bridge). -/
+    Audit, Functorial, Core, Mixin, Bridge, and FIP). -/
 def constructiveDeclarations : List Name :=
   headlineDeclarations
 

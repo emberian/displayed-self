@@ -1,0 +1,81 @@
+-- stdlib/prelude.gds
+-- Standard library for first-class dependent mixins, refined linear state,
+-- and ornamented vectors in λ_GDS (written directly in .gds — zero built-in demo keywords).
+
+-- 1. Open-Recursive Linear Method Suites & First-Class Dependent Mixins
+def StateMeth : U0 -0> U0 :=
+  fun (St :^0 U0) => St -o Comp St
+
+def MethodSuite : U0 -0> U0 :=
+  fun (St :^0 U0) => StateMeth St *^w StateMeth St
+
+def OpenSuite : U0 -0> U0 :=
+  fun (St :^0 U0) => Comp (MethodSuite St) -> Comp (MethodSuite St)
+
+def OpenObj : U0 -0> U0 :=
+  fun (St :^0 U0) => St * (OpenSuite St *^w Unit)
+
+def DepMixin : U1 :=
+  Pi (St :^0 U0) -> OpenObj St -o OpenObj St
+
+def idDepMixin : DepMixin :=
+  fun (St :^0 U0) o => o
+
+def compDepMixin : DepMixin -> DepMixin -> DepMixin :=
+  fun (M2 :^w DepMixin) (M1 :^w DepMixin) (St :^0 U0) o =>
+    M2 St (M1 St o)
+
+def applyDepMixin : DepMixin -o Pi (St :^0 U0) -> OpenObj St -o OpenObj St :=
+  fun M (St :^0 U0) o => M St o
+
+-- Polymorphic hook-doubling dependent mixin: passes `custody :^1 St` opaquely untouched
+-- and composes `super.hook` twice linearly via `bind`.
+def doubleHookDepMixin : DepMixin :=
+  fun (St :^0 U0) o =>
+    let (st, rest) = o in
+    let (g :^w, u) = rest in
+    let () = u in
+    pair (st, pair^w (
+      (fun (self :^w Comp (MethodSuite St)) =>
+        bind (m :^w <- g self) in
+        let (e :^w, h) =^w m in
+        ret (pair^w (StateMeth St, StateMeth St)
+          (e, fun (s : St) => bind (s1 <- h s) in h s1))),
+      ()))
+
+-- Dynamic runtime first-class mixin selector (Bool -o DepMixin)
+def selectDepMixin : Bool -o DepMixin :=
+  fun b => ifBool DepMixin b doubleHookDepMixin idDepMixin
+
+-- 2. Invariant-Carrying Positive Linear State (`RefinedLedgerState`)
+def isPosPred : Nat -0> U0 :=
+  fun (n :^0 Nat) =>
+    Eq Bool
+      (foldBox PolyNat Bool
+        (fun (s : Unit + Bool) => case s of inl u => false | inr b => true)
+        n)
+      true
+
+def RefinedLedgerState : U0 :=
+  Refined Nat (s => isPosPred s)
+
+def succRefinedState : RefinedLedgerState -o RefinedLedgerState :=
+  fun s => refineIntro (succ s.val) (refl true)
+
+def baseRefinedObj : OpenObj RefinedLedgerState :=
+  pair (
+    refineIntro 2 (refl true),
+    pair^w (
+      (fun (self :^w Comp (MethodSuite RefinedLedgerState)) =>
+        ret (pair^w (StateMeth RefinedLedgerState, StateMeth RefinedLedgerState)
+          ( fun (s : RefinedLedgerState) =>
+              bind (s1 <-
+                (bind (m :^w <- self) in
+                 let (e :^w, h) =^w m in h s)) in
+              ret (succRefinedState s1)
+          , fun (s : RefinedLedgerState) => ret (succRefinedState s)))),
+      ()))
+
+-- 3. Sample Ornamented Vector (`[true, false] : VecBool 2`)
+def vecTrueFalse : VecBool 2 :=
+  l2v (consBool true (consBool false nilBool))

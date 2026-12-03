@@ -1,0 +1,27 @@
+-- Parameterized lists over an arbitrary payload type `A :^0 U_l`.
+-- `List A` elaborates to `box (1 + A * X) A`; the payload is a parameter of the
+-- box, so the same constructors and spine map serve every universe level.
+
+def bools : List Bool :=
+  cons Bool true (cons Bool false (nil Bool))
+
+def nats : List Nat :=
+  cons Nat 1 (cons Nat 2 (nil Nat))
+
+-- Lists of types-as-data live one universe up: `List` of a payload in U1.
+def typeList : List U0 :=
+  cons U0 Bool (cons U0 Nat (nil U0))
+
+-- Linear spine map: the mapped function is used at grade ω, the list linearly.
+def negBool : Bool -o Bool :=
+  fun (b :^1 Bool) => ifBool Bool b false true
+
+def negated : List Bool :=
+  mapList Bool Bool negBool bools
+
+def succNats : List Nat :=
+  mapList Nat Nat (fun (n :^1 Nat) => succ n) nats
+
+eval negated
+eval succNats
+eval typeList

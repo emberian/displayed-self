@@ -4,8 +4,10 @@ Copyright (c) 2026. All rights reserved.
 import DisplayedSelf.Audit
 import DisplayedSelf.Functorial
 import DisplayedSelf.Core
+import DisplayedSelf.Core.Refinement
 import DisplayedSelf.Mixin
 import DisplayedSelf.Bridge
+import DisplayedSelf.FIP
 import DisplayedSelf.Census
 import DisplayedSelf.Surface
 
@@ -25,7 +27,8 @@ Top-level entry point assembling the complete mechanized formalization:
   constructive Abbott–Altenkirch–Ghani M-types and `Mu`/`Nu` duality (`Coind`), and
   formal polynomial derivatives / Huet zippers (`Derivative`).
 * **Part IIIa (`DisplayedSelf.Core`)**: Unified Graded Dependent Calculus (`λ_GDS`)
-  with a minimal 31-constructor AST combining QTT grades `{0, 1, ω}`, countable
+  with a minimal 37-constructor AST (boxes, coinductive boxes and indexed
+  boxes parameterized by a payload type `Param : U_l`) combining QTT grades `{0, 1, ω}`, countable
   cumulative universes `U_l`, Kopylov–Stump zero-cost dependent intersections,
   strictly positive functorial `box P` initial algebras with primitive open-variable
   displayed-algebra induction (`indBox`), lax `Comp`/`fixComp` recursion, confluence,
@@ -33,11 +36,23 @@ Top-level entry point assembling the complete mechanized formalization:
   canonicity, verified executable bidirectional typechecking (`Checker`), usage-aware
   graded heap semantics (`HeapSemantics`), progress/type safety and `Comp` isolation
   (`Safety`), and linear parametricity / definitional `Nary` large elimination
-  (`Parametricity`).
+  (`Parametricity`). Further modules give open normalization and head normalization via a
+  Kripke logical relation (`OpenNorm`), checker completeness (`CheckerComplete`), the erased-Omega
+  obstruction (`OpenErasure`), payload-parameterized lists, indexed vectors and coinductive
+  streams with their non-duplicability theorems (`PolarizedData`), and zero-cost refinements and
+  ornaments, monomorphic and payload-polymorphic (`Refinement`).
 * **Part IIIb (`DisplayedSelf.Mixin`)**: Graded modal dependent mixin telescopes
   (`Telescope`) with associative mixin composition, multi-layer obligation-cone framing,
   unboxed `Σ`-reification, and linear stateful Bracha–Cook open-recursive suites with
-  two-way mutual dispatch (`OpenSuite`).
+  two-way mutual dispatch (`OpenSuite`), phase-separated modules (`PhaseModule`), and the bridge
+  from telescopes to the core calculus (`TelescopeBridge`).
+* **Part IV (`DisplayedSelf.FIP`)**: Fully-in-place reuse over indexed data. A skew rig
+  separating uniqueness from linearity and borrowing (`SkewRig`), graded indexed
+  descriptions whose erased fields occupy no words (`GIDesc`), derivatives whose zipper
+  frames are exactly as wide as the constructors they suspend (`DerivativeFIP`), a calculus
+  of sized reuse credits over a store of fixed capacity with progress, preservation and
+  conservation of cells and words (`CreditStore`), and two verified zero-allocation
+  programs (`Examples`).
 * **Cross-Part Synthesis (`DisplayedSelf.Bridge`)**: Machine-checked bridges linking
   all four layers end-to-end.
 * **Compile-Time Audit (`DisplayedSelf.Census`)**: Environment-level proof census

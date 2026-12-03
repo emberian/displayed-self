@@ -1,0 +1,43 @@
+-- Zero-Cost Linear Refinements & Diehl–Firsov–Stump Ornaments in λ_GDS
+-- Demonstrates:
+-- 1. Universal zero-cost linear refinement `Refined A (x => P)` + checking-mode `refineIntro w h`.
+-- 2. Zero-cost `VecBool n` ornaments (`v2l`, `l2v`, unconditional `vuncons n`, `appL2appV n m`).
+-- 3. Bidirectional omitted-annotation `pair^1 (a, b)`, `let (h, t) = ...`, and `let x = ...`.
+-- 4. O(n) contextual top-level `def` chaining even with type aliases (zero exponential blowup!).
+
+import "stdlib/prelude.gds"
+
+def N : U0 := Nat
+
+def refinedSeven : Refined Nat (n => Eq Nat n 7) :=
+  refineIntro 7 (refl 7)
+
+def extractSeven : Nat :=
+  refinedSeven.val
+
+def forgetVecLen : Nat :=
+  lenListBool (v2l 2 vecTrueFalse)
+
+def enrichList : VecBool 1 :=
+  l2v (consBool true nilBool)
+
+-- Unconditional zero-cost ornament append (`appL2appV 2 1 : VecBool 2 -o VecBool 1 -o VecBool 3`):
+def appendedVec : VecBool 3 :=
+  appL2appV 2 1 vecTrueFalse enrichList
+
+-- Unconditional safe linear `vuncons 2 : VecBool 3 -o Bool * VecBool 2`:
+def unconsHeadAndTailLen : Bool * Nat :=
+  let (hd, tl) = vuncons 2 appendedVec in
+  pair^1 (hd, lenListBool (v2l 2 tl))
+
+-- Linear O(n) chained definitions through a type alias `N : U0 := Nat`:
+def c1 : N := addNat 1 1
+def c2 : N := addNat c1 c1
+def c3 : N := addNat c2 c2
+def c4 : N := addNat c3 c3
+def c5 : N := addNat c4 c4
+
+eval extractSeven
+eval forgetVecLen
+eval unconsHeadAndTailLen
+eval c3
