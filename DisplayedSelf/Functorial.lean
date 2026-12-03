@@ -4,6 +4,7 @@ Copyright (c) 2026. All rights reserved.
 import DisplayedSelf.Functorial.Desc
 import DisplayedSelf.Functorial.Dilemma
 import DisplayedSelf.Functorial.IDesc
+import DisplayedSelf.Functorial.IndInd
 import DisplayedSelf.Functorial.Coind
 import DisplayedSelf.Functorial.Derivative
 
@@ -15,6 +16,9 @@ Umbrella module for Part II of the mechanized formalization, importing:
   initiality `≃` unique displayed sections, large elimination, and contraction-free `dupMu`)
 - `DisplayedSelf.Functorial.IDesc` (indexed strictly positive descriptions `IDesc`, indexed
   initiality `≃` displayed sections over `totalSpaceLifting`, `Sort`-polymorphic `elimIMu`, and `dupIMu`)
+- `DisplayedSelf.Functorial.IndInd` (finitary induction-induction for a four-sort intrinsic dependent
+  object calculus: raw syntax with well-formedness predicates, eliminator with definitional
+  computation rules, initiality `≃` unique displayed sections, standard model and consistency)
 - `DisplayedSelf.Functorial.Dilemma` (finite-domain generalized tries `finTrie_iso` vs. full-`Desc`
   Cantor countability, adaptive `QueryTree`/`BoundedQuery` non-duplicability, and finite-domain Peano obstruction)
 - `DisplayedSelf.Functorial.Coind` (internal Abbott–Altenkirch–Ghani M-types `Nu D`, container
@@ -40,6 +44,18 @@ section VerifiedReferences
   example := @IDesc.imu_has_displayed_sections
   example := @IDesc.imu_section_unique
   example := @IDesc.dupIMu_diag
+  example := @IndInd.termII_isInitial
+  example := @IndInd.ii_section_unique
+  example := @IndInd.elim_snoc
+  example := @IndInd.elim_lam
+  example := @IndInd.elim_app
+  example := @IndInd.iiInitiality_equiv_unique_displayed_sections
+  example := @IndInd.preEquiv
+  example := @IndInd.embedPre_injective
+  example := @IndInd.evalII_beta
+  example := @IndInd.ii_consistent
+  example := @IndInd.piCodeEquiv
+  example := @IndInd.Example.eval_polyId
   example := @Dilemma.finTrie_iso
   example := @Dilemma.dupFinDomFunc_diag
   example := @Dilemma.no_surjection_desc_adt_to_fun
@@ -70,6 +86,10 @@ def summary : List (String × String) :=
     , "Every D : Desc admits a contraction-free catamorphic diagonal dupMu D (tabulating finite strict products .pi A B once per index via splitPi and splitting base values via dupBase/splitSigma), whereas affine arrows Bool ⊸ Bool fail single-invocation duplication." )
   , ( "Functorial.IDesc.indexed_initiality_implies_displayed_sections & imu_section_unique & dupIMu_diag"
     , "Indexed initiality implies unique displayed sections over totalSpaceLifting; IMu F supports Sort-polymorphic indexed induction and contraction-free fiberwise duplication (including Fin and Vec)." )
+  , ( "Functorial.IndInd.termII_isInitial & ii_section_unique & iiInitiality_equiv_unique_displayed_sections"
+    , "A quotient-free four-sort inductive-inductive syntax (contexts, substitutions, types, terms), built from annotated raw syntax and well-formedness predicates, has an eliminator into any sort computing by rfl and exactly one section per displayed algebra; for any four-sort algebra, initiality is equivalent to unique same-universe displayed sections." )
+  , ( "Functorial.IndInd.evalII_beta & ii_consistent & Example.eval_polyId"
+    , "The recursor into the standard set model, with BaseCode as object universe, validates semantic beta by rfl, shows the empty type has no closed term, and evaluates the object-language polymorphic identity." )
   , ( "Functorial.Dilemma.finTrie_iso & dupFinDomFunc_diag"
     , "Unrestricted finite-domain functions evalBase A → Mu D are isomorphic to Mu (trieDesc A D) by evaluating all |evalBase A| inputs via toTrie, after which the stored trie duplicates linearly via dupMu." )
   , ( "Functorial.Dilemma.no_surjection_desc_adt_to_fun & QueryTree.free_coordinate & no_peano_of_list_enumerable"

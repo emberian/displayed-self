@@ -24,6 +24,7 @@ A line of recent language designs (`self_types_are_great.md`, `pi_sigma_self.ml`
 Why not decompose function spaces into algebraic data types—say via $(A + B) \to C \cong (A \to C) \times (B \to C)$—so that functions inherit the catamorphic duplication of positive data?
 
 - **What strictly positive descriptions give (`Desc.lean`, `IDesc.lean`)**: For strictly positive codes (both plain `Desc` and indexed `IDesc I`), non-dependent initiality is equivalent to the existence of unique displayed-algebra sections (Awodey–Gambino–Sojakova), giving dependent elimination into every universe and a fold-defined diagonal (`dupMu`, `dupIMu`) without contracting recursive payloads.
+- **Finitary induction-induction (`IndInd.lean`)**: Contexts, substitutions, types and terms of a small intrinsic dependent calculus are mutually indexed. Following Kaposi–Kovács–Lafont, the syntax is annotated raw syntax (a strictly positive indexed description) with well-formedness predicates in `Prop`. Its eliminator reaches every sort, computes by `rfl`, and is the unique section of each displayed algebra; for any algebra of the signature, initiality is equivalent to unique displayed sections. The standard model, with `BaseCode` as the object universe, gives semantic β by `rfl` and consistency. The syntax imposes no equations, so it has no conversion: a function returned by `app` has a formally substituted type and cannot be applied again.
 - **Where function spaces separate (`Dilemma.lean`, `Coind.lean`)**: Over *finite* domains, functions tabulate into generalized tries (`finTrie_iso`). Over infinite domains they do not: every initial algebra `Mu D` is countable and admits no surjection onto `Nat → Bool`, no well-founded adaptive query tree has a section or duplicates `Nat → Bool`, and no list-enumerable domain can host Peano arithmetic. Terminal coalgebras (`Nu D`, M-types) sit on the opposite side of the duality: `Nu streamBoolDesc ≃ (Nat → Bool)` absorbs infinite streams, while losing catamorphic duplication.
 - **One-hole contexts (`Derivative.lean`)**: Formal derivatives $\partial P$ of polynomial functors classify one-hole contexts (`(∂P(X) × X) ≃ FocusedLayer P X`) and Huet zippers—machinery that reappears operationally in `DisplayedSelf/FIP/` as the frame layout for in-place traversal.
 
@@ -123,7 +124,7 @@ displayed-self/
 ├── paper/                         # Manuscript sources and bibliography
 └── DisplayedSelf/
     ├── Audit/                     # SelfTypesAreGreat, PiSigmaSelf, GradedMLTT, NatByJ
-    ├── Functorial/                # Desc, IDesc, Dilemma, Coind (M-types), Derivative (zippers)
+    ├── Functorial/                # Desc, IDesc, IndInd, Dilemma, Coind (M-types), Derivative (zippers)
     ├── Core/                      # λ_GDS: Grades, Syntax, Reduction, Typing, Metatheory,
     │   │                          #   Preservation, Erasure, OpenErasure, EvalCheck,
     │   │                          #   DependentIsect, FunctorialBox, PolarizedData,

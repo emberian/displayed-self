@@ -8,7 +8,7 @@ import DisplayedSelf
 
 Executable summary runner importing the complete verified `DisplayedSelf` umbrella
 (including compile-time `DisplayedSelf.Census`) and printing a structured report
-across Part I (`Audit`, including `NatByJ`), Part II (`Functorial`), Part IIIa (`Core`,
+across Part I (`Audit`, including `NatByJ`), Part II (`Functorial`, including `IndInd`), Part IIIa (`Core`,
 including `OpenNorm`, `CheckerComplete`, `OpenErasure`, `PolarizedData` and `Refinement`),
 Part IIIb (`Mixin`, including `PhaseModule` and `TelescopeBridge`), Part IV (`FIP`), and
 Cross-Part Synthesis (`Bridge`).
