@@ -1,11 +1,11 @@
 cff-version: 1.2.0
-message: "If you use this mechanization, reproducers, or manuscript, please cite it as below."
-title: "Displayed Algebras, Self Types, and Graded Modal Mixins: A Mechanized Audit, Impossibility Analysis, and Constructive Synthesis in Lean 4"
+message: "If you use this mechanization, surface language, reproducers, or manuscripts, please cite it as below."
+title: "Displayed Algebras, Self Types, and Graded Modal Mixins: A Mechanized Audit, Polarity Theory, and Constructive Synthesis in Lean 4"
 authors:
   - family-names: Arlynx
     given-names: Ember
 date-released: 2026-12-02
-version: "1.0.0"
+version: "1.1.0"
 license: Apache-2.0
 repository-code: "https://github.com/emberian/displayed-self"
 url: "https://github.com/emberian/displayed-self"
@@ -18,6 +18,9 @@ keywords:
   - strictly positive descriptions
   - coinductive types
   - container derivatives
+  - in-place reuse
+  - uniqueness types
   - graded heap semantics
+  - phase distinction
   - dependent mixins
   - constructive type theory
