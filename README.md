@@ -25,6 +25,7 @@ Why not decompose function spaces into algebraic data types—say via $(A + B) \
 
 - **What strictly positive descriptions give (`Desc.lean`, `IDesc.lean`)**: For strictly positive codes (both plain `Desc` and indexed `IDesc I`), non-dependent initiality is equivalent to the existence of unique displayed-algebra sections (Awodey–Gambino–Sojakova), giving dependent elimination into every universe and a fold-defined diagonal (`dupMu`, `dupIMu`) without contracting recursive payloads.
 - **Where function spaces separate (`Dilemma.lean`, `Coind.lean`)**: Over *finite* domains, functions tabulate into generalized tries (`finTrie_iso`). Over infinite domains they do not: every initial algebra `Mu D` is countable and admits no surjection onto `Nat → Bool`, no well-founded adaptive query tree has a section or duplicates `Nat → Bool`, and no list-enumerable domain can host Peano arithmetic. Terminal coalgebras (`Nu D`, M-types) sit on the opposite side of the duality: `Nu streamBoolDesc ≃ (Nat → Bool)` absorbs infinite streams, while losing catamorphic duplication.
+- **Induction-recursion and Tarski universes (`IndRec.lean`)**: A Church-style Tarski signature that gives `El` no clauses has models with `El` empty, and a $\Pi$-closed universe containing its own code has no empty code (Hurkens's paradox). Dybjer–Setzer codes satisfy the same initiality/displayed-section equivalence; displaying the inductive sort over its decoding builds the initial algebra as indexed trees (as `IDesc.IMu` families when the codes are finite). This yields $\Sigma$/$\Pi$-closed Tarski universes stratified by Lean universe level, each containing a code for the previous one.
 - **One-hole contexts (`Derivative.lean`)**: Formal derivatives $\partial P$ of polynomial functors classify one-hole contexts (`(∂P(X) × X) ≃ FocusedLayer P X`) and Huet zippers—machinery that reappears operationally in `DisplayedSelf/FIP/` as the frame layout for in-place traversal.
 
 ### 3. A polarized quantitative core, $\lambda_{\mathrm{GDS}}$ (`DisplayedSelf/Core/`)
@@ -123,7 +124,7 @@ displayed-self/
 ├── paper/                         # Manuscript sources and bibliography
 └── DisplayedSelf/
     ├── Audit/                     # SelfTypesAreGreat, PiSigmaSelf, GradedMLTT, NatByJ
-    ├── Functorial/                # Desc, IDesc, Dilemma, Coind (M-types), Derivative (zippers)
+    ├── Functorial/                # Desc, IDesc, IndRec, Dilemma, Coind (M-types), Derivative
     ├── Core/                      # λ_GDS: Grades, Syntax, Reduction, Typing, Metatheory,
     │   │                          #   Preservation, Erasure, OpenErasure, EvalCheck,
     │   │                          #   DependentIsect, FunctorialBox, PolarizedData,

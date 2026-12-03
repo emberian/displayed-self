@@ -4,6 +4,7 @@ Copyright (c) 2026. All rights reserved.
 import DisplayedSelf.Functorial.Desc
 import DisplayedSelf.Functorial.Dilemma
 import DisplayedSelf.Functorial.IDesc
+import DisplayedSelf.Functorial.IndRec
 import DisplayedSelf.Functorial.Coind
 import DisplayedSelf.Functorial.Derivative
 
@@ -17,6 +18,9 @@ Umbrella module for Part II of the mechanized formalization, importing:
   initiality `≃` displayed sections over `totalSpaceLifting`, `Sort`-polymorphic `elimIMu`, and `dupIMu`)
 - `DisplayedSelf.Functorial.Dilemma` (finite-domain generalized tries `finTrie_iso` vs. full-`Desc`
   Cantor countability, adaptive `QueryTree`/`BoundedQuery` non-duplicability, and finite-domain Peano obstruction)
+- `DisplayedSelf.Functorial.IndRec` (audit of Church-style Tarski encodings including Hurkens's
+  paradox, Dybjer–Setzer induction-recursion codes, their reduction to indexed trees over the
+  decoding, finite codes as `IDesc` families, and stratified `Π`-closed Tarski universes)
 - `DisplayedSelf.Functorial.Coind` (internal Abbott–Altenkirch–Ghani M-types `Nu D`, container
   bisimulation extensionality, `Nat → Bool` stream finality, and `Mu`/`Nu` duplicability duality)
 - `DisplayedSelf.Functorial.Derivative` (formal polynomial derivatives `derivPoly`, universe-polymorphic
@@ -47,6 +51,36 @@ section VerifiedReferences
   example := @Dilemma.no_boundedQuery_dup
   example := @Dilemma.no_peano_of_list_enumerable
   example := @Dilemma.no_peano_in_finDom
+  example := @IndRec.boolPackedAlg_equiv_twoSortedAlg
+  example := @IndRec.unconstrained_el_collapses_pi_codomain
+  example := @IndRec.partialTarski_some_model_observes_family
+  example := @IndRec.churchTarski_zero_empty
+  example := @IndRec.symmetric_el_pi_contradiction
+  example := @IndRec.no_small_equiv_type
+  example := @IndRec.predicative_church_tarski_obstruction
+  example := @IndRec.SelfTarski.inhabit
+  example := @IndRec.no_unstratified_tarski_self_universe
+  example := @IndRec.irInitiality_equiv_unique_displayed_sections
+  example := @IndRec.irLayerEquiv
+  example := @IndRec.irMuDec_irRoll
+  example := @IndRec.irFold_unique
+  example := @IndRec.irMu_isInitial
+  example := @IndRec.irMu_has_displayed_sections
+  example := @IndRec.elimIRMu
+  example := @IndRec.elimIRMu_beta
+  example := @IndRec.elimIRMu_unique
+  example := @IndRec.smallLayerEquiv
+  example := @IndRec.irSmallAlg_isInitial
+  example := @IndRec.irSmall_equiv_imu
+  example := @IndRec.irSmall_equiv_imu_dec
+  example := @IndRec.TU.ind
+  example := @IndRec.TU.ind_sigma
+  example := @IndRec.TU.ind_pi
+  example := @IndRec.TU.el_false_ne_true
+  example := @IndRec.TU.no_self_code
+  example := @IndRec.TarskiLevel.el_univ
+  example := @IndRec.TarskiLevel.el_up
+  example := @IndRec.el_polyIdCode
   example := @Coind.nu_bisim_eq
   example := @Coind.unfoldNu_unique
   example := @Coind.streamBoolNu_equiv_nat_bool
@@ -74,6 +108,12 @@ def summary : List (String × String) :=
     , "Unrestricted finite-domain functions evalBase A → Mu D are isomorphic to Mu (trieDesc A D) by evaluating all |evalBase A| inputs via toTrie, after which the stored trie duplicates linearly via dupMu." )
   , ( "Functorial.Dilemma.no_surjection_desc_adt_to_fun & QueryTree.free_coordinate & no_peano_of_list_enumerable"
     , "Every Mu D injects into Nat and misses functions X → Y over infinite domains; every run of a well-founded adaptive QueryTree leaves a coordinate free (giving no_boundedQuery_dup); no finite list-covered domain admits HasPeano." )
+  , ( "Functorial.IndRec.boolPackedAlg_equiv_twoSortedAlg & unconstrained_el_collapses_pi_codomain & no_unstratified_tarski_self_universe"
+    , "Boolean-dispatched Tarski signatures repackage the two-sorted (Code, El) one; without clauses for El there are models with El empty; no code sort in a Type u model is equivalent to Type u; a Pi-closed universe with a self-code has no empty code (Hurkens)." )
+  , ( "Functorial.IndRec.irInitiality_equiv_unique_displayed_sections & irMu_isInitial & elimIRMu_beta & irSmall_equiv_imu"
+    , "Initiality for Dybjer-Setzer codes is equivalent to unique displayed sections; the initial algebra is built as indexed trees over its decoding, with induction into every sort; finite codes yield IDesc.IMu families." )
+  , ( "Functorial.IndRec.TU.ind & TarskiLevel.el_univ & TU.no_self_code"
+    , "Universe operators closed under Sigma, Pi and a named family give a Tarski hierarchy indexed by universe level, with definitional decoding of the previous universe, cumulative lifting, dependent induction, and no self-code at any stratum." )
   , ( "Functorial.Coind.nu_bisim_eq & unfoldNu_unique & mu_nu_duplicability_duality"
     , "Constructive Abbott–Altenkirch–Ghani M-types Nu D satisfy container bisimulation extensionality and universal finality, with Nu streamBoolDesc ≃ (Nat → Bool) witnessing μ/ν countability and duplicability duality." )
   , ( "Functorial.Derivative.derivPoly_focus_equiv & zipUp_zipDown & zipUp_zipModify_zipDown & zipModify_leaf"

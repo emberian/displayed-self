@@ -20,9 +20,9 @@ inventory of headline theorems across all parts of the formalization:
   `pi_sigma_self` (`PiSigmaSelf`), and Graded MLTT (`GradedMLTT`).
 * **Part II (`DisplayedSelf.Functorial`)**: Strictly positive descriptions and the
   Awodey–Gambino–Sojakova theorem (`Desc`), indexed strictly positive descriptions
-  (`IDesc`), the two-horn function-space dilemma (`Dilemma`), constructive M-types
-  and `Mu`/`Nu` duality (`Coind`), and formal polynomial derivatives / Huet zippers
-  (`Derivative`).
+  (`IDesc`), induction-recursion and Tarski universes (`IndRec`), the two-horn
+  function-space dilemma (`Dilemma`), constructive M-types and `Mu`/`Nu` duality
+  (`Coind`), and formal polynomial derivatives / Huet zippers (`Derivative`).
 * **Part IIIa (`DisplayedSelf.Core`)**: Unified Graded Dependent Calculus (`λ_GDS`)
   with a minimal 37-constructor AST (boxes, coinductive boxes and indexed boxes parameterized by a
   payload type `Param : U_l`), countable cumulative universes `U_l` (`l : Nat`),
@@ -133,6 +133,36 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Functorial.IDesc.dupIMu_diag
   , `DisplayedSelf.Functorial.IDesc.finIMu_zero_empty
   , `DisplayedSelf.Functorial.IDesc.vcons_vhead_vtail
+  , `DisplayedSelf.Functorial.IndRec.boolPackedAlg_equiv_twoSortedAlg
+  , `DisplayedSelf.Functorial.IndRec.unconstrained_el_collapses_pi_codomain
+  , `DisplayedSelf.Functorial.IndRec.partialTarski_some_model_observes_family
+  , `DisplayedSelf.Functorial.IndRec.churchTarski_zero_empty
+  , `DisplayedSelf.Functorial.IndRec.symmetric_el_pi_contradiction
+  , `DisplayedSelf.Functorial.IndRec.no_small_equiv_type
+  , `DisplayedSelf.Functorial.IndRec.predicative_church_tarski_obstruction
+  , `DisplayedSelf.Functorial.IndRec.SelfTarski.inhabit
+  , `DisplayedSelf.Functorial.IndRec.no_unstratified_tarski_self_universe
+  , `DisplayedSelf.Functorial.IndRec.irInitiality_equiv_unique_displayed_sections
+  , `DisplayedSelf.Functorial.IndRec.irLayerEquiv
+  , `DisplayedSelf.Functorial.IndRec.irMuDec_irRoll
+  , `DisplayedSelf.Functorial.IndRec.irFold_unique
+  , `DisplayedSelf.Functorial.IndRec.irMu_isInitial
+  , `DisplayedSelf.Functorial.IndRec.irMu_has_displayed_sections
+  , `DisplayedSelf.Functorial.IndRec.elimIRMu
+  , `DisplayedSelf.Functorial.IndRec.elimIRMu_beta
+  , `DisplayedSelf.Functorial.IndRec.elimIRMu_unique
+  , `DisplayedSelf.Functorial.IndRec.smallLayerEquiv
+  , `DisplayedSelf.Functorial.IndRec.irSmallAlg_isInitial
+  , `DisplayedSelf.Functorial.IndRec.irSmall_equiv_imu
+  , `DisplayedSelf.Functorial.IndRec.irSmall_equiv_imu_dec
+  , `DisplayedSelf.Functorial.IndRec.TU.ind
+  , `DisplayedSelf.Functorial.IndRec.TU.ind_sigma
+  , `DisplayedSelf.Functorial.IndRec.TU.ind_pi
+  , `DisplayedSelf.Functorial.IndRec.TU.el_false_ne_true
+  , `DisplayedSelf.Functorial.IndRec.TU.no_self_code
+  , `DisplayedSelf.Functorial.IndRec.TarskiLevel.el_univ
+  , `DisplayedSelf.Functorial.IndRec.TarskiLevel.el_up
+  , `DisplayedSelf.Functorial.IndRec.el_polyIdCode
   , `DisplayedSelf.Functorial.Dilemma.finTrie_iso
   , `DisplayedSelf.Functorial.Dilemma.dupFinDomFunc_diag
   , `DisplayedSelf.Functorial.Dilemma.cantor_nat_bool
