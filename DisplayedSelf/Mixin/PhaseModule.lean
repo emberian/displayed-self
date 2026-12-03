@@ -308,14 +308,14 @@ theorem listCounter_typed :
     simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, zeroVec, subst0, psubst] using
       HasQTypeM.app consBoolFn_typed HasQTypeM.trueB_typed
   have hpiLL : HasZeroType [] (.pi .one ListBool ListBool) (.univ 0) :=
-    HasQTypeM.pi HasQTypeM.box HasQTypeM.box
+    HasQTypeM.pi (HasQTypeM.box HasQTypeM.unitTy) (HasQTypeM.box HasQTypeM.unitTy)
   have hpiLN : HasZeroType [] (.pi .one ListBool natTy) (.univ 0) :=
-    HasQTypeM.pi HasQTypeM.box HasQTypeM.natTy_wf
+    HasQTypeM.pi (HasQTypeM.box HasQTypeM.unitTy) HasQTypeM.natTy_wf
   have hops2_wf : HasZeroType [.pi .one ListBool ListBool] (.sigma .omega (.pi .one ListBool natTy) .unitTy) (.univ 0) :=
-    HasQTypeM.sigma (HasQTypeM.pi HasQTypeM.box HasQTypeM.natTy_wf) HasQTypeM.unitTy
+    HasQTypeM.sigma (HasQTypeM.pi (HasQTypeM.box HasQTypeM.unitTy) HasQTypeM.natTy_wf) HasQTypeM.unitTy
   have hops1_wf : HasZeroType [ListBool] (.sigma .omega (.pi .one ListBool ListBool) (.sigma .omega (.pi .one ListBool natTy) .unitTy)) (.univ 0) :=
-    HasQTypeM.sigma (HasQTypeM.pi HasQTypeM.box HasQTypeM.box)
-      (HasQTypeM.sigma (HasQTypeM.pi HasQTypeM.box HasQTypeM.natTy_wf) HasQTypeM.unitTy)
+    HasQTypeM.sigma (HasQTypeM.pi (HasQTypeM.box HasQTypeM.unitTy) (HasQTypeM.box HasQTypeM.unitTy))
+      (HasQTypeM.sigma (HasQTypeM.pi (HasQTypeM.box HasQTypeM.unitTy) HasQTypeM.natTy_wf) HasQTypeM.unitTy)
   have hp2 : HasQType [] [] (.pair .omega (.pi .one ListBool natTy) .unitTy lenListBool .star)
       (.sigma .omega (.pi .one ListBool natTy) .unitTy) :=
     HasQTypeM.pair (σ := .one) (q := .omega) hpiLN HasQTypeM.unitTy lenListBool_typed HasQTypeM.star
@@ -330,10 +330,10 @@ theorem listCounter_typed :
         (.pair .omega (.pi .one ListBool ListBool) (.sigma .omega (.pi .one ListBool natTy) .unitTy)
           (.app .one consBoolFn trueB) (.pair .omega (.pi .one ListBool natTy) .unitTy lenListBool .star)))
       (subst0 ListBool CounterBody) := by
-    have hp0 := HasQTypeM.pair (σ := .one) (q := .one) HasQTypeM.box hops1_wf nilBool_typed hp1
+    have hp0 := HasQTypeM.pair (σ := .one) (q := .one) (HasQTypeM.box HasQTypeM.unitTy) hops1_wf nilBool_typed hp1
     simpa [CounterBody, subst0, psubst, consSub, liftSub, rename, Mode.toGrade, scaleVec, addVec,
       ListBool, natTy] using hp0
-  exact (inStatic_typed_and_zero_cost (HasQTypeM.univ 0) hBody_wf HasQTypeM.box himpl).1
+  exact (inStatic_typed_and_zero_cost (HasQTypeM.univ 0) hBody_wf (HasQTypeM.box HasQTypeM.unitTy) himpl).1
 
 /-- General β-reduction law for `counterClient`: unpacking ANY `forgetManifest`-abstracted
 `inStatic` counter implementation `(T, (init, (inc, (get, ()))))` converts directly to
@@ -420,7 +420,7 @@ theorem counterClient_representation_independence :
   have hListAbs : HasQType [] [] listAbs CounterSig := by
     have hfm : HasQType [] (zeroVec 0) (forgetManifest (.univ 0) CounterSig ListBool)
         (.pi .one (WhereStatic (.univ 0) CounterSig ListBool) (rename (· + 1) CounterSig)) :=
-      (forgetManifest_typed_and_zero_cost (HasQTypeM.univ 0) hBody_wf HasQTypeM.box).1
+      (forgetManifest_typed_and_zero_cost (HasQTypeM.univ 0) hBody_wf (HasQTypeM.box HasQTypeM.unitTy)).1
     rw [rename_closed _ hSig_cl] at hfm
     simpa [listAbs, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, zeroVec, subst0,
       psubst_closed _ hSig_cl] using HasQTypeM.app hfm listCounter_typed
@@ -462,41 +462,8 @@ def leakyCounterClient : Term :=
           (.letPair .omega .one natTy (.var 0)
             (.unitElim natTy (.var 0) (.var 5))))))
 
-private theorem parRed_var_eq {i : Nat} {u : Term} (h : ParRed (.var i) u) : u = .var i := by
-  cases h; rfl
-
-private theorem parSteps_var_eq_aux {i : Nat} {t u : Term} (h : ParSteps t u) :
-    t = .var i → u = .var i := by
-  induction h with
-  | refl _ => intro ht; exact ht
-  | step h1 _ ih =>
-      intro ht; subst ht
-      exact ih (parRed_var_eq h1)
-
-private theorem parRed_box_eq {P : DisplayedSelf.Functorial.Dilemma.PolyDesc} {u : Term}
-    (h : ParRed (.box P) u) : u = .box P := by
-  cases h; rfl
-
-private theorem parSteps_box_eq_aux {P : DisplayedSelf.Functorial.Dilemma.PolyDesc} {t u : Term}
-    (h : ParSteps t u) : t = .box P → u = .box P := by
-  induction h with
-  | refl _ => intro ht; exact ht
-  | step h1 _ ih =>
-      intro ht; subst ht
-      exact ih (parRed_box_eq h1)
-
-private theorem not_conv_var_natTy (i : Nat) : ¬ Conv (.var i) natTy := by
-  intro h
-  obtain ⟨u, h1, h2⟩ := conv_confluence h
-  have e1 := parSteps_var_eq_aux h1 rfl
-  have e2 := parSteps_box_eq_aux h2 rfl
-  rw [e1] at e2
-  cases e2
-
-private theorem not_conv_univ_natTy (l : Nat) : ¬ Conv (.univ l) natTy := by
-  intro h
-  have heq := conv_typeHead_eq h (t₁ := .univ l) (t₂ := natTy) rfl rfl
-  cases heq
+private theorem not_conv_var_natTy (i : Nat) : ¬ Conv (.var i) natTy :=
+  fun h => conv_var_ne_typeHead h (tag := .box ppolyNat) rfl
 
 private theorem not_hasQTypeM_var0_natTy_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t T : Term}
     (h : HasQTypeM σ Γ γ t T) :
@@ -509,12 +476,9 @@ private theorem not_hasQTypeM_var0_natTy_aux {σ : Mode} {Γ : Ctx} {γ : Usage}
       simp [lookupCtx] at hlk
       subst hlk
       exact not_conv_var_natTy 1 (by simpa [rename] using hconv)
-  | cumul _ _ =>
-      intro _ _ hconv
-      exact not_conv_univ_natTy _ hconv
-  | conv _ _ hc ih =>
+  | subType _ _ hsub ih _ =>
       intro hΓ ht hconv
-      exact ih hΓ ht (hc.trans hconv)
+      exact ih hΓ ht (subType_rigid_right hsub (H := natTy) (tag := .box ppolyNat) rfl rfl hconv)
   | subUsage _ _ ih =>
       intro hΓ ht hconv
       exact ih hΓ ht hconv
@@ -630,7 +594,7 @@ theorem reject_zero_state_refinement (pf : Term) :
     HasQTypeM.eqTy HasQTypeM.boolTy_wf (hasZeroType_isPosNat (HasQTypeM.natLit_typed 0)) HasQTypeM.trueB_typed
   have hconv_ty : Conv (.eqTy boolTy (isPosNat (refineVal (refineIntro natTy (.eqTy boolTy (isPosNat (.var 0)) trueB) zeroNat pf))) trueB)
       (.eqTy boolTy (isPosNat zeroNat) trueB) :=
-    Conv.map (fun hr => ParRed.eqTy (.refl _) (ParRed.indBoxCong (.refl _) (.refl _) hr) (.refl _)) hval_conv
+    Conv.map (fun hr => ParRed.eqTy (.refl _) (ParRed.indBoxCong (.refl _) (.refl _) (.refl _) hr) (.refl _)) hval_conv
   exact no_proof_isPosNat_zero ⟨_, HasQTypeM.conv hproof hEq_wf hconv_ty⟩
 
 /-! ## 4. First-Class `DepMixin` Inside `Term`: Monoid Laws, Intrinsic Framing & Dynamic Selection -/
@@ -934,12 +898,32 @@ private theorem scopedBelow_mono_le : (t : Term) → ∀ {m n : Nat}, m ≤ n �
       exact ⟨⟨⟨⟨⟨scopedBelow_mono_le C (Nat.add_le_add_right hmn 1) h.1.1.1.1.1, scopedBelow_mono_le A hmn h.1.1.1.1.2⟩,
         scopedBelow_mono_le B hmn h.1.1.1.2⟩, scopedBelow_mono_le s hmn h.1.1.2⟩,
         scopedBelow_mono_le l (Nat.add_le_add_right hmn 1) h.1.2⟩, scopedBelow_mono_le b (Nat.add_le_add_right hmn 1) h.2⟩
-  | .box _, _, _, _, _ => rfl
-  | .roll _ a, _, _, hmn, h => scopedBelow_mono_le a hmn h
-  | .indBox _ M st s, _, _, hmn, h => by
+  | .box _ A, _, _, hmn, h => scopedBelow_mono_le A hmn h
+  | .roll _ A a, _, _, hmn, h => by
       simp only [scopedBelow, Bool.and_eq_true] at h ⊢
-      exact ⟨⟨scopedBelow_mono_le M (Nat.add_le_add_right hmn 1) h.1.1, scopedBelow_mono_le st hmn h.1.2⟩,
-        scopedBelow_mono_le s hmn h.2⟩
+      exact ⟨scopedBelow_mono_le A hmn h.1, scopedBelow_mono_le a hmn h.2⟩
+  | .indBox _ A M st s, _, _, hmn, h => by
+      simp only [scopedBelow, Bool.and_eq_true] at h ⊢
+      exact ⟨⟨⟨scopedBelow_mono_le A hmn h.1.1.1, scopedBelow_mono_le M (Nat.add_le_add_right hmn 1) h.1.1.2⟩,
+        scopedBelow_mono_le st hmn h.1.2⟩, scopedBelow_mono_le s hmn h.2⟩
+  | .nuBox _ A, _, _, hmn, h => scopedBelow_mono_le A hmn h
+  | .unfoldNu _ A S c s, _, _, hmn, h => by
+      simp only [scopedBelow, Bool.and_eq_true] at h ⊢
+      exact ⟨⟨⟨scopedBelow_mono_le A hmn h.1.1.1, scopedBelow_mono_le S hmn h.1.1.2⟩,
+        scopedBelow_mono_le c hmn h.1.2⟩, scopedBelow_mono_le s hmn h.2⟩
+  | .outNu _ A t, _, _, hmn, h => by
+      simp only [scopedBelow, Bool.and_eq_true] at h ⊢
+      exact ⟨scopedBelow_mono_le A hmn h.1, scopedBelow_mono_le t hmn h.2⟩
+  | .ibox _ _ A i, _, _, hmn, h => by
+      simp only [scopedBelow, Bool.and_eq_true] at h ⊢
+      exact ⟨scopedBelow_mono_le A hmn h.1, scopedBelow_mono_le i hmn h.2⟩
+  | .iroll _ _ A i a, _, _, hmn, h => by
+      simp only [scopedBelow, Bool.and_eq_true] at h ⊢
+      exact ⟨⟨scopedBelow_mono_le A hmn h.1.1, scopedBelow_mono_le i hmn h.1.2⟩, scopedBelow_mono_le a hmn h.2⟩
+  | .indIBox _ _ A M st i s, _, _, hmn, h => by
+      simp only [scopedBelow, Bool.and_eq_true] at h ⊢
+      exact ⟨⟨⟨⟨scopedBelow_mono_le A hmn h.1.1.1.1, scopedBelow_mono_le M (Nat.add_le_add_right hmn 2) h.1.1.1.2⟩,
+        scopedBelow_mono_le st hmn h.1.1.2⟩, scopedBelow_mono_le i hmn h.1.2⟩, scopedBelow_mono_le s hmn h.2⟩
   | .isect A B, _, _, hmn, h => by
       simp only [scopedBelow, Bool.and_eq_true] at h ⊢
       exact ⟨scopedBelow_mono_le A hmn h.1, scopedBelow_mono_le B (Nat.add_le_add_right hmn 1) h.2⟩
@@ -1029,7 +1013,7 @@ def baseRefinedObj : Term :=
       baseRefinedSuiteGen .star)
 
 theorem baseRefinedObj_typed : HasQType [] [] baseRefinedObj (OpenObj RefinedLedgerState) :=
-  checkQType_sound (fuel := 180) (convFuel := 24) rfl
+  checkQType_sound (fuel := 180) (convFuel := 24) (by decide +kernel)
 
 /-! ### 4.2 Dynamic Runtime First-Class Mixin Selection (`selectDepMixin`) + `Steps` & `HeapSemantics` -/
 
@@ -1124,7 +1108,7 @@ theorem runSelectedLedger_typed (cond : Term) (hcond : HasQType [] [] cond boolT
             (.ret (refineVal (.var 0))))))
   let runner := Term.lam .one (OpenObj St) body
   have hrunner : HasQType [] [] runner (.pi .one (OpenObj St) (.comp natTy)) :=
-    checkQType_sound (fuel := 140) (convFuel := 16) rfl
+    checkQType_sound (fuel := 140) (convFuel := 16) (by decide +kernel)
   have happ : HasQType [] [] (.app .one runner (applyDepMixin (.app .one selectDepMixin cond) St baseRefinedObj))
       (.comp natTy) := by
     simpa [Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, subst0, psubst] using

@@ -8,7 +8,7 @@ import DisplayedSelf.Core.FunctorialBox
 
 This module implements a fuel-bounded, kernel-verified bidirectional Quantitative Type Theory
 typechecker for unified `λ_GDS` over the countable cumulative universe hierarchy `U₀ : U₁ : U₂ : ⋯`,
-covering all 31 core `Term` constructors, mode-indexed resource tracking (`Mode.zero` contemplative
+covering all 40 core `Term` constructors, mode-indexed resource tracking (`Mode.zero` contemplative
 vs. `Mode.one` linear/unrestricted), join-semilattice branch/intersection usage unification,
 `ω`-scaled recursion/induction context promotion, cumulative universes, WHNF type normalization,
 and Takahashi complete-development conversion checking.
@@ -31,7 +31,7 @@ and Takahashi complete-development conversion checking.
 4. **Reflected Verification Suite (`rfl`)**:
    * One-line kernel-reflected typing proofs (`checkQType_sound rfl`) for `selfStar`, `selfTrue`,
      `indZero`, `indSucc`, `indCNat`, `polyId`, `zeroSigmaPkg`, `zeroSigmaUnpack`,
-     `dupBox polyNat`, `directBoxZeroNeOne`, and `omegaFixLoop`.
+     `dupBox ppolyNat`, `directBoxZeroNeOne`, and `omegaFixLoop`.
    * One-line kernel-reflected rejection witnesses (`= false` by `rfl`) for linear duplication,
      linear discard, linear capture inside `fixComp`, and mismatched `isectIntro` erasures.
 -/
@@ -42,7 +42,6 @@ open DisplayedSelf.Core.Grades
 open DisplayedSelf.Core
 open DisplayedSelf.Core.DependentIsect
 open DisplayedSelf.Core.FunctorialBox
-open DisplayedSelf.Functorial.Dilemma (PolyDesc polyUnit polyBool polyNat)
 
 /-! ## 1. Fast Structural Boolean Equality Helpers (Zero Proof-Term Overhead in Kernel `rfl`) -/
 
@@ -67,16 +66,17 @@ theorem gradeNeZero_sound {g : Grade} (h : gradeNeZero g = true) : g ≠ .zero :
   · cases heq
   · cases heq
 
-/-- Structural boolean equality on `PolyDesc`. -/
-def polyDescEq : PolyDesc → PolyDesc → Bool
+/-- Structural boolean equality on `PPolyDesc`. -/
+def polyDescEq : PPolyDesc → PPolyDesc → Bool
   | .void,       .void       => true
   | .unit,       .unit       => true
+  | .param,      .param      => true
   | .recVar,     .recVar     => true
   | .sum P₁ P₂,  .sum Q₁ Q₂  => polyDescEq P₁ Q₁ && polyDescEq P₂ Q₂
   | .prod P₁ P₂, .prod Q₁ Q₂ => polyDescEq P₁ Q₁ && polyDescEq P₂ Q₂
   | _,           _           => false
 
-theorem polyDescEq_sound {P Q : PolyDesc} (h : polyDescEq P Q = true) : P = Q := by
+theorem polyDescEq_sound {P Q : PPolyDesc} (h : polyDescEq P Q = true) : P = Q := by
   induction P generalizing Q <;> cases Q <;> try exact absurd h Bool.false_ne_true
   all_goals first
     | rfl
@@ -118,10 +118,21 @@ def termEq : Term → Term → Bool
   | .caseSum r₁ C₁ A₁ B₁ s₁ l₁ b₁, .caseSum r₂ C₂ A₂ B₂ s₂ l₂ b₂ =>
       gradeEq r₁ r₂ && termEq C₁ C₂ && termEq A₁ A₂ && termEq B₁ B₂ &&
       termEq s₁ s₂ && termEq l₁ l₂ && termEq b₁ b₂
-  | .box P₁, .box P₂ => polyDescEq P₁ P₂
-  | .roll P₁ a₁, .roll P₂ a₂ => polyDescEq P₁ P₂ && termEq a₁ a₂
-  | .indBox P₁ M₁ st₁ s₁, .indBox P₂ M₂ st₂ s₂ =>
-      polyDescEq P₁ P₂ && termEq M₁ M₂ && termEq st₁ st₂ && termEq s₁ s₂
+  | .box P₁ Pa₁, .box P₂ Pa₂ => polyDescEq P₁ P₂ && termEq Pa₁ Pa₂
+  | .roll P₁ Pa₁ a₁, .roll P₂ Pa₂ a₂ => polyDescEq P₁ P₂ && termEq Pa₁ Pa₂ && termEq a₁ a₂
+  | .indBox P₁ Pa₁ M₁ st₁ s₁, .indBox P₂ Pa₂ M₂ st₂ s₂ =>
+      polyDescEq P₁ P₂ && termEq Pa₁ Pa₂ && termEq M₁ M₂ && termEq st₁ st₂ && termEq s₁ s₂
+  | .nuBox P₁ Pa₁, .nuBox P₂ Pa₂ => polyDescEq P₁ P₂ && termEq Pa₁ Pa₂
+  | .unfoldNu P₁ Pa₁ S₁ c₁ s₁, .unfoldNu P₂ Pa₂ S₂ c₂ s₂ =>
+      polyDescEq P₁ P₂ && termEq Pa₁ Pa₂ && termEq S₁ S₂ && termEq c₁ c₂ && termEq s₁ s₂
+  | .outNu P₁ Pa₁ t₁, .outNu P₂ Pa₂ t₂ => polyDescEq P₁ P₂ && termEq Pa₁ Pa₂ && termEq t₁ t₂
+  | .ibox I₁ D₁ Pa₁ i₁, .ibox I₂ D₂ Pa₂ i₂ =>
+      polyDescEq I₁ I₂ && decide (D₁ = D₂) && termEq Pa₁ Pa₂ && termEq i₁ i₂
+  | .iroll I₁ D₁ Pa₁ i₁ a₁, .iroll I₂ D₂ Pa₂ i₂ a₂ =>
+      polyDescEq I₁ I₂ && decide (D₁ = D₂) && termEq Pa₁ Pa₂ && termEq i₁ i₂ && termEq a₁ a₂
+  | .indIBox I₁ D₁ Pa₁ M₁ st₁ i₁ s₁, .indIBox I₂ D₂ Pa₂ M₂ st₂ i₂ s₂ =>
+      polyDescEq I₁ I₂ && decide (D₁ = D₂) && termEq Pa₁ Pa₂ && termEq M₁ M₂ &&
+      termEq st₁ st₂ && termEq i₁ i₂ && termEq s₁ s₂
   | .isect A₁ B₁, .isect A₂ B₂ => termEq A₁ A₂ && termEq B₁ B₂
   | .isectIntro A₁ B₁ w₁ p₁, .isectIntro A₂ B₂ w₂ p₂ =>
       termEq A₁ A₂ && termEq B₁ B₂ && termEq w₁ w₂ && termEq p₁ p₂
@@ -145,6 +156,7 @@ theorem termEq_sound {t₁ t₂ : Term} (h : termEq t₁ t₂ = true) : t₁ = t
           | exact Nat.eq_of_beq_eq_true ‹_›
           | exact gradeEq_sound ‹_›
           | exact polyDescEq_sound ‹_›
+          | exact of_decide_eq_true ‹_›
           | solve_by_elim)
 
 /-- Structural boolean equality on `Usage`. -/
@@ -173,6 +185,54 @@ def convCheck (fuel : Nat) (A B : Term) : Bool :=
 theorem convCheck_sound {fuel : Nat} {A B : Term}
     (h : convCheck fuel A B = true) : Conv A B :=
   conv_of_cdIter (termEq_sound h)
+
+/-- Structural cumulative subtype test, exact on `ParRed`-normal forms: universe levels are
+compared by `≤`, `Π` codomains, `Comp` payloads and `Eq` ambient types covariantly, and every
+other position by syntactic equality. -/
+def subTypeNf : Term → Term → Bool
+  | .univ l₁, .univ l₂ => Nat.ble l₁ l₂
+  | .pi q₁ A₁ B₁, .pi q₂ A₂ B₂ => gradeEq q₁ q₂ && termEq A₁ A₂ && subTypeNf B₁ B₂
+  | .comp A, .comp B => subTypeNf A B
+  | .eqTy A x₁ y₁, .eqTy B x₂ y₂ => subTypeNf A B && termEq x₁ x₂ && termEq y₁ y₂
+  | A, B => termEq A B
+
+theorem subTypeNf_sound {A B : Term} (h : subTypeNf A B = true) : SubType A B := by
+  fun_induction subTypeNf A B with
+  | case1 l₁ l₂ => exact SubType.univ (Nat.le_of_ble_eq_true h)
+  | case2 q₁ A₁ B₁ q₂ A₂ B₂ ih =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨hq, hA⟩, hB⟩ := h
+    cases gradeEq_sound hq
+    cases termEq_sound hA
+    exact SubType.pi (Conv.refl _) (ih hB)
+  | case3 A B ih => exact SubType.comp (ih h)
+  | case4 A x₁ y₁ B x₂ y₂ ih =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨hA, hx⟩, hy⟩ := h
+    cases termEq_sound hx
+    cases termEq_sound hy
+    exact SubType.eqTy (ih hA) (Conv.refl _) (Conv.refl _)
+  | case5 A B _ _ _ _ =>
+    cases termEq_sound h
+    exact SubType.refl _
+
+/-- Fuel-bounded subtype check: `subTypeNf` on the iterated complete developments. -/
+def subTypeCheck (fuel : Nat) (A B : Term) : Bool :=
+  subTypeNf (cdIter fuel A) (cdIter fuel B)
+
+theorem subTypeCheck_sound {fuel : Nat} {A B : Term}
+    (h : subTypeCheck fuel A B = true) : SubType A B :=
+  SubType.trans (SubType.conv (parSteps_to_conv (parSteps_cdIter fuel A)))
+    (SubType.trans (subTypeNf_sound h)
+      (SubType.conv (parSteps_to_conv (parSteps_cdIter fuel B)).symm))
+
+/-- Fuel-bounded erased conversion check via iterated erased complete development. -/
+def rConvCheck (fuel : Nat) (r₁ r₂ : RTerm) : Bool :=
+  decide (rCdIter fuel r₁ = rCdIter fuel r₂)
+
+theorem rConvCheck_sound {fuel : Nat} {r₁ r₂ : RTerm}
+    (h : rConvCheck fuel r₁ r₂ = true) : RConv r₁ r₂ :=
+  rConv_of_rCdIter (of_decide_eq_true h)
 
 /-- Fuel-bounded weak head normal form reducer (`pureRunSteps`) for normalizing types to head forms. -/
 def whnfCheck (fuel : Nat) (t : Term) : Term :=
@@ -430,12 +490,38 @@ def unshiftAt (c : Nat) : Term → Option Term
       | some C', some A', some B', some s', some l', some b' =>
           some (.caseSum r C' A' B' s' l' b')
       | _, _, _, _, _, _ => none
-  | .box P => some (.box P)
-  | .roll P a => (unshiftAt c a).map (Term.roll P)
-  | .indBox P M st s =>
-      match unshiftAt (c + 1) M, unshiftAt c st, unshiftAt c s with
-      | some M', some st', some s' => some (.indBox P M' st' s')
+  | .box P Pa => (unshiftAt c Pa).map (Term.box P)
+  | .roll P Pa a =>
+      match unshiftAt c Pa, unshiftAt c a with
+      | some Pa', some a' => some (.roll P Pa' a')
+      | _, _ => none
+  | .indBox P Pa M st s =>
+      match unshiftAt c Pa, unshiftAt (c + 1) M, unshiftAt c st, unshiftAt c s with
+      | some Pa', some M', some st', some s' => some (.indBox P Pa' M' st' s')
+      | _, _, _, _ => none
+  | .nuBox P Pa => (unshiftAt c Pa).map (Term.nuBox P)
+  | .unfoldNu P Pa S co s =>
+      match unshiftAt c Pa, unshiftAt c S, unshiftAt c co, unshiftAt c s with
+      | some Pa', some S', some co', some s' => some (.unfoldNu P Pa' S' co' s')
+      | _, _, _, _ => none
+  | .outNu P Pa t =>
+      match unshiftAt c Pa, unshiftAt c t with
+      | some Pa', some t' => some (.outNu P Pa' t')
+      | _, _ => none
+  | .ibox I D Pa idx =>
+      match unshiftAt c Pa, unshiftAt c idx with
+      | some Pa', some idx' => some (.ibox I D Pa' idx')
+      | _, _ => none
+  | .iroll I D Pa idx arg =>
+      match unshiftAt c Pa, unshiftAt c idx, unshiftAt c arg with
+      | some Pa', some idx', some arg' => some (.iroll I D Pa' idx' arg')
       | _, _, _ => none
+  | .indIBox I D Pa M st idx s =>
+      match unshiftAt c Pa, unshiftAt (c + 2) M, unshiftAt c st, unshiftAt c idx,
+            unshiftAt c s with
+      | some Pa', some M', some st', some idx', some s' =>
+          some (.indIBox I D Pa' M' st' idx' s')
+      | _, _, _, _, _ => none
   | .isect A B =>
       match unshiftAt c A, unshiftAt (c + 1) B with
       | some A', some B' => some (.isect A' B')
@@ -521,7 +607,7 @@ def checkUnivWith (ops : CheckerOps) (convFuel : Nat) (Γ : Ctx) (A : Term) : Op
       | _ => none
   | none => none
 
-/-- Single structural fuel step of algorithmic QTT type inference across all 31 `Term` formers. -/
+/-- Single structural fuel step of algorithmic QTT type inference across all 40 `Term` formers. -/
 def inferStep (ops : CheckerOps) (convFuel : Nat) (σ : Mode) (Γ : Ctx) :
     Term → Option (Usage × Term)
   | .var i =>
@@ -674,20 +760,67 @@ def inferStep (ops : CheckerOps) (convFuel : Nat) (σ : Mode) (Γ : Ctx) :
             | _, _, _, _ => none
         | _, _ => none
       else none
-  | .box _ =>
-      some (zeroVec Γ.length, .univ 0)
-  | .roll P arg =>
-      match ops.check σ Γ arg (interpPoly P (.box P)) with
-      | some γ => some (γ, .box P)
+  | .box _ Pa =>
+      match checkUnivWith ops convFuel Γ Pa with
+      | some l => some (zeroVec Γ.length, .univ l)
       | none => none
-  | .indBox P M step scrut =>
-      match checkUnivWith ops convFuel (.box P :: Γ) M,
-            ops.check σ Γ step (indBoxStepTy P M),
-            ops.check σ Γ scrut (.box P) with
-      | some _, some γ_s, some γ_n =>
+  | .roll P Pa arg =>
+      match checkUnivWith ops convFuel Γ Pa,
+            ops.check σ Γ arg (interpPoly P Pa (.box P Pa)) with
+      | some _, some γ => some (γ, .box P Pa)
+      | _, _ => none
+  | .indBox P Pa M step scrut =>
+      match checkUnivWith ops convFuel Γ Pa,
+            checkUnivWith ops convFuel (.box P Pa :: Γ) M,
+            ops.check σ Γ step (indBoxStepTy P Pa M),
+            ops.check σ Γ scrut (.box P Pa) with
+      | some _, some _, some γ_s, some γ_n =>
           let γ_om := scaleVec (Grade.mul σ.toGrade .omega) γ_s
           some (addVec γ_om γ_n, subst0 scrut M)
-      | _, _, _ => none
+      | _, _, _, _ => none
+  | .nuBox _ Pa =>
+      match checkUnivWith ops convFuel Γ Pa with
+      | some l => some (zeroVec Γ.length, .univ l)
+      | none => none
+  | .unfoldNu P Pa S coalg seed =>
+      match checkUnivWith ops convFuel Γ Pa,
+            checkUnivWith ops convFuel Γ S,
+            ops.check σ Γ coalg (.pi .one S (rename (· + 1) (interpPoly P Pa S))),
+            ops.check σ Γ seed S with
+      | some _, some _, some γ_c, some γ_s =>
+          some (addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_c) γ_s, .nuBox P Pa)
+      | _, _, _, _ => none
+  | .outNu P Pa t =>
+      match checkUnivWith ops convFuel Γ Pa, ops.check σ Γ t (.nuBox P Pa) with
+      | some _, some γ => some (γ, interpPoly P Pa (.nuBox P Pa))
+      | _, _ => none
+  | .ibox I D Pa idx =>
+      if wfIPolyDesc I [I] D then
+        match checkUnivWith ops convFuel Γ Pa, ops.check .zero Γ idx (.box I .unitTy) with
+        | some l, some _ => some (zeroVec Γ.length, .univ l)
+        | _, _ => none
+      else none
+  | .iroll I D Pa idx arg =>
+      if wfIPolyDesc I [I] D then
+        match checkUnivWith ops convFuel Γ Pa,
+              ops.check .zero Γ idx (.box I .unitTy),
+              ops.check σ Γ arg (interpIPoly I D D Pa [idx]) with
+        | some _, some _, some γ => some (γ, .ibox I D Pa idx)
+        | _, _, _ => none
+      else none
+  | .indIBox I D Pa M step idx scrut =>
+      if wfIPolyDesc I [I] D then
+        match checkUnivWith ops convFuel Γ Pa,
+              checkUnivWith ops convFuel
+                (.ibox I D (rename (· + 1) Pa) (.var 0) :: .box I .unitTy :: Γ) M,
+              ops.check σ Γ step (indIBoxStepTy I D Pa M),
+              ops.check .zero Γ idx (.box I .unitTy),
+              ops.check σ Γ scrut (.ibox I D Pa idx) with
+        | some _, some _, some γ_s, some _, some γ_n =>
+            let γ_om := scaleVec (Grade.mul σ.toGrade .omega) γ_s
+            some (addVec γ_om γ_n, subst2 idx scrut M)
+        | _, _, _, _, _ => none
+      else none
   | .isect A B =>
       match checkUnivWith ops convFuel Γ A with
       | some l₁ =>
@@ -696,7 +829,7 @@ def inferStep (ops : CheckerOps) (convFuel : Nat) (σ : Mode) (Γ : Ctx) :
           | none => none
       | none => none
   | .isectIntro A B w p =>
-      if decide (erase w = erase p) then
+      if rConvCheck convFuel (erase w) (erase p) then
         match checkUnivWith ops convFuel Γ A with
         | some _ =>
             match checkUnivWith ops convFuel (A :: Γ) B,
@@ -743,7 +876,7 @@ def inferStep (ops : CheckerOps) (convFuel : Nat) (σ : Mode) (Γ : Ctx) :
                     if subGradeMBool σ g_k q_eff then
                       match whnfCheck convFuel T_k with
                       | .comp B_sh =>
-                          match unshiftAt 0 B_sh with
+                          match unshiftAt 0 (cdIter convFuel B_sh) with
                           | some B =>
                               match checkUnivWith ops convFuel Γ B with
                               | some _ =>
@@ -766,76 +899,68 @@ def inferStep (ops : CheckerOps) (convFuel : Nat) (σ : Mode) (Γ : Ctx) :
           else none
       | _, _ => none
 
-/-- Fallback from checking `t : Target` to inference + syntactic/cumulative/conversion matching. -/
+/-- Fallback from checking `t : Target` to inference followed by the cumulative subtype check.
+`Target` is presupposed to be a valid type. -/
 def inferAndConvert (ops : CheckerOps) (convFuel : Nat) (σ : Mode) (Γ : Ctx)
     (t Target : Term) : Option Usage :=
   match ops.infer σ Γ t with
   | some (γ, T) =>
-      if termEq T Target then
-        some γ
-      else
-        match T, Target with
-        | .univ l₁, .univ l₂ =>
-            if Nat.ble l₁ l₂ then some γ else none
-        | _, _ =>
-            match whnfCheck convFuel T, whnfCheck convFuel Target with
-            | .univ l₁, .univ l₂ =>
-                if Nat.ble l₁ l₂ then
-                  match checkUnivWith ops convFuel Γ Target with
-                  | some _ => some γ
-                  | none => none
-                else none
-            | _, _ =>
-                if convCheck convFuel T Target then
-                  match checkUnivWith ops convFuel Γ Target with
-                  | some _ => some γ
-                  | none => none
-                else none
+      if termEq T Target || subTypeCheck convFuel T Target then some γ else none
   | none => none
 
-/-- Single structural fuel step of bidirectional QTT type checking. -/
+/-- Single structural fuel step of bidirectional QTT type checking against a valid type `Target`,
+head-normalized before it is matched against the introduction form `t`. -/
 def checkStep (ops : CheckerOps) (convFuel : Nat) (σ : Mode) (Γ : Ctx)
     (t Target : Term) : Option Usage :=
-  match t, Target with
-  | .lam q A body, .pi q' Dom Cod =>
-      if gradeEq q' q && termEq A Dom then
-        match checkUnivWith ops convFuel Γ A with
-        | some _ =>
-            match ops.check σ (A :: Γ) body Cod with
-            | some (g :: γ) =>
-                if subGradeMBool σ g (Grade.mul σ.toGrade q) then some γ else none
-            | _ => none
-        | none => none
-      else
-        inferAndConvert ops convFuel σ Γ (.lam q A body) (.pi q' Dom Cod)
-  | .refl x, .eqTy A lhs rhs =>
-      if termEq x lhs && termEq x rhs then
-        match checkUnivWith ops convFuel Γ A, ops.check .zero Γ x A with
-        | some _, some _ => some (zeroVec Γ.length)
-        | _, _ => none
-      else
-        inferAndConvert ops convFuel σ Γ (.refl x) (.eqTy A lhs rhs)
-  | .ret e, .comp A =>
-      match checkUnivWith ops convFuel Γ A, ops.check σ Γ e A with
-      | some _, some γ => some γ
-      | _, _ => none
-  | .bindComp q m k, .comp B =>
-      if gradeNeZero q then
-        match checkUnivWith ops convFuel Γ B, ops.infer σ Γ m with
-        | some _, some (γ_m, T_m) =>
-            match whnfCheck convFuel T_m with
-            | .comp A =>
-                match ops.check σ (A :: Γ) k (.comp (rename (· + 1) B)) with
-                | some (g_k :: γ_k) =>
-                    let q_eff := Grade.mul σ.toGrade q
-                    if subGradeMBool σ g_k q_eff then
-                      some (addVec (scaleVec q_eff γ_m) γ_k)
-                    else none
+  match t with
+  | .lam q A body =>
+      match whnfCheck convFuel Target with
+      | .pi q' Dom Cod =>
+          if gradeEq q' q && convCheck convFuel A Dom then
+            match checkUnivWith ops convFuel Γ A with
+            | some _ =>
+                match ops.check σ (A :: Γ) body Cod with
+                | some (g :: γ) =>
+                    if subGradeMBool σ g (Grade.mul σ.toGrade q) then some γ else none
                 | _ => none
-            | _ => none
-        | _, _ => none
-      else none
-  | _, _ =>
+            | none => none
+          else
+            inferAndConvert ops convFuel σ Γ (.lam q A body) Target
+      | _ => inferAndConvert ops convFuel σ Γ (.lam q A body) Target
+  | .refl x =>
+      match whnfCheck convFuel Target with
+      | .eqTy A lhs rhs =>
+          if convCheck convFuel x lhs && convCheck convFuel x rhs then
+            match ops.check .zero Γ x A with
+            | some _ => some (zeroVec Γ.length)
+            | none => none
+          else
+            inferAndConvert ops convFuel σ Γ (.refl x) Target
+      | _ => inferAndConvert ops convFuel σ Γ (.refl x) Target
+  | .ret e =>
+      match whnfCheck convFuel Target with
+      | .comp A => ops.check σ Γ e A
+      | _ => inferAndConvert ops convFuel σ Γ (.ret e) Target
+  | .bindComp q m k =>
+      match whnfCheck convFuel Target with
+      | .comp B =>
+          if gradeNeZero q then
+            match ops.infer σ Γ m with
+            | some (γ_m, T_m) =>
+                match whnfCheck convFuel T_m with
+                | .comp A =>
+                    match ops.check σ (A :: Γ) k (.comp (rename (· + 1) B)) with
+                    | some (g_k :: γ_k) =>
+                        let q_eff := Grade.mul σ.toGrade q
+                        if subGradeMBool σ g_k q_eff then
+                          some (addVec (scaleVec q_eff γ_m) γ_k)
+                        else none
+                    | _ => none
+                | _ => none
+            | none => none
+          else none
+      | _ => inferAndConvert ops convFuel σ Γ (.bindComp q m k) Target
+  | _ =>
       inferAndConvert ops convFuel σ Γ t Target
 
 /-- Primitive `Nat`-recursive bidirectional QTT checker engine (free of `WellFounded.fix`). -/
@@ -858,7 +983,11 @@ def inferTypeM (fuel convFuel : Nat) (σ : Mode) (Γ : Ctx) (t : Term) : Option 
 /-- Fuel-bounded algorithmic bidirectional QTT type checking (`Γ ; γ ⊢^σ t ⇐ A`). -/
 def checkTypeM (fuel convFuel : Nat) (σ : Mode) (Γ : Ctx) (t A : Term) : Option Usage :=
   let ops := checkerAt fuel convFuel
-  if checkWfCtxWith ops convFuel Γ then ops.check σ Γ t A else none
+  if checkWfCtxWith ops convFuel Γ then
+    match checkUnivWith ops convFuel Γ A with
+    | some _ => ops.check σ Γ t A
+    | none => none
+  else none
 
 /-- Fuel-bounded universe check (`0 • Γ ⊢^0 A : U_l`, returning `some l`). -/
 def checkTypeOfUniv (fuel convFuel : Nat) (Γ : Ctx) (A : Term) : Option Nat :=
@@ -877,12 +1006,139 @@ def checkZeroType (fuel convFuel : Nat) (Γ : Ctx) (t A : Term) : Bool :=
 
 /-! ## 5. Machine-Checked Soundness Theorems -/
 
-/-- Soundness predicate for a `CheckerOps` table under well-formed contexts `WfCtx`. -/
+/-! ### Validity of the types the checker checks against -/
+
+theorem eqTy_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {A x y T : Term}
+    (h : HasQTypeM σ Γ γ (.eqTy A x y) T) :
+    ∃ l : Nat, HasZeroType Γ A (.univ l) ∧ HasZeroType Γ x A ∧ HasZeroType Γ y A := by
+  generalize ht : Term.eqTy A x y = tm at h
+  induction h with
+  | @eqTy _ _ _ _ _ l hA hx hy =>
+    injection ht with hAeq hxeq hyeq
+    subst hAeq; subst hxeq; subst hyeq
+    exact ⟨l, hA, hx, hy⟩
+  | subUsage _ _ ih => exact ih ht
+  | subType _ _ _ ih _ => exact ih ht
+  | _ => cases ht
+
+/-- A type valid over a binder of type `Dom` stays valid over a convertible binder type `A`. -/
+theorem ctxConv_type {Γ : Ctx} {A Dom Cod : Term} {l l₁ l₂ : Nat}
+    (hCod : HasZeroType (Dom :: Γ) Cod (.univ l)) (hA : HasZeroType Γ A (.univ l₁))
+    (hDom : HasZeroType Γ Dom (.univ l₂)) (hc : Conv A Dom) :
+    HasZeroType (A :: Γ) Cod (.univ l) := by
+  have hw : HasZeroType (rename (· + 1) Dom :: A :: Γ) (rename (liftRen (· + 1)) Cod) (.univ l) :=
+    hasQTypeM_weaken_under1 (W := A) (q := .zero) (γ := zeroVec Γ.length) hCod
+  have hv : HasZeroType (A :: Γ) (.var 0) (rename (· + 1) Dom) :=
+    HasQTypeM.conv (HasZeroType.varAt rfl rfl (hasQTypeM_weaken0 hA)) (hasQTypeM_weaken0 hDom)
+      (hc.rename _)
+  have h := qtt_subst0_zero hw hv
+  have hid : subst0 (.var 0) (rename (liftRen (· + 1)) Cod) = Cod := by
+    rw [subst0, psubst_rename]
+    have hσ : ∀ i, consSub (Term.var 0) varSub (liftRen (· + 1) i) = varSub i :=
+      fun i => by cases i <;> rfl
+    exact (psubst_ext Cod hσ).trans (psubst_varSub Cod)
+  rwa [hid] at h
+
+theorem pairMotive_wf {Γ : Ctx} {q : Grade} {A B C : Term} {l₁ l₂ l : Nat}
+    (hA : HasZeroType Γ A (.univ l₁)) (hB : HasZeroType (A :: Γ) B (.univ l₂))
+    (hC : HasZeroType (.sigma q A B :: Γ) C (.univ l)) :
+    HasZeroType (B :: A :: Γ) (pairMotive q A B C) (.univ l) := by
+  have hw : HasZeroType (rename (· + 2) (.sigma q A B) :: B :: A :: Γ)
+      (rename (liftRen (· + 2)) C) (.univ l) :=
+    hasQTypeM_weaken_under1_prefix (q := .zero) (γ := zeroVec Γ.length) [B, A] hC
+  have hA' : HasZeroType (B :: A :: Γ) (rename (· + 2) A) (.univ l₁) :=
+    hasQTypeM_weaken_prefix [B, A] hA
+  have hB' : HasZeroType (rename (· + 2) A :: B :: A :: Γ) (rename (liftRen (· + 2)) B)
+      (.univ l₂) :=
+    hasQTypeM_weaken_under1_prefix (q := .zero) (γ := zeroVec Γ.length) [B, A] hB
+  have h1 : HasZeroType (B :: A :: Γ) (.var 1) (rename (· + 2) A) :=
+    HasZeroType.varAt rfl rfl hA'
+  have hBw : HasZeroType (B :: A :: Γ) (rename (· + 1) B) (.univ l₂) := hasQTypeM_weaken0 hB
+  have heq : rename (· + 1) B = subst0 (.var 1) (rename (liftRen (· + 2)) B) := by
+    rw [subst0, psubst_rename, rename_eq_psubst]
+    exact psubst_ext B (fun | 0 => rfl | _ + 1 => rfl)
+  have h0 : HasZeroType (B :: A :: Γ) (.var 0) (subst0 (.var 1) (rename (liftRen (· + 2)) B)) :=
+    HasZeroType.varAt rfl heq (heq ▸ hBw)
+  have hp : HasZeroType (B :: A :: Γ)
+      (.pair q (rename (· + 2) A) (rename (liftRen (· + 2)) B) (.var 1) (.var 0))
+      (rename (· + 2) (.sigma q A B)) := by
+    have := HasQTypeM.pair (σ := .zero) (q := q) hA' hB' h1 h0
+    simpa only [HasZeroType, Mode.toGrade, Grade.zero_mul, scaleVec_zero, zeroVec_length,
+      addVec_zeroVec, rename] using this
+  have h := qtt_subst0_zero hw hp
+  have hid : subst0 (.pair q (rename (· + 2) A) (rename (liftRen (· + 2)) B) (.var 1) (.var 0))
+      (rename (liftRen (· + 2)) C) = pairMotive q A B C := by
+    rw [subst0, psubst_rename]
+    exact psubst_ext C (fun | 0 => rfl | _ + 1 => rfl)
+  rwa [hid] at h
+
+theorem inlMotive_wf {Γ : Ctx} {A B C : Term} {l₁ l₂ l : Nat}
+    (hA : HasZeroType Γ A (.univ l₁)) (hB : HasZeroType Γ B (.univ l₂))
+    (hC : HasZeroType (.sumTy A B :: Γ) C (.univ l)) :
+    HasZeroType (A :: Γ) (inlMotive A B C) (.univ l) := by
+  have hw : HasZeroType (rename (· + 1) (.sumTy A B) :: A :: Γ)
+      (rename (liftRen (· + 1)) C) (.univ l) :=
+    hasQTypeM_weaken_under1 (W := A) (q := .zero) (γ := zeroVec Γ.length) hC
+  have hp : HasZeroType (A :: Γ) (.inl (rename (· + 1) A) (rename (· + 1) B) (.var 0))
+      (rename (· + 1) (.sumTy A B)) :=
+    HasQTypeM.inl (hasQTypeM_weaken0 hA) (hasQTypeM_weaken0 hB)
+      (HasZeroType.varAt rfl rfl (hasQTypeM_weaken0 hA))
+  have h := qtt_subst0_zero hw hp
+  have hid : subst0 (.inl (rename (· + 1) A) (rename (· + 1) B) (.var 0))
+      (rename (liftRen (· + 1)) C) = inlMotive A B C := by
+    rw [subst0, psubst_rename]
+    exact psubst_ext C (fun | 0 => rfl | _ + 1 => rfl)
+  rwa [hid] at h
+
+theorem inrMotive_wf {Γ : Ctx} {A B C : Term} {l₁ l₂ l : Nat}
+    (hA : HasZeroType Γ A (.univ l₁)) (hB : HasZeroType Γ B (.univ l₂))
+    (hC : HasZeroType (.sumTy A B :: Γ) C (.univ l)) :
+    HasZeroType (B :: Γ) (inrMotive A B C) (.univ l) := by
+  have hw : HasZeroType (rename (· + 1) (.sumTy A B) :: B :: Γ)
+      (rename (liftRen (· + 1)) C) (.univ l) :=
+    hasQTypeM_weaken_under1 (W := B) (q := .zero) (γ := zeroVec Γ.length) hC
+  have hp : HasZeroType (B :: Γ) (.inr (rename (· + 1) A) (rename (· + 1) B) (.var 0))
+      (rename (· + 1) (.sumTy A B)) :=
+    HasQTypeM.inr (hasQTypeM_weaken0 hA) (hasQTypeM_weaken0 hB)
+      (HasZeroType.varAt rfl rfl (hasQTypeM_weaken0 hB))
+  have h := qtt_subst0_zero hw hp
+  have hid : subst0 (.inr (rename (· + 1) A) (rename (· + 1) B) (.var 0))
+      (rename (liftRen (· + 1)) C) = inrMotive A B C := by
+    rw [subst0, psubst_rename]
+    exact psubst_ext C (fun | 0 => rfl | _ + 1 => rfl)
+  rwa [hid] at h
+
+/-- Index types `box I Unit` are valid. -/
+theorem boxUnit_wf {Γ : Ctx} {I : PPolyDesc} : HasZeroType Γ (.box I .unitTy) (.univ 0) :=
+  HasQTypeM.box HasQTypeM.unitTy
+
+/-- The generic indexed family `ibox I D Pa (var 0)` over a fresh index variable is valid. -/
+theorem iboxVar_wf {Γ : Ctx} {I : PPolyDesc} {D : IPolyDesc} {Pa : Term} {l : Nat}
+    (hwf : wfIPolyDesc I [I] D = true) (hPa : HasZeroType Γ Pa (.univ l)) :
+    HasZeroType (.box I .unitTy :: Γ) (.ibox I D (rename (· + 1) Pa) (.var 0)) (.univ l) :=
+  HasQTypeM.ibox hwf (hasQTypeM_weaken0 hPa) (HasZeroType.varAt rfl rfl boxUnit_wf)
+
+/-- The coalgebra type `S ⊸ F_P(Pa, S)` of `unfoldNu` is valid. -/
+theorem unfoldCoalgTy_wf {Γ : Ctx} (P : PPolyDesc) {Pa S : Term} {lp l : Nat}
+    (hPa : HasZeroType Γ Pa (.univ lp)) (hS : HasZeroType Γ S (.univ l)) :
+    HasZeroType Γ (.pi .one S (rename (· + 1) (interpPoly P Pa S)))
+      (.univ (uMax l (uMax lp l))) :=
+  HasQTypeM.pi hS (hasQTypeM_weaken0 (interpPoly_wf_level P
+    (HasQTypeM.cumul_le (Nat.le_max_left lp l) hPa)
+    (HasQTypeM.cumul_le (Nat.le_max_right lp l) hS)))
+
+/-- The head normal form of a valid type is a valid type at the same level. -/
+theorem hasZeroType_whnfCheck (fuel : Nat) {Γ : Ctx} {T : Term} {l : Nat}
+    (hT : HasZeroType Γ T (.univ l)) : HasZeroType Γ (whnfCheck fuel T) (.univ l) :=
+  subject_reductionM_steps hT (whnfCheck_steps fuel T)
+
+/-- Soundness predicate for a `CheckerOps` table under well-formed contexts `WfCtx`. Checking
+presupposes that the type checked against is valid. -/
 def OpsSound (ops : CheckerOps) : Prop :=
   (∀ {σ : Mode} {Γ : Ctx} {t : Term} {γ : Usage} {A : Term},
     WfCtx Γ → ops.infer σ Γ t = some (γ, A) → HasQTypeM σ Γ γ t A) ∧
-  (∀ {σ : Mode} {Γ : Ctx} {t A : Term} {γ : Usage},
-    WfCtx Γ → ops.check σ Γ t A = some γ → HasQTypeM σ Γ γ t A)
+  (∀ {σ : Mode} {Γ : Ctx} {t A : Term} {γ : Usage} {l : Nat},
+    WfCtx Γ → HasZeroType Γ A (.univ l) → ops.check σ Γ t A = some γ → HasQTypeM σ Γ γ t A)
 
 /-- Repeatedly splits `match`/`if` guards in `h : ... = some _`, closing every `none = some _`
 branch immediately and unpacking `some (a, b) = some (γ, Out)` or `some a = some γ`. -/
@@ -894,7 +1150,7 @@ local macro "unroll_some" h:ident : tactic =>
     try (simp only [Option.some.injEq, Prod.mk.injEq] at $h:ident)
     try (cases $h:ident; try subst_vars)))
 
-private theorem checkUnivWith_sound {ops : CheckerOps} (hops : OpsSound ops) {convFuel : Nat}
+theorem checkUnivWith_sound {ops : CheckerOps} (hops : OpsSound ops) {convFuel : Nat}
     {Γ : Ctx} {A : Term} {l : Nat}
     (hΓ : WfCtx Γ) (hu : checkUnivWith ops convFuel Γ A = some l) :
     HasZeroType Γ A (.univ l) := by
@@ -905,13 +1161,13 @@ private theorem checkUnivWith_sound {ops : CheckerOps} (hops : OpsSound ops) {co
   rwa [zero_mode_usage hA₀] at hA₀
 
 private theorem zero_checked {ops : CheckerOps} (hops : OpsSound ops)
-    {Γ : Ctx} {t A : Term} {γ : Usage}
-    (hΓ : WfCtx Γ) (hc : ops.check .zero Γ t A = some γ) :
+    {Γ : Ctx} {t A : Term} {γ : Usage} {l : Nat}
+    (hΓ : WfCtx Γ) (hA : HasZeroType Γ A (.univ l)) (hc : ops.check .zero Γ t A = some γ) :
     HasZeroType Γ t A := by
-  have ht := hops.2 hΓ hc
+  have ht := hops.2 hΓ hA hc
   rwa [zero_mode_usage ht] at ht
 
-private theorem inferStep_sound {ops : CheckerOps} (hops : OpsSound ops) (convFuel : Nat)
+theorem inferStep_sound {ops : CheckerOps} (hops : OpsSound ops) (convFuel : Nat)
     {σ : Mode} {Γ : Ctx} {t : Term} {γ : Usage} {Out : Term}
     (hΓ : WfCtx Γ) (h : inferStep ops convFuel σ Γ t = some (γ, Out)) :
     HasQTypeM σ Γ γ t Out := by
@@ -937,7 +1193,9 @@ private theorem inferStep_sound {ops : CheckerOps} (hops : OpsSound ops) (convFu
     have hf := hasQTypeM_whnfCheck convFuel (hops.1 hΓ ‹_›)
     have hq := gradeEq_sound ‹gradeEq _ q = true›
     rw [‹whnfCheck convFuel _ = .pi _ _ _›, hq] at hf
-    exact HasQTypeM.app hf (hops.2 hΓ ‹_›)
+    obtain ⟨_, hPi⟩ := qtt_type_regularity hf
+    obtain ⟨_, _, hA, _⟩ := pi_type_inv hPi
+    exact HasQTypeM.app hf (hops.2 hΓ hA ‹_›)
   | sigma q A B =>
     dsimp only [inferStep] at h; unroll_some h
     have hA := checkUnivWith_sound hops hΓ ‹_›
@@ -946,7 +1204,9 @@ private theorem inferStep_sound {ops : CheckerOps} (hops : OpsSound ops) (convFu
     dsimp only [inferStep] at h; unroll_some h
     have hA := checkUnivWith_sound hops hΓ ‹_›
     have hB := checkUnivWith_sound hops (.cons hΓ hA) ‹_›
-    exact HasQTypeM.pair hA hB (hops.2 hΓ ‹_›) (hops.2 hΓ ‹_›)
+    have ha := hops.2 hΓ hA ‹ops.check _ Γ a A = some _›
+    exact HasQTypeM.pair hA hB ha
+      (hops.2 hΓ (qtt_type_subst_zero hB ha) ‹ops.check σ Γ b _ = some _›)
   | letPair q r C scrut body =>
     dsimp only [inferStep] at h; unroll_some h
     have hs := hasQTypeM_whnfCheck convFuel (hops.1 hΓ ‹_›)
@@ -955,14 +1215,16 @@ private theorem inferStep_sound {ops : CheckerOps} (hops : OpsSound ops) (convFu
     obtain ⟨_, hSig⟩ := qtt_type_regularity hs
     obtain ⟨_, _, hA, hB⟩ := sigma_type_inv hSig
     have hC := checkUnivWith_sound hops (.cons hΓ (.sigma hA hB)) ‹_›
-    have hbody := hops.2 (.cons (.cons hΓ hA) hB) ‹_›
+    have hbody := hops.2 (.cons (.cons hΓ hA) hB) (pairMotive_wf hA hB hC) ‹_›
     have hgb_ga := Bool.and_eq_true _ _ |>.mp ‹(_ && _) = true›
     exact HasQTypeM.letPair (gradeNeZero_sound ‹_›) hA hB hC hs
       (HasQTypeM.subUsageM hbody (cons_subUsageM hgb_ga.1 (cons_subUsageM hgb_ga.2 (SubUsageM.refl σ _))))
   | eqTy A x y =>
     dsimp only [inferStep] at h; unroll_some h
-    exact HasQTypeM.eqTy (checkUnivWith_sound hops hΓ ‹_›)
-      (zero_checked hops hΓ ‹_›) (zero_checked hops hΓ ‹_›)
+    have hA := checkUnivWith_sound hops hΓ ‹_›
+    exact HasQTypeM.eqTy hA
+      (zero_checked hops hΓ hA ‹ops.check .zero Γ x A = some _›)
+      (zero_checked hops hΓ hA ‹ops.check .zero Γ y A = some _›)
   | refl x =>
     dsimp only [inferStep] at h; unroll_some h
     have hx₀ := hops.1 hΓ ‹_›
@@ -973,32 +1235,41 @@ private theorem inferStep_sound {ops : CheckerOps} (hops : OpsSound ops) (convFu
     dsimp only [inferStep] at h; unroll_some h
     have hA := checkUnivWith_sound hops hΓ ‹_›
     have hC := checkUnivWith_sound hops (.cons hΓ hA) ‹_›
-    exact HasQTypeM.eqElim hA hC (hops.2 hΓ ‹_›)
-      (zero_checked hops hΓ ‹_›) (zero_checked hops hΓ ‹_›) (zero_checked hops hΓ ‹_›)
+    have hx := zero_checked hops hΓ hA ‹ops.check .zero Γ x A = some _›
+    have hy := zero_checked hops hΓ hA ‹ops.check .zero Γ y A = some _›
+    exact HasQTypeM.eqElim hA hC
+      (hops.2 hΓ (qtt_type_subst_zero hC hx) ‹ops.check σ Γ reflCase _ = some _›) hx hy
+      (zero_checked hops hΓ (HasQTypeM.eqTy hA hx hy) ‹ops.check .zero Γ p _ = some _›)
   | empty =>
     dsimp only [inferStep] at h; unroll_some h; exact HasQTypeM.emptyTy
   | absurd A e =>
     dsimp only [inferStep] at h; unroll_some h
-    exact HasQTypeM.absurd (checkUnivWith_sound hops hΓ ‹_›) (hops.2 hΓ ‹_›)
+    exact HasQTypeM.absurd (checkUnivWith_sound hops hΓ ‹_›)
+      (hops.2 hΓ (HasQTypeM.emptyTy (σ := .zero)) ‹_›)
   | unitTy =>
     dsimp only [inferStep] at h; unroll_some h; exact HasQTypeM.unitTy
   | star =>
     dsimp only [inferStep] at h; unroll_some h; exact HasQTypeM.star
   | unitElim C u body =>
     dsimp only [inferStep] at h; unroll_some h
-    exact HasQTypeM.unitElim (checkUnivWith_sound hops (.cons hΓ .unitTy) ‹_›)
-      (hops.2 hΓ ‹_›) (hops.2 hΓ ‹_›)
+    have hC := checkUnivWith_sound hops (.cons hΓ HasQTypeM.unitTy) ‹_›
+    exact HasQTypeM.unitElim hC
+      (hops.2 hΓ (HasQTypeM.unitTy (σ := .zero)) ‹ops.check σ Γ u _ = some _›)
+      (hops.2 hΓ (qtt_type_subst_zero hC (HasQTypeM.star (σ := .zero)))
+        ‹ops.check σ Γ body _ = some _›)
   | sumTy A B =>
     dsimp only [inferStep] at h; unroll_some h
     exact HasQTypeM.sumTy (checkUnivWith_sound hops hΓ ‹_›) (checkUnivWith_sound hops hΓ ‹_›)
   | inl A B a =>
     dsimp only [inferStep] at h; unroll_some h
-    exact HasQTypeM.inl (checkUnivWith_sound hops hΓ ‹_›)
-      (checkUnivWith_sound hops hΓ ‹_›) (hops.2 hΓ ‹_›)
+    have hA := checkUnivWith_sound hops hΓ ‹checkUnivWith ops convFuel Γ A = some _›
+    exact HasQTypeM.inl hA (checkUnivWith_sound hops hΓ ‹checkUnivWith ops convFuel Γ B = some _›)
+      (hops.2 hΓ hA ‹_›)
   | inr A B b =>
     dsimp only [inferStep] at h; unroll_some h
-    exact HasQTypeM.inr (checkUnivWith_sound hops hΓ ‹_›)
-      (checkUnivWith_sound hops hΓ ‹_›) (hops.2 hΓ ‹_›)
+    have hB := checkUnivWith_sound hops hΓ ‹checkUnivWith ops convFuel Γ B = some _›
+    exact HasQTypeM.inr (checkUnivWith_sound hops hΓ ‹checkUnivWith ops convFuel Γ A = some _›) hB
+      (hops.2 hΓ hB ‹_›)
   | caseSum r C A B scrut leftBody rightBody =>
     dsimp only [inferStep] at h; unroll_some h
     have hA := checkUnivWith_sound hops hΓ ‹checkUnivWith ops convFuel Γ A = some _›
@@ -1007,22 +1278,69 @@ private theorem inferStep_sound {ops : CheckerOps} (hops : OpsSound ops) (convFu
     have hgl_gr := Bool.and_eq_true _ _ |>.mp ‹(_ && _) = true›
     obtain ⟨hsub_l, hsub_r⟩ := joinUsageM_sound ‹_›
     exact HasQTypeM.caseSum (gradeNeZero_sound ‹_›) hA hB hC
-      (hops.2 hΓ ‹ops.check σ Γ scrut _ = some _›)
-      (HasQTypeM.subUsageM (hops.2 (.cons hΓ hA) ‹ops.check σ (A :: Γ) leftBody _ = some _›)
+      (hops.2 hΓ (HasQTypeM.sumTy (σ := .zero) hA hB) ‹ops.check σ Γ scrut _ = some _›)
+      (HasQTypeM.subUsageM
+        (hops.2 (.cons hΓ hA) (inlMotive_wf hA hB hC) ‹ops.check σ (A :: Γ) leftBody _ = some _›)
         (cons_subUsageM hgl_gr.1 hsub_l))
-      (HasQTypeM.subUsageM (hops.2 (.cons hΓ hB) ‹ops.check σ (B :: Γ) rightBody _ = some _›)
+      (HasQTypeM.subUsageM
+        (hops.2 (.cons hΓ hB) (inrMotive_wf hA hB hC) ‹ops.check σ (B :: Γ) rightBody _ = some _›)
         (cons_subUsageM hgl_gr.2 hsub_r))
-  | box P =>
-    dsimp only [inferStep] at h; unroll_some h; exact HasQTypeM.box
-  | roll P arg =>
-    dsimp only [inferStep] at h; unroll_some h; exact HasQTypeM.roll (hops.2 hΓ ‹_›)
-  | indBox P M step scrut =>
+  | box P Pa =>
     dsimp only [inferStep] at h; unroll_some h
-    have hM := checkUnivWith_sound hops (.cons hΓ .box) ‹_›
-    have hstep := hops.2 hΓ ‹ops.check σ Γ step _ = some _›
-    exact HasQTypeM.indBox (hasQTypeM_length hstep) hM
+    exact HasQTypeM.box (checkUnivWith_sound hops hΓ ‹_›)
+  | roll P Pa arg =>
+    dsimp only [inferStep] at h; unroll_some h
+    have hPa := checkUnivWith_sound hops hΓ ‹_›
+    exact HasQTypeM.roll hPa
+      (hops.2 hΓ (interpPoly_wf_level P hPa (HasQTypeM.box (σ := .zero) hPa)) ‹_›)
+  | indBox P Pa M step scrut =>
+    dsimp only [inferStep] at h; unroll_some h
+    have hPa := checkUnivWith_sound hops hΓ ‹checkUnivWith ops convFuel Γ Pa = some _›
+    have hBox := HasQTypeM.box (σ := .zero) (P := P) hPa
+    have hM := checkUnivWith_sound hops (.cons hΓ hBox)
+      ‹checkUnivWith ops convFuel (_ :: Γ) M = some _›
+    have hstep := hops.2 hΓ (indBoxStepTy_wf hPa hM) ‹ops.check σ Γ step _ = some _›
+    exact HasQTypeM.indBox (hasQTypeM_length hstep) hPa hM
       (HasQTypeM.subUsageM hstep (subUsageM_scale_omega_of_typing hstep))
-      (hops.2 hΓ ‹ops.check σ Γ scrut _ = some _›)
+      (hops.2 hΓ hBox ‹ops.check σ Γ scrut _ = some _›)
+  | nuBox P Pa =>
+    dsimp only [inferStep] at h; unroll_some h
+    exact HasQTypeM.nuBox (checkUnivWith_sound hops hΓ ‹_›)
+  | unfoldNu P Pa S coalg seed =>
+    dsimp only [inferStep] at h; unroll_some h
+    have hPa := checkUnivWith_sound hops hΓ ‹checkUnivWith ops convFuel Γ Pa = some _›
+    have hS := checkUnivWith_sound hops hΓ ‹checkUnivWith ops convFuel Γ S = some _›
+    have hc := hops.2 hΓ (unfoldCoalgTy_wf P hPa hS) ‹ops.check σ Γ coalg _ = some _›
+    exact HasQTypeM.unfoldNu (hasQTypeM_length hc) hPa hS
+      (HasQTypeM.subUsageM hc (subUsageM_scale_omega_of_typing hc))
+      (hops.2 hΓ hS ‹ops.check σ Γ seed _ = some _›)
+  | outNu P Pa t =>
+    dsimp only [inferStep] at h; unroll_some h
+    have hPa := checkUnivWith_sound hops hΓ ‹_›
+    exact HasQTypeM.outNu hPa (hops.2 hΓ (HasQTypeM.nuBox (σ := .zero) hPa) ‹_›)
+  | ibox I D Pa idx =>
+    dsimp only [inferStep] at h; unroll_some h
+    exact HasQTypeM.ibox ‹_› (checkUnivWith_sound hops hΓ ‹_›)
+      (zero_checked hops hΓ boxUnit_wf ‹_›)
+  | iroll I D Pa idx arg =>
+    dsimp only [inferStep] at h; unroll_some h
+    have hwf : wfIPolyDesc I [I] D = true := ‹_›
+    have hPa := checkUnivWith_sound hops hΓ ‹_›
+    have hidx := zero_checked hops hΓ boxUnit_wf ‹ops.check .zero Γ idx _ = some _›
+    exact HasQTypeM.iroll hwf hPa hidx
+      (hops.2 hΓ (interpIPoly_wf_level hwf hwf hPa (EnvTyped.singleton hidx))
+        ‹ops.check σ Γ arg _ = some _›)
+  | indIBox I D Pa M step idx scrut =>
+    dsimp only [inferStep] at h; unroll_some h
+    have hwf : wfIPolyDesc I [I] D = true := ‹_›
+    have hPa := checkUnivWith_sound hops hΓ ‹checkUnivWith ops convFuel Γ Pa = some _›
+    have hM := checkUnivWith_sound hops (.cons (.cons hΓ boxUnit_wf) (iboxVar_wf hwf hPa))
+      ‹checkUnivWith ops convFuel (_ :: _ :: Γ) M = some _›
+    have hidx := zero_checked hops hΓ boxUnit_wf ‹ops.check .zero Γ idx _ = some _›
+    have hstep := hops.2 hΓ (indIBoxStepTy_wf hwf hPa hM) ‹ops.check σ Γ step _ = some _›
+    exact HasQTypeM.indIBox (hasQTypeM_length hstep) hwf hPa hM
+      (HasQTypeM.subUsageM hstep (subUsageM_scale_omega_of_typing hstep)) hidx
+      (hops.2 hΓ (HasQTypeM.ibox (σ := .zero) hwf hPa hidx) ‹ops.check σ Γ scrut _ = some _›)
   | isect A B =>
     dsimp only [inferStep] at h; unroll_some h
     have hA := checkUnivWith_sound hops hΓ ‹_›
@@ -1032,10 +1350,12 @@ private theorem inferStep_sound {ops : CheckerOps} (hops : OpsSound ops) (convFu
     have hA := checkUnivWith_sound hops hΓ ‹_›
     have hB := checkUnivWith_sound hops (.cons hΓ hA) ‹_›
     obtain ⟨hsub_w, hsub_p⟩ := joinUsageM_sound ‹_›
+    have hw := hops.2 hΓ hA ‹ops.check σ Γ w A = some _›
     exact HasQTypeM.isectIntro hA hB
-      (HasQTypeM.subUsageM (hops.2 hΓ ‹_›) hsub_w)
-      (HasQTypeM.subUsageM (hops.2 hΓ ‹_›) hsub_p)
-      (of_decide_eq_true ‹_›)
+      (HasQTypeM.subUsageM hw hsub_w)
+      (HasQTypeM.subUsageM
+        (hops.2 hΓ (qtt_type_subst_zero hB hw) ‹ops.check σ Γ p _ = some _›) hsub_p)
+      (rConvCheck_sound ‹_›)
   | isectBase m =>
     dsimp only [inferStep] at h; unroll_some h
     have hm := hasQTypeM_whnfCheck convFuel (hops.1 hΓ ‹_›)
@@ -1062,89 +1382,112 @@ private theorem inferStep_sound {ops : CheckerOps} (hops : OpsSound ops) (convFu
     obtain ⟨_, hA⟩ := comp_type_inv hCompA
     have hk := hasQTypeM_whnfCheck convFuel (hops.1 (.cons hΓ hA) ‹ops.infer σ (_ :: Γ) k = some _›)
     have hBsh := unshift0_sound ‹unshiftAt 0 _ = some _›
-    rw [‹whnfCheck convFuel _ = .comp _›, ← hBsh] at hk
-    exact HasQTypeM.bindComp (gradeNeZero_sound ‹_›) hA (checkUnivWith_sound hops hΓ ‹_›) hm
-      (HasQTypeM.subUsageM hk (cons_subUsageM ‹_› (SubUsageM.refl σ _)))
+    have hB := checkUnivWith_sound hops hΓ ‹_›
+    rw [‹whnfCheck convFuel _ = .comp _›] at hk
+    have hk' := HasQTypeM.conv hk (HasQTypeM.compTy (hasQTypeM_weaken0 hB))
+      (hBsh ▸ Conv.map ParRed.comp (parSteps_to_conv (parSteps_cdIter convFuel _)))
+    exact HasQTypeM.bindComp (gradeNeZero_sound ‹_›) hA hB hm
+      (HasQTypeM.subUsageM hk' (cons_subUsageM ‹_› (SubUsageM.refl σ _)))
   | fixComp A body =>
     dsimp only [inferStep] at h; unroll_some h
     have hA := checkUnivWith_sound hops hΓ ‹_›
-    have hbody := hops.2 (.cons hΓ (.compTy hA)) ‹_›
+    have hbody := hops.2 (.cons hΓ (.compTy hA)) (HasQTypeM.compTy (hasQTypeM_weaken0 hA)) ‹_›
     have hlen := hasQTypeM_length hbody
     simp only [List.length_cons, Nat.succ.injEq] at hlen
     exact HasQTypeM.fixComp hlen hA
       (HasQTypeM.subUsageM hbody (cons_subUsageM ‹_› (subUsageM_scale_omega_tail hbody)))
 
-private theorem inferAndConvert_sound {ops : CheckerOps} (hops : OpsSound ops) (convFuel : Nat)
-    {σ : Mode} {Γ : Ctx} {t Target : Term} {γ : Usage}
-    (hΓ : WfCtx Γ) (h : inferAndConvert ops convFuel σ Γ t Target = some γ) :
+theorem inferAndConvert_sound {ops : CheckerOps} (hops : OpsSound ops) (convFuel : Nat)
+    {σ : Mode} {Γ : Ctx} {t Target : Term} {γ : Usage} {l : Nat}
+    (hΓ : WfCtx Γ) (hT : HasZeroType Γ Target (.univ l))
+    (h : inferAndConvert ops convFuel σ Γ t Target = some γ) :
     HasQTypeM σ Γ γ t Target := by
   dsimp only [inferAndConvert] at h
-  split at h <;> try (cases h; done)
+  unroll_some h
   have ht := hops.1 hΓ ‹_›
-  split at h
-  · cases h; have hEq := termEq_sound ‹termEq _ Target = true›; rwa [hEq] at ht
-  · split at h
-    · unroll_some h; exact HasQTypeM.cumul_le (Nat.le_of_ble_eq_true ‹_›) ht
-    · split at h
-      · unroll_some h
-        have ht₁ := hasQTypeM_whnfCheck convFuel ht
-        rw [‹whnfCheck convFuel _ = .univ _›] at ht₁
-        have hc_tgt := Conv.symm (whnfCheck_conv convFuel Target)
-        rw [‹whnfCheck convFuel Target = .univ _›] at hc_tgt
-        exact HasQTypeM.conv (HasQTypeM.cumul_le (Nat.le_of_ble_eq_true ‹_›) ht₁)
-          (checkUnivWith_sound hops hΓ ‹_›) hc_tgt
-      · unroll_some h
-        exact HasQTypeM.conv ht (checkUnivWith_sound hops hΓ ‹_›) (convCheck_sound ‹_›)
+  rcases Bool.or_eq_true _ _ |>.mp ‹(_ || _) = true› with he | hs
+  · rwa [termEq_sound he] at ht
+  · exact HasQTypeM.subType ht hT (subTypeCheck_sound hs)
 
-private theorem checkStep_sound {ops : CheckerOps} (hops : OpsSound ops) (convFuel : Nat)
-    {σ : Mode} {Γ : Ctx} {t Target : Term} {γ : Usage}
-    (hΓ : WfCtx Γ) (h : checkStep ops convFuel σ Γ t Target = some γ) :
+theorem checkStep_sound {ops : CheckerOps} (hops : OpsSound ops) (convFuel : Nat)
+    {σ : Mode} {Γ : Ctx} {t Target : Term} {γ : Usage} {l : Nat}
+    (hΓ : WfCtx Γ) (hT : HasZeroType Γ Target (.univ l))
+    (h : checkStep ops convFuel σ Γ t Target = some γ) :
     HasQTypeM σ Γ γ t Target := by
+  have hW := hasZeroType_whnfCheck convFuel hT
+  have hcW := whnfCheck_conv convFuel Target
   dsimp only [checkStep] at h
   split at h
   · split at h
-    · simp only [Bool.and_eq_true] at ‹(_ && _) = true›
-      obtain ⟨hq, hDom⟩ := ‹_ ∧ _›
-      have hq' := gradeEq_sound hq
-      have hDom' := termEq_sound hDom
-      subst hq'; subst hDom'
-      unroll_some h
-      have hA := checkUnivWith_sound hops hΓ ‹_›
-      have hbody := hops.2 (.cons hΓ hA) ‹_›
-      obtain ⟨_, hCod⟩ := qtt_type_regularity hbody
-      exact HasQTypeM.lam hA hCod
-        (HasQTypeM.subUsageM hbody (cons_subUsageM ‹_› (SubUsageM.refl σ _)))
-    · exact inferAndConvert_sound hops convFuel hΓ h
+    · rename_i hwh
+      rw [hwh] at hW hcW
+      obtain ⟨_, _, hDom, hCod⟩ := pi_type_inv hW
+      split at h
+      · simp only [Bool.and_eq_true] at ‹(_ && _) = true›
+        obtain ⟨hq, hDomc⟩ := ‹_ ∧ _›
+        cases gradeEq_sound hq
+        have hc := convCheck_sound hDomc
+        unroll_some h
+        have hA := checkUnivWith_sound hops hΓ ‹_›
+        have hCod' := ctxConv_type hCod hA hDom hc
+        have hbody := hops.2 (.cons hΓ hA) hCod' ‹_›
+        exact HasQTypeM.conv
+          (HasQTypeM.lam hA hCod'
+            (HasQTypeM.subUsageM hbody (cons_subUsageM ‹_› (SubUsageM.refl σ _))))
+          hT ((Conv.map (fun hp => ParRed.pi hp (ParRed.refl _)) hc).trans hcW.symm)
+      · exact inferAndConvert_sound hops convFuel hΓ hT h
+    · exact inferAndConvert_sound hops convFuel hΓ hT h
   · split at h
-    · simp only [Bool.and_eq_true] at ‹(_ && _) = true›
-      obtain ⟨hl, hr⟩ := ‹_ ∧ _›
-      have hl' := termEq_sound hl
-      have hr' := termEq_sound hr
-      subst hl'; subst hr'
+    · rename_i hwh
+      rw [hwh] at hW hcW
+      obtain ⟨_, hA, _, _⟩ := eqTy_type_inv hW
+      split at h
+      · simp only [Bool.and_eq_true] at ‹(_ && _) = true›
+        obtain ⟨hl, hr⟩ := ‹_ ∧ _›
+        have hcl := convCheck_sound hl
+        have hcr := convCheck_sound hr
+        unroll_some h
+        have hx := zero_checked hops hΓ hA ‹_›
+        exact HasQTypeM.conv (HasQTypeM.refl hA hx) hT
+          (((Conv.map (fun hp => ParRed.eqTy (ParRed.refl _) hp (ParRed.refl _)) hcl).trans
+            (Conv.map (fun hp => ParRed.eqTy (ParRed.refl _) (ParRed.refl _) hp) hcr)).trans
+            hcW.symm)
+      · exact inferAndConvert_sound hops convFuel hΓ hT h
+    · exact inferAndConvert_sound hops convFuel hΓ hT h
+  · split at h
+    · rename_i hwh
+      rw [hwh] at hW hcW
+      obtain ⟨_, hA⟩ := comp_type_inv hW
+      exact HasQTypeM.conv (HasQTypeM.ret hA (hops.2 hΓ hA h)) hT hcW.symm
+    · exact inferAndConvert_sound hops convFuel hΓ hT h
+  · split at h
+    · rename_i hwh
+      rw [hwh] at hW hcW
+      obtain ⟨_, hB⟩ := comp_type_inv hW
       unroll_some h
-      exact HasQTypeM.refl (checkUnivWith_sound hops hΓ ‹_›) (zero_checked hops hΓ ‹_›)
-    · exact inferAndConvert_sound hops convFuel hΓ h
-  · unroll_some h
-    exact HasQTypeM.ret (checkUnivWith_sound hops hΓ ‹_›) (hops.2 hΓ ‹_›)
-  · unroll_some h
-    have hm := hasQTypeM_whnfCheck convFuel (hops.1 hΓ ‹_›)
-    rw [‹whnfCheck convFuel _ = .comp _›] at hm
-    obtain ⟨_, hCompA⟩ := qtt_type_regularity hm
-    obtain ⟨_, hA⟩ := comp_type_inv hCompA
-    exact HasQTypeM.bindComp (gradeNeZero_sound ‹_›) hA (checkUnivWith_sound hops hΓ ‹_›) hm
-      (HasQTypeM.subUsageM (hops.2 (.cons hΓ hA) ‹_›) (cons_subUsageM ‹_› (SubUsageM.refl σ _)))
-  · exact inferAndConvert_sound hops convFuel hΓ h
+      have hm := hasQTypeM_whnfCheck convFuel (hops.1 hΓ ‹_›)
+      rw [‹whnfCheck convFuel _ = .comp _›] at hm
+      obtain ⟨_, hCompA⟩ := qtt_type_regularity hm
+      obtain ⟨_, hA⟩ := comp_type_inv hCompA
+      exact HasQTypeM.conv
+        (HasQTypeM.bindComp (gradeNeZero_sound ‹_›) hA hB hm
+          (HasQTypeM.subUsageM
+            (hops.2 (.cons hΓ hA) (HasQTypeM.compTy (hasQTypeM_weaken0 hB)) ‹_›)
+            (cons_subUsageM ‹_› (SubUsageM.refl σ _))))
+        hT hcW.symm
+    · exact inferAndConvert_sound hops convFuel hΓ hT h
+  · exact inferAndConvert_sound hops convFuel hΓ hT h
 
-private theorem checkerAt_sound (fuel convFuel : Nat) :
+theorem checkerAt_sound (fuel convFuel : Nat) :
     OpsSound (checkerAt fuel convFuel) := by
   induction fuel with
   | zero =>
-    exact ⟨fun _ h => (nomatch h), fun _ h => (nomatch h)⟩
+    exact ⟨fun _ h => (nomatch h), fun _ _ h => (nomatch h)⟩
   | succ fuel ih =>
     exact ⟨fun hΓ h => inferStep_sound ih convFuel hΓ h,
-           fun hΓ h => checkStep_sound ih convFuel hΓ h⟩
+           fun hΓ hT h => checkStep_sound ih convFuel hΓ hT h⟩
 
-private theorem checkWfCtxWith_sound {ops : CheckerOps} (hops : OpsSound ops) {convFuel : Nat}
+theorem checkWfCtxWith_sound {ops : CheckerOps} (hops : OpsSound ops) {convFuel : Nat}
     {Γ : Ctx} (h : checkWfCtxWith ops convFuel Γ = true) : WfCtx Γ := by
   induction Γ with
   | nil => exact WfCtx.nil
@@ -1181,7 +1524,11 @@ theorem checkTypeM_sound {fuel convFuel : Nat} {σ : Mode} {Γ : Ctx} {t A : Ter
   | false => rw [hwf] at h; cases h
   | true =>
     rw [hwf] at h
-    exact hops.2 (checkWfCtxWith_sound hops hwf) h
+    have hΓ := checkWfCtxWith_sound hops hwf
+    simp only [↓reduceIte] at h
+    split at h
+    · exact hops.2 hΓ (checkUnivWith_sound hops hΓ ‹_›) h
+    · cases h
 
 /-- **Soundness of Algorithmic Universe Checking (`checkTypeOfUniv_sound`)**:
 Whenever `checkTypeOfUniv` returns `some l`, `0 • Γ ⊢^0 A : U_l` holds. -/
@@ -1285,17 +1632,17 @@ theorem reflected_zeroSigmaUnpack :
     HasQType [] [] zeroSigmaUnpack natTy :=
   checkQType_sound (fuel := stdFuel) (convFuel := stdConvFuel) rfl
 
-/-- Reflected QTT typing of catamorphic linear duplication `dupBox polyNat : box polyNat ⊸ box polyNat ⊗^1 box polyNat`. -/
+/-- Reflected QTT typing of catamorphic linear duplication `dupBox ppolyNat : box ppolyNat ⊸ box ppolyNat ⊗^1 box ppolyNat`. -/
 theorem reflected_dupBox_polyNat :
-    HasQType [] [] (dupBox polyNat)
-      (.pi .one (.box polyNat) (.sigma .one (.box polyNat) (.box polyNat))) :=
+    HasQType [] [] (dupBox ppolyNat)
+      (.pi .one (.box ppolyNat .unitTy) (.sigma .one (.box ppolyNat .unitTy) (.box ppolyNat .unitTy))) :=
   checkQType_sound (fuel := stdFuel) (convFuel := stdConvFuel) rfl
 
 /-- Reflected QTT typing of direct `indBox` large-elimination discrimination `directBoxZeroNeOne`
 (`boxNatLit 0 ≠ boxNatLit 1`), discharging the `U₀`-motive conversions automatically via `convCheck`. -/
 theorem reflected_directBoxZeroNeOne :
     HasQType [] [] directBoxZeroNeOne
-      (.pi .omega (.eqTy (.box polyNat) (boxNatLit 0) (boxNatLit 1)) .empty) :=
+      (.pi .omega (.eqTy (.box ppolyNat .unitTy) (boxNatLit 0) (boxNatLit 1)) .empty) :=
   checkQType_sound (fuel := stdFuel) (convFuel := stdConvFuel) rfl
 
 /-- Reflected QTT typing of `omegaFixLoop : Π (n :^ω natTy), Comp natTy` exercising `comp`,

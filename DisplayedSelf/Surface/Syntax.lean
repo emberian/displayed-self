@@ -9,7 +9,7 @@ import DisplayedSelf.Functorial.Dilemma
 
 Human-readable named abstract syntax for the `.gds` surface language of `λ_GDS`, covering all
 31 core `Term` constructors plus ergonomic surface sugar (`Bool`, `Nat`, numeric literals,
-`succ`, `dupBox`, `foldBox`, `ifBool`, `SelfUnit`, `SelfTrueBool`, `nary`, `zeroNeOne`) and
+`succ`, `dupBox`, `foldBox`, `List`/`nil`/`cons`/`mapList`, `ifBool`, `SelfUnit`, `SelfTrueBool`, `nary`, `zeroNeOne`) and
 top-level `def` / `check` / `eval` declarations.
 -/
 
@@ -128,6 +128,14 @@ inductive STerm where
   | dupBox (P : PolyDesc)
   /-- Non-dependent polynomial catamorphism `foldBox P R step scrut`. -/
   | foldBox (P : PolyDesc) (R step scrut : STerm)
+  /-- Parameterized list type `List A` (`A :^0 U_l`). -/
+  | listTy (A : STerm)
+  /-- Empty list `nil A`. -/
+  | nilList (A : STerm)
+  /-- List cell `cons A x xs`. -/
+  | consList (A x xs : STerm)
+  /-- Linear spine map `mapList A B f xs` for `f : A -> B`. -/
+  | mapList (A B f xs : STerm)
   /-- Derived polynomial boolean conditional `ifBool R cond t f`. -/
   | ifBool (R cond t f : STerm)
   /-- Self-refined unit type `SelfUnit`. -/

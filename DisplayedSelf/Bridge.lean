@@ -193,17 +193,17 @@ theorem self_reduction_vs_isect_bridge :
 
 /-! ## 3. Deadlock, NbE Divergence, & Curry Paradox vs. WHNF `box P`, `indBox`, & Consistency -/
 
-/-- No closed term (in mode `0` or `1`) inhabits `Eq (box polyNat) (natLit 0) (natLit 1)`. -/
+/-- No closed term (in mode `0` or `1`) inhabits `Eq (box ppolyNat) (natLit 0) (natLit 1)`. -/
 theorem no_closed_eq_box_zero_one (σ : Mode) (γ : Usage) (p : Term) :
-    ¬ HasQTypeM σ [] γ p (.eqTy (.box Dilemma.polyNat) (natLit 0) (natLit 1)) := by
+    ¬ HasQTypeM σ [] γ p (.eqTy natTy (natLit 0) (natLit 1)) := by
   intro hp
   have hneq : HasQTypeM σ [] (zeroVec 0) FunctorialBox.directBoxZeroNeOne
-      (.pi .omega (.eqTy (.box Dilemma.polyNat) (natLit 0) (natLit 1)) .empty) := by
+      (.pi .omega (.eqTy natTy (natLit 0) (natLit 1)) .empty) := by
     cases σ with
     | zero => exact demote_to_zero FunctorialBox.direct_indBox_zero_ne_one
     | one  => exact FunctorialBox.direct_indBox_zero_ne_one
   have hp' : HasQTypeM (σ.mul (Mode.ofGrade .omega)) [] γ p
-      (.eqTy (.box Dilemma.polyNat) (natLit 0) (natLit 1)) := by cases σ <;> exact hp
+      (.eqTy natTy (natLit 0) (natLit 1)) := by cases σ <;> exact hp
   exact Consistency.logical_consistency σ _ _ (HasQTypeM.app hneq hp')
 
 /-- The audit records divergence and the stable guarded paradox. In the core, polynomial boxes are
@@ -273,11 +273,11 @@ theorem functorial_adequacy_dilemma_bridge :
 initial-algebra representative through every sequence of disjoint overrides. -/
 theorem framed_box_field_canonicity {T : Mixin.Tele} {obj : Mixin.ObjVal} {label : String}
     {q : Grade} {v : Term} {P : Dilemma.PolyDesc} {cone : List String} (layers : List Mixin.MixinLayer)
-    (hw : Mixin.WellTypedObj T obj) (hl : Mixin.lookupInstField T obj label = some (q, v, .box P))
+    (hw : Mixin.WellTypedObj T obj) (hl : Mixin.lookupInstField T obj label = some (q, v, .box (ofPolyDesc P) .unitTy))
     (hc : Mixin.fieldObligationCone T obj label = some cone)
     (hd : ∀ M ∈ layers, ∀ l ∈ cone, Mixin.Telescope.findOverride M.overrides l = none) :
     Mixin.lookupInstField (layers.foldl Mixin.extendTele T) (layers.foldl Mixin.applyMixin obj) label =
-      some (q, v, .box P) ∧
+      some (q, v, .box (ofPolyDesc P) .unitTy) ∧
     ∃ m : Desc.Mu P.toDesc, Conv v (FunctorialBox.reifyMu P m) ∧
       ∀ m', Conv v (FunctorialBox.reifyMu P m') → m' = m := by
   obtain ⟨_, _, _, before, after, typed⟩ := Mixin.dependent_mixin_frame_layers layers hw hc hd
@@ -298,7 +298,7 @@ theorem ledger_init_after_hook :
       some (.one, natLit 2, natTy) ∧
     ∃ m : Desc.Mu Dilemma.polyNat.toDesc, Conv (natLit 2) (FunctorialBox.reifyMu Dilemma.polyNat m) ∧
       ∀ m', Conv (natLit 2) (FunctorialBox.reifyMu Dilemma.polyNat m') → m' = m := by
-  apply framed_box_field_canonicity (T := Mixin.ledgerTele) (obj := Mixin.baseLedger)
+  apply framed_box_field_canonicity (T := Mixin.ledgerTele) (obj := Mixin.baseLedger) (P := Dilemma.polyNat)
     (cone := ["init", "State"]) [Mixin.overrideGenHookMixin] Mixin.baseLedger_wellTyped rfl rfl
   intro M hM l hl
   obtain rfl : M = Mixin.overrideGenHookMixin := List.mem_singleton.mp hM

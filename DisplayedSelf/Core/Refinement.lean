@@ -2,6 +2,7 @@
 Copyright (c) 2026. All rights reserved.
 -/
 import DisplayedSelf.Core.Checker
+import DisplayedSelf.Core.PolarizedData
 
 /-!
 # Universal Zero-Cost Linear Refinements & Ornaments (`DisplayedSelf.Core.Refinement`)
@@ -21,7 +22,7 @@ with **zero new core AST constructors** and **syntactic `erase w = erase p` by `
    - Iterated refinement towers `Refined2 A P₁ P₂ := Refined (Refined A P₁) P₂` compose
      dependent invariants with $O(1)$ `rfl`-erased projections.
 2. **Diehl–Firsov–Stump (ICFP 2018) Zero-Cost Ornaments in Linear Predicative QTT (`VecBool`)**:
-   - `ListBool := .box polyListBool`, linear `addNat`, linear `lenListBool`, and linear
+   - `ListBool := .box ppolyListBool .unitTy`, linear `addNat`, linear `lenListBool`, and linear
      `appListBool : ListBool ⊸ ListBool ⊸ ListBool`.
    - `VecBool n := Refined ListBool (Eq natTy (lenListBool x) n)`.
    - Zero-cost forgetful coercion `v2l : VecBool n ⊸ ListBool` (`erase = λ x. x` by `rfl`).
@@ -31,6 +32,9 @@ with **zero new core AST constructors** and **syntactic `erase w = erase p` by `
      lifting `appListBool` + erased length-homomorphism proof with identical runtime erasure.
    - Safe linear `vuncons : VecBool (succNat n) ⊸ boolTy ⊗^1 VecBool n` via `indBox` + `eqElim`
      large elimination (zero `absurd` needed), plus operational reduction witness on `[true, false]`.
+3. **Payload-Polymorphic Ornaments (`VecRefined l A n`)**: `lenList0 l A : ListBox A →_0 natTy`
+   and `VecRefined l A n := Refined (ListBox A) (len x = n)` for every `A :^0 U_l`, with
+   `v2lParam` / `l2vParam` coercions typed in any context and erasing to `λ x. x` by `rfl`.
 -/
 
 namespace DisplayedSelf.Core.Refinement
@@ -38,6 +42,7 @@ namespace DisplayedSelf.Core.Refinement
 open DisplayedSelf.Core.Grades
 open DisplayedSelf.Core
 open DisplayedSelf.Core.Checker
+open DisplayedSelf.Core.PolarizedData (ListBox LB LB_wf listBox_wf varTy)
 open DisplayedSelf.Functorial.Dilemma (PolyDesc polyBool polyNat polyListBool)
 
 /-! ## 1. Universal Zero-Cost Linear Refinements (`Refined`, `refineIntro`, `refineVal`, `refineProof`) -/
@@ -131,7 +136,7 @@ theorem refineIntro_typed {σ : Mode} {Γ : Ctx} {γ : Usage} {A P w h : Term} {
   have hsub_fib : subst0 w (.sigma .zero P (rename (· + 2) A)) =
       .sigma .zero (subst0 w P) (rename (· + 1) A) := by
     simp only [subst0, psubst, subst0_lift_rename2]
-  exact HasQTypeM.isectIntro hA hSig hw (hsub_fib ▸ hpair) rfl
+  exact HasQTypeM.isectIntro hA hSig hw (hsub_fib ▸ hpair) (RConv.refl _)
 
 /-- **Zero-Cost Value Projection (`refineVal_typed`)**:
 Extracts `m.base : A` preserving exact linear usage `γ` with `erase (refineVal m) = erase m`. -/
@@ -221,16 +226,16 @@ theorem refine2_tower_typed_and_zero_cost {σ : Mode} {Γ : Ctx} {γ : Usage}
 abbrev rawBoolTy : Term := .sumTy .unitTy .unitTy
 
 /-- Strictly positive polynomial list of booleans `ListBool := box polyListBool : U₀`. -/
-abbrev ListBool : Term := .box polyListBool
+abbrev ListBool : Term := .box ppolyListBool .unitTy
 
 /-- Empty list `nilBool : ListBool`. -/
 def nilBool : Term :=
-  .roll polyListBool (.inl .unitTy (.sigma .one rawBoolTy ListBool) .star)
+  .roll ppolyListBool .unitTy (.inl .unitTy (.sigma .one rawBoolTy ListBool) .star)
 
 /-- Cons constructor `consBool b xs : ListBool` taking a `boolTy` element (unpacked via `ifBool`
 into `rawBoolTy`, or direct raw cons `consRawBool`). -/
 def consRawBool (rb xs : Term) : Term :=
-  .roll polyListBool (.inr .unitTy (.sigma .one rawBoolTy ListBool)
+  .roll ppolyListBool .unitTy (.inr .unitTy (.sigma .one rawBoolTy ListBool)
     (.pair .one rawBoolTy ListBool rb xs))
 
 /-- Linear helper converting `boolTy := box polyBool` to `rawBoolTy := Unit + Unit`. -/
@@ -252,7 +257,7 @@ def addNat : Term :=
     (.caseSum .one T .unitTy T (.var 0)
       (.unitElim T (.var 0) (.lam .one natTy (.var 0)))
       (.lam .one natTy (succNat (.app .one (.var 1) (.var 0)))))
-  .lam .one natTy (foldBox polyNat T step (.var 0))
+  .lam .one natTy (foldBox ppolyNat .unitTy T step (.var 0))
 
 /-- Linear length catamorphism `lenListBool : ListBool ⊸ natTy` via `foldBox polyListBool`. -/
 def lenListBool : Term :=
@@ -264,7 +269,7 @@ def lenListBool : Term :=
         (.caseSum .one natTy .unitTy .unitTy (.var 1)
           (.unitElim natTy (.var 0) (succNat (.var 1)))
           (.unitElim natTy (.var 0) (succNat (.var 1))))))
-  .lam .one ListBool (foldBox polyListBool natTy step (.var 0))
+  .lam .one ListBool (foldBox ppolyListBool .unitTy natTy step (.var 0))
 
 /-- Zero-grade length catamorphism `lenListBool0 : ListBool →_0 natTy` via `foldBox polyListBool`:
 because it ignores the head element `rb` at `Mode.zero` without inspecting it,
@@ -276,7 +281,7 @@ def lenListBool0 : Term :=
     (.caseSum .one natTy .unitTy Pair (.var 0)
       (.unitElim natTy (.var 0) zeroNat)
       (.letPair .one .one natTy (.var 0) (succNat (.var 0))))
-  .lam .zero ListBool (foldBox polyListBool natTy step (.var 0))
+  .lam .zero ListBool (foldBox ppolyListBool .unitTy natTy step (.var 0))
 
 /-- Linear list append `appListBool : ListBool ⊸ ListBool ⊸ ListBool` via `foldBox polyListBool`. -/
 def appListBool : Term :=
@@ -287,7 +292,7 @@ def appListBool : Term :=
       (.unitElim T (.var 0) (.lam .one ListBool (.var 0)))
       (.letPair .one .one T (.var 0)
         (.lam .one ListBool (consRawBool (.var 2) (.app .one (.var 1) (.var 0))))))
-  .lam .one ListBool (foldBox polyListBool T step (.var 0))
+  .lam .one ListBool (foldBox ppolyListBool .unitTy T step (.var 0))
 
 theorem addNat_typed :
     HasQType [] [] addNat (.pi .one natTy (.pi .one natTy natTy)) :=
@@ -328,13 +333,13 @@ theorem VecBool_wf {Γ : Ctx} {n : Term} (hn : HasZeroType Γ n natTy) :
     have hw := hasQTypeM_weaken_prefix (ListBool :: Γ) lenListBool0_typed
     simpa [HasZeroType, zeroVec, rename_closed _ lenListBool0_closed, rename] using hw
   have hv0 : HasZeroType (ListBool :: Γ) (.var 0) ListBool :=
-    HasZeroType.varAt rfl rfl HasQTypeM.box
+    HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy)
   have happ : HasZeroType (ListBool :: Γ) (.app .zero lenListBool0 (.var 0)) natTy := by
     simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, zeroVec_length,
       addVec_zeroVec, subst0, psubst] using HasQTypeM.app (σ := .zero) hlen hv0
   have hn1 : HasZeroType (ListBool :: Γ) (rename (· + 1) n) natTy := by
     simpa [HasZeroType, zeroVec, rename] using hasQTypeM_weaken0 hn
-  exact Refined_wf HasQTypeM.box (HasQTypeM.eqTy HasQTypeM.natTy_wf happ hn1)
+  exact Refined_wf (HasQTypeM.box HasQTypeM.unitTy) (HasQTypeM.eqTy HasQTypeM.natTy_wf happ hn1)
 
 /-- **Zero-Cost Forgetful Coercion (`v2l`)**: `VecBool n ⊸ ListBool`, erasing to `λ x. x` by `rfl`! -/
 def v2l (n : Term) : Term :=
@@ -352,7 +357,7 @@ theorem v2l_typed_and_zero_cost {Γ : Ctx} {n : Term} (hn : HasZeroType Γ n nat
     unfold VecBool at hv0
     rw [rename_Refined] at hv0
     exact refineVal_typed hv0
-  exact ⟨HasQTypeM.lam hVwf HasQTypeM.box hval, rfl⟩
+  exact ⟨HasQTypeM.lam hVwf (HasQTypeM.box HasQTypeM.unitTy) hval, rfl⟩
 
 /-- **Zero-Cost Enriching Coercion (`l2v`)**: `Π (xs :^1 ListBool), VecBool (lenListBool0 @0 xs)`,
 erasing to `λ x. x` by `rfl`! -/
@@ -518,7 +523,7 @@ theorem appL2appV_typed_and_zero_cost {Γ : Ctx} {n m lenAppPf : Term}
     have hlen_v0 : HasZeroType (ListBool :: Γ₂) (.app .zero lenListBool0 (.var 0)) natTy := by
       simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, zeroVec_length,
         addVec_zeroVec, subst0, psubst] using
-        HasQTypeM.app (σ := .zero) (hlen_wk (ListBool :: Γ₂)) (HasZeroType.varAt rfl rfl HasQTypeM.box)
+        HasQTypeM.app (σ := .zero) (hlen_wk (ListBool :: Γ₂)) (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))
     exact HasQTypeM.eqTy HasQTypeM.natTy_wf hlen_v0
       (by simpa [HasZeroType, zeroVec, rename_rename, Nat.add_assoc, rename] using weakenZ1 ListBool hn₂)
   have hPy_wf : HasZeroType (ListBool :: Γ₂)
@@ -526,7 +531,7 @@ theorem appL2appV_typed_and_zero_cost {Γ : Ctx} {n m lenAppPf : Term}
     have hlen_v0 : HasZeroType (ListBool :: Γ₂) (.app .zero lenListBool0 (.var 0)) natTy := by
       simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, zeroVec_length,
         addVec_zeroVec, subst0, psubst] using
-        HasQTypeM.app (σ := .zero) (hlen_wk (ListBool :: Γ₂)) (HasZeroType.varAt rfl rfl HasQTypeM.box)
+        HasQTypeM.app (σ := .zero) (hlen_wk (ListBool :: Γ₂)) (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))
     exact HasQTypeM.eqTy HasQTypeM.natTy_wf hlen_v0
       (by simpa [HasZeroType, zeroVec, rename_rename, Nat.add_assoc, rename] using weakenZ1 ListBool hm₂)
   have hpfx : HasZeroType Γ₂
@@ -602,7 +607,7 @@ theorem appL2appV_typed_and_zero_cost {Γ : Ctx} {n m lenAppPf : Term}
     have hlen_v0 : HasZeroType (ListBool :: Γ₂) (.app .zero lenListBool0 (.var 0)) natTy := by
       simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, zeroVec_length,
         addVec_zeroVec, subst0, psubst] using
-        HasQTypeM.app (σ := .zero) (hlen_wk (ListBool :: Γ₂)) (HasZeroType.varAt rfl rfl HasQTypeM.box)
+        HasQTypeM.app (σ := .zero) (hlen_wk (ListBool :: Γ₂)) (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))
     have hn3 : HasZeroType (ListBool :: Γ₂) (rename (· + 3) n) natTy := by
       simpa [rename_rename, Nat.add_assoc, rename] using weakenZ1 ListBool hn₂
     have hm3 : HasZeroType (ListBool :: Γ₂) (rename (· + 3) m) natTy := by
@@ -620,7 +625,7 @@ theorem appL2appV_typed_and_zero_cost {Γ : Ctx} {n m lenAppPf : Term}
     congr 1; congr 1
     · congr 1; rw [psubst_rename, rename_eq_psubst]; exact psubst_ext n (fun _ => rfl)
     · rw [psubst_rename, rename_eq_psubst]; exact psubst_ext m (fun _ => rfl)
-  have href := refineIntro_typed HasQTypeM.box hPres_wf hres (hsub_Pres.symm ▸ hstep2)
+  have href := refineIntro_typed (HasQTypeM.box HasQTypeM.unitTy) hPres_wf hres (hsub_Pres.symm ▸ hstep2)
   have htarget_eq : Refined ListBool P_res = rename (· + 2) (VecBool (.app .one (.app .one addNat n) m)) := by
     simp only [VecBool, P_res, rename_Refined, rename, liftRen,
       rename_closed _ lenListBool0_closed, rename_closed _ addNat_closed, rename_rename]
@@ -670,23 +675,23 @@ def listBoolElim : Term :=
             (.sigma .one (rbAll (.var 2)) (.app .zero (.var 10) (.var 2)))))))
   let step := Term.lam .zero S
     (.lam .one (.sumTy L_all R_all)
-      (.caseSum .one (.app .zero (.var 6) (.roll polyListBool (.var 2)))
+      (.caseSum .one (.app .zero (.var 6) (.roll ppolyListBool .unitTy (.var 2)))
         (rename (· + 1) L_all) (rename (· + 1) R_all) (.var 0)
-        (.letPair .zero .one (.app .zero (.var 7) (.roll polyListBool (.var 3))) (.var 0)
-          (.letPair .zero .one (.app .zero (.var 9) (.roll polyListBool (.var 5))) (.var 0)
-            (.letPair .zero .one (.app .zero (.var 11) (.roll polyListBool (.var 7))) (.var 0)
-              (.eqElim S (.app .zero (.var 13) (.roll polyListBool (.var 0)))
-                (.eqElim .unitTy (.app .zero (.var 13) (.roll polyListBool (.inl .unitTy P (.var 0))))
+        (.letPair .zero .one (.app .zero (.var 7) (.roll ppolyListBool .unitTy (.var 3))) (.var 0)
+          (.letPair .zero .one (.app .zero (.var 9) (.roll ppolyListBool .unitTy (.var 5))) (.var 0)
+            (.letPair .zero .one (.app .zero (.var 11) (.roll ppolyListBool .unitTy (.var 7))) (.var 0)
+              (.eqElim S (.app .zero (.var 13) (.roll ppolyListBool .unitTy (.var 0)))
+                (.eqElim .unitTy (.app .zero (.var 13) (.roll ppolyListBool .unitTy (.inl .unitTy P (.var 0))))
                   (.var 11) .star (.var 5) (.var 1))
                 (.inl .unitTy P (.var 5)) (.var 8) (.var 3)))))
-        (.letPair .zero .one (.app .zero (.var 7) (.roll polyListBool (.var 3))) (.var 0)
-          (.letPair .zero .one (.app .zero (.var 9) (.roll polyListBool (.var 5))) (.var 0)
-            (.letPair .zero .one (.app .zero (.var 11) (.roll polyListBool (.var 7))) (.var 0)
-              (.letPair .zero .one (.app .zero (.var 13) (.roll polyListBool (.var 9))) (.var 0)
-                (.letPair .zero .one (.app .zero (.var 15) (.roll polyListBool (.var 11))) (.var 0)
-                  (.letPair .one .one (.app .zero (.var 17) (.roll polyListBool (.var 13))) (.var 0)
-                    (.eqElim S (.app .zero (.var 19) (.roll polyListBool (.var 0)))
-                      (.eqElim P (.app .zero (.var 19) (.roll polyListBool (.inr .unitTy P (.var 0))))
+        (.letPair .zero .one (.app .zero (.var 7) (.roll ppolyListBool .unitTy (.var 3))) (.var 0)
+          (.letPair .zero .one (.app .zero (.var 9) (.roll ppolyListBool .unitTy (.var 5))) (.var 0)
+            (.letPair .zero .one (.app .zero (.var 11) (.roll ppolyListBool .unitTy (.var 7))) (.var 0)
+              (.letPair .zero .one (.app .zero (.var 13) (.roll ppolyListBool .unitTy (.var 9))) (.var 0)
+                (.letPair .zero .one (.app .zero (.var 15) (.roll ppolyListBool .unitTy (.var 11))) (.var 0)
+                  (.letPair .one .one (.app .zero (.var 17) (.roll ppolyListBool .unitTy (.var 13))) (.var 0)
+                    (.eqElim S (.app .zero (.var 19) (.roll ppolyListBool .unitTy (.var 0)))
+                      (.eqElim P (.app .zero (.var 19) (.roll ppolyListBool .unitTy (.inr .unitTy P (.var 0))))
                         (.app .zero (.app .zero (.app .zero (.var 16) (.var 7)) (.var 5)) (.var 0))
                         (.pair .one rawBoolTy ListBool (.var 7) (.var 5)) (.var 11) (.var 3))
                       (.inr .unitTy P (.var 11)) (.var 14) (.var 9))))))))))
@@ -698,7 +703,7 @@ def listBoolElim : Term :=
             (.pi .zero (.app .zero (.var 3) (.var 0))
               (.app .zero (.var 4) (consRawBool (.var 2) (.var 1))))))
         (.lam .zero ListBool
-          (.indBox polyListBool (.app .zero (.var 4) (.var 0)) step (.var 0)))))
+          (.indBox ppolyListBool .unitTy (.app .zero (.var 4) (.var 0)) step (.var 0)))))
 
 theorem listBoolElim_typed : HasZeroType [] listBoolElim listBoolElimTy :=
   checkZeroType_sound (fuel := 160) (convFuel := 16) rfl
@@ -868,13 +873,13 @@ private theorem lenAppCons_typed :
   let Γ₅ : Ctx := ListBool :: Γ₄
   have hih_ty_wf : HasZeroType Γ₂ (.app .zero lenAppMotiveFn (.var 0)) (.univ 0) := by
     simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
-      HasQTypeM.app (σ := .zero) (hM_wk Γ₂) (HasZeroType.varAt rfl rfl HasQTypeM.box)
+      HasQTypeM.app (σ := .zero) (hM_wk Γ₂) (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))
   have hrb3 : HasZeroType Γ₃ (.var 2) rawBoolTy := HasZeroType.varAt rfl rfl (hRawBool_wf Γ₃)
-  have htl3 : HasZeroType Γ₃ (.var 1) ListBool := HasZeroType.varAt rfl rfl HasQTypeM.box
+  have htl3 : HasZeroType Γ₃ (.var 1) ListBool := HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy)
   have hcons3 : HasZeroType Γ₃ (consRawBool (.var 2) (.var 1)) ListBool :=
-    HasQTypeM.roll (P := polyListBool)
-      (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Γ₃) HasQTypeM.box)
-        (HasQTypeM.pair (σ := .zero) (hRawBool_wf Γ₃) HasQTypeM.box hrb3 htl3))
+    HasQTypeM.roll (P := ppolyListBool) HasQTypeM.unitTy
+      (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Γ₃) (HasQTypeM.box HasQTypeM.unitTy))
+        (HasQTypeM.pair (σ := .zero) (hRawBool_wf Γ₃) (HasQTypeM.box HasQTypeM.unitTy) hrb3 htl3))
   have hret3_wf : HasZeroType Γ₃ (.app .zero lenAppMotiveFn (consRawBool (.var 2) (.var 1))) (.univ 0) := by
     simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
       HasQTypeM.app (σ := .zero) (hM_wk Γ₃) hcons3
@@ -882,18 +887,18 @@ private theorem lenAppCons_typed :
       (.app .zero lenAppMotiveFn (consRawBool (.var 0) (.var 2))) (.univ 0) := by
     let Δ := rawBoolTy :: Γ₃
     have hc : HasZeroType Δ (consRawBool (.var 0) (.var 2)) ListBool :=
-      HasQTypeM.roll (P := polyListBool)
-        (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Δ) HasQTypeM.box)
-          (HasQTypeM.pair (σ := .zero) (hRawBool_wf Δ) HasQTypeM.box
+      HasQTypeM.roll (P := ppolyListBool) HasQTypeM.unitTy
+        (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Δ) (HasQTypeM.box HasQTypeM.unitTy))
+          (HasQTypeM.pair (σ := .zero) (hRawBool_wf Δ) (HasQTypeM.box HasQTypeM.unitTy)
             (HasZeroType.varAt rfl rfl (hRawBool_wf Δ))
-            (HasZeroType.varAt rfl rfl HasQTypeM.box)))
+            (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))))
     simpa [Δ, HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
       HasQTypeM.app (σ := .zero) (hM_wk Δ) hc
   -- Inner body in `Γ₅ = [ListBool, .unitTy, ih, ListBool, rawBoolTy]`:
   let lhs := Term.app .zero lenListBool0 (.app .one (.app .one appListBool (.var 3)) (.var 0))
   let rhs := Term.app .one (.app .one addNat (.app .zero lenListBool0 (.var 3))) (.app .zero lenListBool0 (.var 0))
-  have htl5 : HasZeroType Γ₅ (.var 3) ListBool := HasZeroType.varAt rfl rfl HasQTypeM.box
-  have hys5 : HasZeroType Γ₅ (.var 0) ListBool := HasZeroType.varAt rfl rfl HasQTypeM.box
+  have htl5 : HasZeroType Γ₅ (.var 3) ListBool := HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy)
+  have hys5 : HasZeroType Γ₅ (.var 0) ListBool := HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy)
   have hlhs5 : HasZeroType Γ₅ lhs natTy := by
     have h1 : HasZeroType Γ₅ (.app .one appListBool (.var 3)) (.pi .one ListBool ListBool) := by
       simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
@@ -928,8 +933,8 @@ private theorem lenAppCons_typed :
           (.app .one (.app .one addNat (.app .zero lenListBool0 (.var 4))) (.app .zero lenListBool0 (.var 0)))))
       (.univ 0) := by
     let Γ₆ := ListBool :: Γ₅
-    have htl6 : HasZeroType Γ₆ (.var 4) ListBool := HasZeroType.varAt rfl rfl HasQTypeM.box
-    have hys6 : HasZeroType Γ₆ (.var 0) ListBool := HasZeroType.varAt rfl rfl HasQTypeM.box
+    have htl6 : HasZeroType Γ₆ (.var 4) ListBool := HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy)
+    have hys6 : HasZeroType Γ₆ (.var 0) ListBool := HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy)
     have hl6 : HasZeroType Γ₆ (.app .zero lenListBool0 (.app .one (.app .one appListBool (.var 4)) (.var 0))) natTy := by
       have h1 : HasZeroType Γ₆ (.app .one appListBool (.var 4)) (.pi .one ListBool ListBool) := by
         simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
@@ -951,7 +956,7 @@ private theorem lenAppCons_typed :
           HasQTypeM.app (σ := .zero) (hadd_wk Γ₆) ha
       simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
         HasQTypeM.app (σ := .zero) hc hb
-    exact HasQTypeM.pi HasQTypeM.box (HasQTypeM.eqTy HasQTypeM.natTy_wf hl6 hr6)
+    exact HasQTypeM.pi (HasQTypeM.box HasQTypeM.unitTy) (HasQTypeM.eqTy HasQTypeM.natTy_wf hl6 hr6)
   have hih5_pi : HasZeroType Γ₅ (.var 2)
       (.pi .zero ListBool
         (.eqTy natTy
@@ -970,11 +975,11 @@ private theorem lenAppCons_typed :
     have hlhs6 : HasZeroType (natTy :: Γ₅) (rename (· + 1) lhs) natTy := by
       simpa [HasZeroType, zeroVec, rename] using hasQTypeM_weaken0 (W := natTy) hlhs5
     exact HasQTypeM.eqTy HasQTypeM.natTy_wf
-      (HasQTypeM.roll (P := polyNat) (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.natTy_wf hlhs6))
-      (HasQTypeM.roll (P := polyNat) (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.natTy_wf
+      (HasQTypeM.roll (P := ppolyNat) HasQTypeM.unitTy (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.natTy_wf hlhs6))
+      (HasQTypeM.roll (P := ppolyNat) HasQTypeM.unitTy (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.natTy_wf
         (HasZeroType.varAt rfl rfl HasQTypeM.natTy_wf)))
   have hsucc_lhs : HasZeroType Γ₅ (succNat lhs) natTy :=
-    HasQTypeM.roll (P := polyNat) (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.natTy_wf hlhs5)
+    HasQTypeM.roll (P := ppolyNat) HasQTypeM.unitTy (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.natTy_wf hlhs5)
   have heq5 : HasZeroType Γ₅
       (.eqElim natTy (.eqTy natTy (succNat (rename (· + 1) lhs)) (succNat (.var 0)))
         (.refl (succNat lhs)) lhs rhs (.app .zero (.var 2) (.var 0)))
@@ -998,16 +1003,16 @@ private theorem lenAppCons_typed :
         (.app .zero lenAppMotiveFn (consRawBool (tag (.var 0)) (.var 2))) := by
     intro tag htag_wf htag_psub htag_app
     have hu4 : HasZeroType Γ₄ (.var 0) .unitTy := HasZeroType.varAt rfl rfl HasQTypeM.unitTy
-    have htl4 : HasZeroType Γ₄ (.var 2) ListBool := HasZeroType.varAt rfl rfl HasQTypeM.box
+    have htl4 : HasZeroType Γ₄ (.var 2) ListBool := HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy)
     have hCu_wf : HasZeroType (.unitTy :: Γ₄)
         (.app .zero lenAppMotiveFn (consRawBool (tag (.var 0)) (.var 3))) (.univ 0) := by
       let Δ := .unitTy :: Γ₄
       have hc : HasZeroType Δ (consRawBool (tag (.var 0)) (.var 3)) ListBool :=
-        HasQTypeM.roll (P := polyListBool)
-          (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Δ) HasQTypeM.box)
-            (HasQTypeM.pair (σ := .zero) (hRawBool_wf Δ) HasQTypeM.box
+        HasQTypeM.roll (P := ppolyListBool) HasQTypeM.unitTy
+          (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Δ) (HasQTypeM.box HasQTypeM.unitTy))
+            (HasQTypeM.pair (σ := .zero) (hRawBool_wf Δ) (HasQTypeM.box HasQTypeM.unitTy)
               (htag_wf Δ (.var 0) (HasZeroType.varAt rfl rfl HasQTypeM.unitTy))
-              (HasZeroType.varAt rfl rfl HasQTypeM.box)))
+              (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))))
       simpa [Δ, HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
         HasQTypeM.app (σ := .zero) (hM_wk Δ) hc
     let target5 := Term.eqTy natTy
@@ -1015,9 +1020,9 @@ private theorem lenAppCons_typed :
       (.app .one (.app .one addNat (.app .zero lenListBool0 (consRawBool (tag .star) (.var 3)))) (.app .zero lenListBool0 (.var 0)))
     have htarget5_wf : HasZeroType Γ₅ target5 (.univ 0) := by
       have hcons5 : HasZeroType Γ₅ (consRawBool (tag .star) (.var 3)) ListBool :=
-        HasQTypeM.roll (P := polyListBool)
-          (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Γ₅) HasQTypeM.box)
-            (HasQTypeM.pair (σ := .zero) (hRawBool_wf Γ₅) HasQTypeM.box (htag_wf Γ₅ .star HasQTypeM.star) htl5))
+        HasQTypeM.roll (P := ppolyListBool) HasQTypeM.unitTy
+          (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Γ₅) (HasQTypeM.box HasQTypeM.unitTy))
+            (HasQTypeM.pair (σ := .zero) (hRawBool_wf Γ₅) (HasQTypeM.box HasQTypeM.unitTy) (htag_wf Γ₅ .star HasQTypeM.star) htl5))
       have hl : HasZeroType Γ₅ (.app .zero lenListBool0 (.app .one (.app .one appListBool (consRawBool (tag .star) (.var 3))) (.var 0))) natTy := by
         have h1 : HasZeroType Γ₅ (.app .one appListBool (consRawBool (tag .star) (.var 3))) (.pi .one ListBool ListBool) := by
           simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
@@ -1051,9 +1056,9 @@ private theorem lenAppCons_typed :
           (.refl (succNat lhs)) lhs rhs (.app .zero (.var 2) (.var 0))) target5 :=
       HasQTypeM.conv heq5 htarget5_wf (conv_eqTy hconv_lhs.symm hconv_rhs.symm)
     have hcons4_star : HasZeroType Γ₄ (consRawBool (tag .star) (.var 2)) ListBool :=
-      HasQTypeM.roll (P := polyListBool)
-        (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Γ₄) HasQTypeM.box)
-          (HasQTypeM.pair (σ := .zero) (hRawBool_wf Γ₄) HasQTypeM.box (htag_wf Γ₄ .star HasQTypeM.star) htl4))
+      HasQTypeM.roll (P := ppolyListBool) HasQTypeM.unitTy
+        (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Γ₄) (HasQTypeM.box HasQTypeM.unitTy))
+          (HasQTypeM.pair (σ := .zero) (hRawBool_wf Γ₄) (HasQTypeM.box HasQTypeM.unitTy) (htag_wf Γ₄ .star HasQTypeM.star) htl4))
     have hret4_star_wf : HasZeroType Γ₄ (.app .zero lenAppMotiveFn (consRawBool (tag .star) (.var 2))) (.univ 0) := by
       simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
         HasQTypeM.app (σ := .zero) (hM_wk Γ₄) hcons4_star
@@ -1067,7 +1072,7 @@ private theorem lenAppCons_typed :
             (.eqElim natTy (.eqTy natTy (succNat (rename (· + 1) lhs)) (succNat (.var 0)))
               (.refl (succNat lhs)) lhs rhs (.app .zero (.var 2) (.var 0))))
           (.pi .zero ListBool target5) :=
-        HasQTypeM.lam (σ := .zero) (q := .zero) HasQTypeM.box htarget5_wf hbody5
+        HasQTypeM.lam (σ := .zero) (q := .zero) (HasQTypeM.box HasQTypeM.unitTy) htarget5_wf hbody5
       have hbeta := lenAppMotiveFn_beta (consRawBool (tag .star) (.var 2))
       have htag_ren : rename (· + 1) (tag .star) = tag .star := by
         rw [rename_eq_psubst, htag_psub]; rfl
@@ -1113,9 +1118,9 @@ private theorem lenAppCons_typed :
       (.pi .zero ListBool
         (.pi .zero (.app .zero lenAppMotiveFn (.var 0))
           (.app .zero lenAppMotiveFn (consRawBool (.var 2) (.var 1))))) (.univ 0) :=
-    HasQTypeM.pi HasQTypeM.box hpi2_wf
+    HasQTypeM.pi (HasQTypeM.box HasQTypeM.unitTy) hpi2_wf
   exact HasQTypeM.lam (σ := .zero) (q := .zero) (hRawBool_wf []) hpi1_wf
-    (HasQTypeM.lam (σ := .zero) (q := .zero) HasQTypeM.box hpi2_wf
+    (HasQTypeM.lam (σ := .zero) (q := .zero) (HasQTypeM.box HasQTypeM.unitTy) hpi2_wf
       (HasQTypeM.lam (σ := .zero) (q := .zero) hih_ty_wf hret3_wf hbody3))
 
 theorem lenAppProof_typed : HasZeroType [] lenAppProofTerm lenAppSpec := by
@@ -1175,7 +1180,7 @@ def unconsMotiveStep : Term :=
           (.sigma .one boolTy (VecBool (.var 2))))))
 
 def unconsMotive (n : Term) : Term :=
-  .indBox polyNat (.univ 0) unconsMotiveStep n
+  .indBox ppolyNat .unitTy (.univ 0) unconsMotiveStep n
 
 /-- Repacks one unrolled layer `Unit + (rawBoolTy ⊗^1 ListBool)` back into `ListBool`. -/
 def repackRawList (r : Term) : Term :=
@@ -1193,7 +1198,7 @@ def unrollListBool : Term :=
       (.letPair .one .one Out (.var 0)
         (.inr .unitTy (.sigma .one rawBoolTy ListBool)
           (.pair .one rawBoolTy ListBool (.var 1) (repackRawList (.var 0))))))
-  .lam .one ListBool (foldBox polyListBool Out step (.var 0))
+  .lam .one ListBool (foldBox ppolyListBool .unitTy Out step (.var 0))
 
 theorem unrollListBool_typed :
     HasQType [] [] unrollListBool
@@ -1203,7 +1208,7 @@ theorem unrollListBool_typed :
 /-- Dependent linear elimination on an unrolled layer `r : Unit + (rawBoolTy ⊗^1 ListBool)` into
 `unconsMotive (lenListBool0 @0 (repackRawList r))`:
 - `inl ()` returns `.star : Unit ≡ unconsMotive 0`,
-- `inr (rb, tl)` returns `(.roll polyBool rb, l2v tl) : boolTy ⊗^1 VecBool (lenListBool0 @0 tl) ≡ unconsMotive (succ (lenListBool0 @0 tl))`!
+- `inr (rb, tl)` returns `(.roll ppolyBool .unitTy rb, l2v tl) : boolTy ⊗^1 VecBool (lenListBool0 @0 tl) ≡ unconsMotive (succ (lenListBool0 @0 tl))`!
 Zero `absurd` needed — certified directly by `checkQType_sound rfl`! -/
 def unconsUnrolled : Term :=
   let Out := Term.sumTy .unitTy (.sigma .one rawBoolTy ListBool)
@@ -1216,13 +1221,13 @@ def unconsUnrolled : Term :=
         (unconsMotive (.app .zero lenListBool0 (repackRawList (.inr .unitTy (.sigma .one rawBoolTy ListBool) (.var 0)))))
         (.var 0)
         (.pair .one boolTy (VecBool (.app .zero lenListBool0 (.var 1)))
-          (.roll polyBool (.var 1)) (.app .one l2v (.var 0)))))
+          (.roll ppolyBool .unitTy (.var 1)) (.app .one l2v (.var 0)))))
 
 theorem unconsUnrolled_typed :
     HasQType [] [] unconsUnrolled
       (.pi .one (.sumTy .unitTy (.sigma .one rawBoolTy ListBool))
         (unconsMotive (.app .zero lenListBool0 (repackRawList (.var 0))))) :=
-  checkQType_sound (fuel := 120) (convFuel := 24) rfl
+  checkQType_sound (fuel := 120) (convFuel := 24) (by decide +kernel)
 
 /-- Safe linear `vuncons : VecBool (succNat n) ⊸ boolTy ⊗^1 VecBool n` via `unconsMotive` + `eqElim`
 large elimination (zero `absurd` needed!). -/
@@ -1244,14 +1249,14 @@ def vunconsWithProof (n xs hRepack : Term) : Term :=
 theorem unconsMotive_wf {Γ : Ctx} {n : Term} (hn : HasZeroType Γ n natTy) :
     HasZeroType Γ (unconsMotive n) (.univ 0) := by
   have hstep_cl : scopedBelow 0 unconsMotiveStep = true := rfl
-  have hstep0 : HasZeroType [] unconsMotiveStep (indBoxStepTy polyNat (.univ 0)) :=
+  have hstep0 : HasZeroType [] unconsMotiveStep (indBoxStepTy ppolyNat .unitTy (.univ 0)) :=
     checkZeroType_sound (fuel := 100) (convFuel := 16) rfl
-  have hstep : HasZeroType Γ unconsMotiveStep (indBoxStepTy polyNat (.univ 0)) := by
+  have hstep : HasZeroType Γ unconsMotiveStep (indBoxStepTy ppolyNat .unitTy (.univ 0)) := by
     have hw := hasQTypeM_weaken_prefix Γ hstep0
     simpa [HasZeroType, zeroVec, rename_closed _ hstep_cl,
-      rename_closed _ (show scopedBelow 0 (indBoxStepTy polyNat (.univ 0)) = true from rfl)] using hw
+      rename_closed _ (show scopedBelow 0 (indBoxStepTy ppolyNat .unitTy (.univ 0)) = true from rfl)] using hw
   have hi := HasQTypeM.indBox (σ := .zero) (γ_s := zeroVec Γ.length) (zeroVec_length Γ.length)
-    (HasQTypeM.univ 0) (by simpa [Mode.toGrade, Grade.mul, scaleVec_zero] using hstep) hn
+    HasQTypeM.unitTy (HasQTypeM.univ 0) (by simpa [Mode.toGrade, Grade.mul, scaleVec_zero] using hstep) hn
   simpa [unconsMotive, HasZeroType, Mode.toGrade, Grade.mul, scaleVec_zero,
     addVec_zeroVec, subst0, psubst] using hi
 
@@ -1336,12 +1341,12 @@ theorem vunconsWithProof_typed {n xs hRepack : Term}
     simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, subst0, psubst] using
       HasQTypeM.app (σ := .zero) (hlen_fn []) (demote_to_zero hxs_val)
   have hsucc_n : HasZeroType [] (succNat n) natTy :=
-    HasQTypeM.roll (P := polyNat) (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.natTy_wf hn)
+    HasQTypeM.roll (P := ppolyNat) HasQTypeM.unitTy (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.natTy_wf hn)
   have hPxs_wf : HasZeroType [ListBool]
       (.eqTy natTy (.app .zero lenListBool0 (.var 0)) (rename (· + 1) (succNat n))) (.univ 0) := by
     have hl0 : HasZeroType [ListBool] (.app .zero lenListBool0 (.var 0)) natTy := by
       simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, subst0, psubst] using
-        HasQTypeM.app (σ := .zero) (hlen_fn [ListBool]) (HasZeroType.varAt rfl rfl HasQTypeM.box)
+        HasQTypeM.app (σ := .zero) (hlen_fn [ListBool]) (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))
     exact HasQTypeM.eqTy HasQTypeM.natTy_wf hl0 (by simpa [HasZeroType, zeroVec, rename] using hasQTypeM_weaken0 hsucc_n)
   have hpfLen : HasZeroType []
       (refineProof (.eqTy natTy (.app .zero lenListBool0 (.var 0)) (rename (· + 1) (succNat n))) xs)
@@ -1355,7 +1360,7 @@ theorem vunconsWithProof_typed {n xs hRepack : Term}
       simpa [HasZeroType, zeroVec, rename, rename_closed _ lenListBool0_closed] using hasQTypeM_weaken0 (W := ListBool) hlen_rep
     have hl2 : HasZeroType [ListBool] (.app .zero lenListBool0 (.var 0)) natTy := by
       simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, subst0, psubst] using
-        HasQTypeM.app (σ := .zero) (hlen_fn [ListBool]) (HasZeroType.varAt rfl rfl HasQTypeM.box)
+        HasQTypeM.app (σ := .zero) (hlen_fn [ListBool]) (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))
     exact HasQTypeM.eqTy HasQTypeM.natTy_wf hl1 hl2
   let pf1Term := Term.eqElim ListBool
     (.eqTy natTy (.app .zero lenListBool0 (rename (· + 1) (repackRawList r)))
@@ -1364,7 +1369,7 @@ theorem vunconsWithProof_typed {n xs hRepack : Term}
     (repackRawList r) (refineVal xs) hRepack
   have hpf1 : HasZeroType [] pf1Term
       (.eqTy natTy (.app .zero lenListBool0 (repackRawList r)) (.app .zero lenListBool0 (refineVal xs))) := by
-    have he := HasQTypeM.eqElim (σ := .zero) HasQTypeM.box hC1_wf
+    have he := HasQTypeM.eqElim (σ := .zero) (HasQTypeM.box HasQTypeM.unitTy) hC1_wf
       (by simpa [HasZeroType, zeroVec, subst0, psubst, consSub, psubst_closed _ lenListBool0_closed,
         psubst_consSub_rename1] using HasQTypeM.refl HasQTypeM.natTy_wf hlen_rep)
       hrepack_wf (demote_to_zero hxs_val) hRep
@@ -1487,13 +1492,13 @@ private theorem repackUnrollCons_typed :
   let Γ₄ : Ctx := .unitTy :: Γ₃
   have hih_ty_wf : HasZeroType Γ₂ (.app .zero repackUnrollMotiveFn (.var 0)) (.univ 0) := by
     simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
-      HasQTypeM.app (σ := .zero) (hM_wk Γ₂) (HasZeroType.varAt rfl rfl HasQTypeM.box)
+      HasQTypeM.app (σ := .zero) (hM_wk Γ₂) (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))
   have hrb3 : HasZeroType Γ₃ (.var 2) rawBoolTy := HasZeroType.varAt rfl rfl (hRawBool_wf Γ₃)
-  have htl3 : HasZeroType Γ₃ (.var 1) ListBool := HasZeroType.varAt rfl rfl HasQTypeM.box
+  have htl3 : HasZeroType Γ₃ (.var 1) ListBool := HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy)
   have hcons3 : HasZeroType Γ₃ (consRawBool (.var 2) (.var 1)) ListBool :=
-    HasQTypeM.roll (P := polyListBool)
-      (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Γ₃) HasQTypeM.box)
-        (HasQTypeM.pair (σ := .zero) (hRawBool_wf Γ₃) HasQTypeM.box hrb3 htl3))
+    HasQTypeM.roll (P := ppolyListBool) HasQTypeM.unitTy
+      (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Γ₃) (HasQTypeM.box HasQTypeM.unitTy))
+        (HasQTypeM.pair (σ := .zero) (hRawBool_wf Γ₃) (HasQTypeM.box HasQTypeM.unitTy) hrb3 htl3))
   have hret3_wf : HasZeroType Γ₃ (.app .zero repackUnrollMotiveFn (consRawBool (.var 2) (.var 1))) (.univ 0) := by
     simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
       HasQTypeM.app (σ := .zero) (hM_wk Γ₃) hcons3
@@ -1502,11 +1507,11 @@ private theorem repackUnrollCons_typed :
       (.app .zero repackUnrollMotiveFn (consRawBool (.var 0) (.var 2))) (.univ 0) := by
     let Δ := rawBoolTy :: Γ₃
     have hc : HasZeroType Δ (consRawBool (.var 0) (.var 2)) ListBool :=
-      HasQTypeM.roll (P := polyListBool)
-        (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Δ) HasQTypeM.box)
-          (HasQTypeM.pair (σ := .zero) (hRawBool_wf Δ) HasQTypeM.box
+      HasQTypeM.roll (P := ppolyListBool) HasQTypeM.unitTy
+        (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Δ) (HasQTypeM.box HasQTypeM.unitTy))
+          (HasQTypeM.pair (σ := .zero) (hRawBool_wf Δ) (HasQTypeM.box HasQTypeM.unitTy)
             (HasZeroType.varAt rfl rfl (hRawBool_wf Δ))
-            (HasZeroType.varAt rfl rfl HasQTypeM.box)))
+            (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))))
     simpa [Δ, HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
       HasQTypeM.app (σ := .zero) (hM_wk Δ) hc
   -- Helper typing either `inl` or `inr` branch in `Γ₄ = .unitTy :: Γ₃`:
@@ -1524,7 +1529,7 @@ private theorem repackUnrollCons_typed :
         (.app .zero repackUnrollMotiveFn (consRawBool (tag (.var 0)) (.var 2))) := by
     intro tag htag_wf htag_psub htag_star r0
     have hu4 : HasZeroType Γ₄ (.var 0) .unitTy := HasZeroType.varAt rfl rfl HasQTypeM.unitTy
-    have htl4 : HasZeroType Γ₄ (.var 2) ListBool := HasZeroType.varAt rfl rfl HasQTypeM.box
+    have htl4 : HasZeroType Γ₄ (.var 2) ListBool := HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy)
     have hr0_4 : HasZeroType Γ₄ r0 ListBool :=
       repackRawList_typed (by
         simpa [r0, HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
@@ -1536,17 +1541,17 @@ private theorem repackUnrollCons_typed :
       exact HasZeroType.varAt (Γ := Γ₄) (i := 1) (A₀ := .app .zero repackUnrollMotiveFn (.var 0))
         (A := .app .zero repackUnrollMotiveFn (.var 2)) rfl (by simp [rename, rename_closed _ hM_cl]) hwf
     have hih4_eq : HasZeroType Γ₄ (.var 1) (.eqTy ListBool r0 (.var 2)) :=
-      HasQTypeM.conv hih4_raw (HasQTypeM.eqTy HasQTypeM.box hr0_4 htl4)
+      HasQTypeM.conv hih4_raw (HasQTypeM.eqTy (HasQTypeM.box HasQTypeM.unitTy) hr0_4 htl4)
         (repackUnrollMotiveFn_beta (.var 2))
     have hCu_wf : HasZeroType (.unitTy :: Γ₄)
         (.app .zero repackUnrollMotiveFn (consRawBool (tag (.var 0)) (.var 3))) (.univ 0) := by
       let Δ := .unitTy :: Γ₄
       have hc : HasZeroType Δ (consRawBool (tag (.var 0)) (.var 3)) ListBool :=
-        HasQTypeM.roll (P := polyListBool)
-          (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Δ) HasQTypeM.box)
-            (HasQTypeM.pair (σ := .zero) (hRawBool_wf Δ) HasQTypeM.box
+        HasQTypeM.roll (P := ppolyListBool) HasQTypeM.unitTy
+          (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Δ) (HasQTypeM.box HasQTypeM.unitTy))
+            (HasQTypeM.pair (σ := .zero) (hRawBool_wf Δ) (HasQTypeM.box HasQTypeM.unitTy)
               (htag_wf Δ (.var 0) (HasZeroType.varAt rfl rfl HasQTypeM.unitTy))
-              (HasZeroType.varAt rfl rfl HasQTypeM.box)))
+              (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))))
       simpa [Δ, HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
         HasQTypeM.app (σ := .zero) (hM_wk Δ) hc
     have hCeq_wf : HasZeroType (ListBool :: Γ₄)
@@ -1555,23 +1560,23 @@ private theorem repackUnrollCons_typed :
       have hr0_5 : HasZeroType Δ (rename (· + 1) r0) ListBool := by
         simpa [Δ, HasZeroType, zeroVec, rename] using hasQTypeM_weaken0 (W := ListBool) hr0_4
       have hL : HasZeroType Δ (consRawBool (tag .star) (rename (· + 1) r0)) ListBool :=
-        HasQTypeM.roll (P := polyListBool)
-          (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Δ) HasQTypeM.box)
-            (HasQTypeM.pair (σ := .zero) (hRawBool_wf Δ) HasQTypeM.box (htag_wf Δ .star HasQTypeM.star) hr0_5))
+        HasQTypeM.roll (P := ppolyListBool) HasQTypeM.unitTy
+          (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Δ) (HasQTypeM.box HasQTypeM.unitTy))
+            (HasQTypeM.pair (σ := .zero) (hRawBool_wf Δ) (HasQTypeM.box HasQTypeM.unitTy) (htag_wf Δ .star HasQTypeM.star) hr0_5))
       have hR : HasZeroType Δ (consRawBool (tag .star) (.var 0)) ListBool :=
-        HasQTypeM.roll (P := polyListBool)
-          (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Δ) HasQTypeM.box)
-            (HasQTypeM.pair (σ := .zero) (hRawBool_wf Δ) HasQTypeM.box (htag_wf Δ .star HasQTypeM.star)
-              (HasZeroType.varAt rfl rfl HasQTypeM.box)))
-      exact HasQTypeM.eqTy HasQTypeM.box hL hR
+        HasQTypeM.roll (P := ppolyListBool) HasQTypeM.unitTy
+          (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Δ) (HasQTypeM.box HasQTypeM.unitTy))
+            (HasQTypeM.pair (σ := .zero) (hRawBool_wf Δ) (HasQTypeM.box HasQTypeM.unitTy) (htag_wf Δ .star HasQTypeM.star)
+              (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))))
+      exact HasQTypeM.eqTy (HasQTypeM.box HasQTypeM.unitTy) hL hR
     have hcons_r0 : HasZeroType Γ₄ (consRawBool (tag .star) r0) ListBool :=
-      HasQTypeM.roll (P := polyListBool)
-        (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Γ₄) HasQTypeM.box)
-          (HasQTypeM.pair (σ := .zero) (hRawBool_wf Γ₄) HasQTypeM.box (htag_wf Γ₄ .star HasQTypeM.star) hr0_4))
+      HasQTypeM.roll (P := ppolyListBool) HasQTypeM.unitTy
+        (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Γ₄) (HasQTypeM.box HasQTypeM.unitTy))
+          (HasQTypeM.pair (σ := .zero) (hRawBool_wf Γ₄) (HasQTypeM.box HasQTypeM.unitTy) (htag_wf Γ₄ .star HasQTypeM.star) hr0_4))
     have hcons_tl : HasZeroType Γ₄ (consRawBool (tag .star) (.var 2)) ListBool :=
-      HasQTypeM.roll (P := polyListBool)
-        (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Γ₄) HasQTypeM.box)
-          (HasQTypeM.pair (σ := .zero) (hRawBool_wf Γ₄) HasQTypeM.box (htag_wf Γ₄ .star HasQTypeM.star) htl4))
+      HasQTypeM.roll (P := ppolyListBool) HasQTypeM.unitTy
+        (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.sigma (hRawBool_wf Γ₄) (HasQTypeM.box HasQTypeM.unitTy))
+          (HasQTypeM.pair (σ := .zero) (hRawBool_wf Γ₄) (HasQTypeM.box HasQTypeM.unitTy) (htag_wf Γ₄ .star HasQTypeM.star) htl4))
     have hret_star_wf : HasZeroType Γ₄ (.app .zero repackUnrollMotiveFn (consRawBool (tag .star) (.var 2))) (.univ 0) := by
       simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec_zero, addVec_zeroVec, subst0, psubst] using
         HasQTypeM.app (σ := .zero) (hM_wk Γ₄) hcons_tl
@@ -1580,9 +1585,9 @@ private theorem repackUnrollCons_typed :
           (.eqTy ListBool (consRawBool (tag .star) (rename (· + 1) r0)) (consRawBool (tag .star) (.var 0)))
           (.refl (consRawBool (tag .star) r0)) r0 (.var 2) (.var 1))
         (.eqTy ListBool (consRawBool (tag .star) r0) (consRawBool (tag .star) (.var 2))) := by
-      have he := HasQTypeM.eqElim (σ := .zero) HasQTypeM.box hCeq_wf
+      have he := HasQTypeM.eqElim (σ := .zero) (HasQTypeM.box HasQTypeM.unitTy) hCeq_wf
         (by simpa [HasZeroType, zeroVec, consRawBool, subst0, psubst, htag_psub, consSub, psubst_consSub_rename1] using
-          HasQTypeM.refl HasQTypeM.box hcons_r0)
+          HasQTypeM.refl (HasQTypeM.box HasQTypeM.unitTy) hcons_r0)
         hr0_4 htl4 hih4_eq
       simpa [HasZeroType, zeroVec, consRawBool, subst0, psubst, htag_psub, consSub, psubst_consSub_rename1] using he
     have heq' : HasZeroType Γ₄
@@ -1635,9 +1640,9 @@ private theorem repackUnrollCons_typed :
       (.pi .zero ListBool
         (.pi .zero (.app .zero repackUnrollMotiveFn (.var 0))
           (.app .zero repackUnrollMotiveFn (consRawBool (.var 2) (.var 1))))) (.univ 0) :=
-    HasQTypeM.pi HasQTypeM.box hpi2_wf
+    HasQTypeM.pi (HasQTypeM.box HasQTypeM.unitTy) hpi2_wf
   exact HasQTypeM.lam (σ := .zero) (q := .zero) (hRawBool_wf []) hpi1_wf
-    (HasQTypeM.lam (σ := .zero) (q := .zero) HasQTypeM.box hpi2_wf
+    (HasQTypeM.lam (σ := .zero) (q := .zero) (HasQTypeM.box HasQTypeM.unitTy) hpi2_wf
       (HasQTypeM.lam (σ := .zero) (q := .zero) hih_ty_wf hret3_wf hbody3))
 
 theorem repackUnrollProof_typed : HasZeroType [] repackUnrollProofTerm repackUnrollSpec := by
@@ -1667,7 +1672,7 @@ theorem vuncons_typed {n : Term} (hn : HasZeroType [] n natTy) :
       (.pi .one (VecBool (succNat n)) (.sigma .one boolTy (VecBool (rename (· + 2) n)))) := by
   let Vsn := VecBool (succNat n)
   have hsn : HasZeroType [] (succNat n) natTy :=
-    HasQTypeM.roll (P := polyNat) (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.natTy_wf hn)
+    HasQTypeM.roll (P := ppolyNat) HasQTypeM.unitTy (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.natTy_wf hn)
   have hVsn_wf : HasZeroType [] Vsn (.univ 0) := VecBool_wf hsn
   have hOut_wf : HasZeroType [Vsn] (.sigma .one boolTy (VecBool (rename (· + 2) n))) (.univ 0) :=
     HasQTypeM.sigma HasQTypeM.boolTy_wf
@@ -1728,7 +1733,7 @@ theorem vuncons_typed {n : Term} (hn : HasZeroType [] n natTy) :
       (.eqTy natTy (.app .zero lenListBool0 (.var 0)) (rename (· + 1) (succNat (rename (· + 1) n)))) (.univ 0) := by
     have hl0 : HasZeroType [ListBool, Vsn] (.app .zero lenListBool0 (.var 0)) natTy := by
       simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, Grade.add, subst0, psubst] using
-        HasQTypeM.app (σ := .zero) (hlen_fn [ListBool, Vsn]) (HasZeroType.varAt rfl rfl HasQTypeM.box)
+        HasQTypeM.app (σ := .zero) (hlen_fn [ListBool, Vsn]) (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))
     exact HasQTypeM.eqTy HasQTypeM.natTy_wf hl0 (weakenZ1 ListBool hsn1)
   have hpfLen : HasZeroType [Vsn]
       (refineProof (.eqTy natTy (.app .zero lenListBool0 (.var 0)) (rename (· + 1) (succNat (rename (· + 1) n)))) (.var 0))
@@ -1757,7 +1762,7 @@ theorem vuncons_typed {n : Term} (hn : HasZeroType [] n natTy) :
       simpa [HasZeroType, zeroVec, rename, rename_closed _ lenListBool0_closed] using weakenZ1 ListBool hlen_rep
     have hl2 : HasZeroType [ListBool, Vsn] (.app .zero lenListBool0 (.var 0)) natTy := by
       simpa [HasZeroType, Mode.toGrade, Mode.ofGrade, Grade.mul, scaleVec, addVec, Grade.add, subst0, psubst] using
-        HasQTypeM.app (σ := .zero) (hlen_fn [ListBool, Vsn]) (HasZeroType.varAt rfl rfl HasQTypeM.box)
+        HasQTypeM.app (σ := .zero) (hlen_fn [ListBool, Vsn]) (HasZeroType.varAt rfl rfl (HasQTypeM.box HasQTypeM.unitTy))
     exact HasQTypeM.eqTy HasQTypeM.natTy_wf hl1 hl2
   let pf1Term := Term.eqElim ListBool
     (.eqTy natTy (.app .zero lenListBool0 (rename (· + 1) (repackRawList r)))
@@ -1766,7 +1771,7 @@ theorem vuncons_typed {n : Term} (hn : HasZeroType [] n natTy) :
     (repackRawList r) (refineVal (.var 0)) (.app .zero repackUnrollProofTerm (refineVal (.var 0)))
   have hpf1 : HasZeroType [Vsn] pf1Term
       (.eqTy natTy (.app .zero lenListBool0 (repackRawList r)) (.app .zero lenListBool0 (refineVal (.var 0)))) := by
-    have he := HasQTypeM.eqElim (σ := .zero) HasQTypeM.box hC1_wf
+    have he := HasQTypeM.eqElim (σ := .zero) (HasQTypeM.box HasQTypeM.unitTy) hC1_wf
       (by simpa [HasZeroType, zeroVec, subst0, psubst, consSub, psubst_closed _ lenListBool0_closed,
         psubst_consSub_rename1] using HasQTypeM.refl HasQTypeM.natTy_wf hlen_rep)
       hrepack_wf (demote_to_zero hxs_val) hRep
@@ -1934,8 +1939,7 @@ theorem additive_both_projections_require_omega {R A₁ A₂ e₁ e₂ T : Term}
                   | zero => exact (hg₂ rfl).elim
                   | one => rfl
                   | omega => rfl
-  | conv _ _ _ ih => exact ih hσ hΓ ht hγ
-  | cumul _ ih => exact ih hσ hΓ ht hγ
+  | subType _ _ _ ih _ => exact ih hσ hΓ ht hγ
   | subUsage _ hsub ih =>
       subst hγ
       cases hsub with
@@ -1945,5 +1949,219 @@ theorem additive_both_projections_require_omega {R A₁ A₂ e₁ e₂ T : Term}
           cases hle
           rfl
   | _ => cases ht
+
+/-! ## 3. Polymorphic Zero-Cost Linear Ornaments over `ListBox A : U_l`
+
+The `VecBool` development above is the `A := Bool` instance of a payload-polymorphic one:
+`lenList0 l A : ListBox A →_0 natTy` ignores elements at grade `0`, so `VecRefined l A n` is a
+refinement of `ListBox A` whose coercions erase to the identity for every payload `A :^0 U_l`. -/
+
+/-- Algebra of the length catamorphism, in context `[ListBox A, A : U_l]`: `1 + A ⊗ Nat ⊸ Nat`.
+The element component is dropped, which is sound only at grade `0` (see `lenListPoly`). -/
+def lenStepP : Term :=
+  .lam .one (.sumTy .unitTy (.sigma .one (.var 1) natTy))
+    (.caseSum .one natTy .unitTy (.sigma .one (.var 2) natTy) (.var 0)
+      (.unitElim natTy (.var 0) zeroNat)
+      (.letPair .one .one natTy (.var 0) (succNat (.var 0))))
+
+/-- `lenListPoly l : Π (A :^0 U_l), ListBox A →_0 natTy`. -/
+def lenListPoly (l : Nat) : Term :=
+  .lam .zero (.univ l) (.lam .zero (LB 0) (foldBox ppolyList (.var 1) natTy lenStepP (.var 0)))
+
+private theorem subst0_natTy (u : Term) : subst0 u natTy = natTy := rfl
+
+theorem lenStepP_typed (l : Nat) :
+    HasZeroType [LB 0, .univ l] lenStepP (.pi .one (.sumTy .unitTy (.sigma .one (.var 1) natTy)) natTy) := by
+  let Γ2 : Ctx := [LB 0, .univ l]
+  let V : Term := .sumTy .unitTy (.sigma .one (.var 1) natTy)
+  let Γ3 : Ctx := V :: Γ2
+  have hA2 : HasZeroType Γ2 (.var 1) (.univ l) := varTy (Γ := Γ2) (k := 1) (l := l) rfl
+  have hSig2 : HasZeroType Γ2 (.sigma .one (.var 1) natTy) (.univ (uMax l 0)) :=
+    HasQTypeM.sigma hA2 HasQTypeM.natTy_wf
+  have hV2 : HasZeroType Γ2 V (.univ (uMax 0 (uMax l 0))) := HasQTypeM.sumTy HasQTypeM.unitTy hSig2
+  have hSig3 : HasZeroType Γ3 (.sigma .one (.var 2) natTy) (.univ (uMax l 0)) :=
+    HasQTypeM.sigma (varTy (Γ := Γ3) (k := 2) (l := l) rfl) HasQTypeM.natTy_wf
+  have hscrut : HasZeroType Γ3 (.var 0) (.sumTy .unitTy (.sigma .one (.var 2) natTy)) :=
+    HasZeroType.varAt (Γ := Γ3) (i := 0) rfl rfl
+      (HasQTypeM.sumTy HasQTypeM.unitTy
+        (HasQTypeM.sigma (varTy (Γ := Γ3) (k := 2) (l := l) rfl) HasQTypeM.natTy_wf))
+  have hleft : HasZeroType (.unitTy :: Γ3) (.unitElim natTy (.var 0) zeroNat) natTy := by
+    have hu : HasZeroType (.unitTy :: Γ3) (.var 0) .unitTy :=
+      HasZeroType.varAt (Γ := .unitTy :: Γ3) (i := 0) rfl rfl HasQTypeM.unitTy
+    have h := HasQTypeM.unitElim (σ := .zero) (C := natTy) HasQTypeM.natTy_wf hu
+      (HasQTypeM.zeroNat_typed (σ := .zero))
+    simpa only [HasZeroType, addVec_zeroVec, subst0_natTy] using h
+  have hright : HasZeroType (.sigma .one (.var 2) natTy :: Γ3)
+      (.letPair .one .one natTy (.var 0) (succNat (.var 0))) natTy := by
+    have hp : HasZeroType (.sigma .one (.var 2) natTy :: Γ3) (.var 0) (.sigma .one (.var 3) natTy) :=
+      HasZeroType.varAt (Γ := .sigma .one (.var 2) natTy :: Γ3) (i := 0) rfl rfl
+        (HasQTypeM.sigma (varTy (Γ := .sigma .one (.var 2) natTy :: Γ3) (k := 3) (l := l) rfl) HasQTypeM.natTy_wf)
+    have hb : HasZeroType (natTy :: .var 3 :: .sigma .one (.var 2) natTy :: Γ3) (succNat (.var 0))
+        (pairMotive .one (.var 3) natTy natTy) := by
+      have hv : HasZeroType (natTy :: .var 3 :: .sigma .one (.var 2) natTy :: Γ3) (.var 0) natTy :=
+        HasZeroType.varAt (Γ := natTy :: .var 3 :: .sigma .one (.var 2) natTy :: Γ3) (i := 0) rfl rfl
+          HasQTypeM.natTy_wf
+      exact HasQTypeM.succNat_typed hv
+    have h := HasQTypeM.letPair (σ := .zero) (q := .one) (r := .one) (A := .var 3) (B := natTy) (C := natTy)
+      (γ_b := zeroVec (Γ3.length + 1)) (by decide)
+      (varTy (Γ := .sigma .one (.var 2) natTy :: Γ3) (k := 3) (l := l) rfl) HasQTypeM.natTy_wf
+      HasQTypeM.natTy_wf hp (by simpa [HasZeroType, zeroVec, Mode.toGrade, Grade.mul] using hb)
+    simpa [HasZeroType, zeroVec, addVec, Mode.toGrade, Grade.mul, subst0_natTy] using h
+  have hcase : HasZeroType Γ3
+      (.caseSum .one natTy .unitTy (.sigma .one (.var 2) natTy) (.var 0)
+        (.unitElim natTy (.var 0) zeroNat)
+        (.letPair .one .one natTy (.var 0) (succNat (.var 0)))) natTy := by
+    have h := HasQTypeM.caseSum (σ := .zero) (r := .one) (C := natTy) (A := .unitTy)
+      (B := .sigma .one (.var 2) natTy) (γ_br := zeroVec Γ3.length) (by decide) HasQTypeM.unitTy hSig3
+      HasQTypeM.natTy_wf hscrut hleft
+      hright
+    simpa [HasZeroType, zeroVec, addVec, Mode.toGrade, Grade.mul, subst0_natTy] using h
+  have h := HasQTypeM.lam (σ := .zero) (q := .one) hV2 HasQTypeM.natTy_wf hcase
+  exact h
+
+theorem lenListPoly_typed (l : Nat) :
+    HasZeroType [] (lenListPoly l) (.pi .zero (.univ l) (.pi .zero (LB 0) natTy)) := by
+  let Γ1 : Ctx := [.univ l]
+  let Γ2 : Ctx := [LB 0, .univ l]
+  have hLB : HasZeroType Γ1 (LB 0) (.univ l) := LB_wf (Γ := Γ1) (k := 0) (l := l) rfl
+  have hfold : HasZeroType Γ2 (foldBox ppolyList (.var 1) natTy lenStepP (.var 0)) natTy :=
+    foldBox_typed (σ := .zero) (γ_s := zeroVec 2) (P := ppolyList) (Pa := .var 1) (R := natTy)
+      (lp := l) (l := 0) rfl (varTy (Γ := Γ2) (k := 1) (l := l) rfl) HasQTypeM.natTy_wf
+      (lenStepP_typed l)
+      (HasZeroType.varAt (Γ := Γ2) (i := 0) rfl rfl (LB_wf (Γ := Γ2) (k := 1) (l := l) rfl))
+  have h1 : HasZeroType Γ1 (.lam .zero (LB 0) (foldBox ppolyList (.var 1) natTy lenStepP (.var 0)))
+      (.pi .zero (LB 0) natTy) :=
+    HasQTypeM.lam (σ := .zero) (q := .zero) hLB HasQTypeM.natTy_wf hfold
+  exact HasQTypeM.lam (σ := .zero) (q := .zero) (HasQTypeM.univ l)
+    (HasQTypeM.pi hLB HasQTypeM.natTy_wf) h1
+
+private theorem lenListPoly_closed (l : Nat) : scopedBelow 0 (lenListPoly l) = true := rfl
+
+/-- Zero-grade length catamorphism over `ListBox A`, polymorphic in the payload type `A :^0 U_l`:
+`lenList0 l A : ListBox A →_0 natTy`. -/
+def lenList0 (l : Nat) (A : Term) : Term := .app .zero (lenListPoly l) A
+
+theorem psubst_lenList0 (σ : Nat → Term) (l : Nat) (A : Term) :
+    psubst σ (lenList0 l A) = lenList0 l (psubst σ A) := by
+  simp only [lenList0, psubst, psubst_closed σ (lenListPoly_closed l)]
+
+theorem rename_lenList0 (ξ : Nat → Nat) (l : Nat) (A : Term) :
+    rename ξ (lenList0 l A) = lenList0 l (rename ξ A) := by
+  simp only [lenList0, rename, rename_closed ξ (lenListPoly_closed l)]
+
+theorem lenList0_typed {Γ : Ctx} {A : Term} {l : Nat} (hA : HasZeroType Γ A (.univ l)) :
+    HasZeroType Γ (lenList0 l A) (.pi .zero (ListBox A) natTy) := by
+  have hw := hasQTypeM_weaken_prefix Γ (lenListPoly_typed l)
+  have hT : scopedBelow 0 (Term.pi .zero (.univ l) (.pi .zero (LB 0) natTy)) = true := rfl
+  rw [rename_closed _ (lenListPoly_closed l), rename_closed _ hT] at hw
+  exact HasZeroType.app (by simpa [HasZeroType, zeroVec] using hw) hA
+
+/-- **Polymorphic Zero-Cost Linear Vectors**: `VecRefined l A n := { xs :^1 ListBox A |^0 len xs = n }`
+for an arbitrary payload `A :^0 U_l`, sharing the runtime layout of `ListBox A`. -/
+def VecRefined (l : Nat) (A n : Term) : Term :=
+  Refined (ListBox A)
+    (.eqTy natTy (.app .zero (lenList0 l (rename (· + 1) A)) (.var 0)) (rename (· + 1) n))
+
+theorem VecRefined_wf {Γ : Ctx} {A n : Term} {l : Nat}
+    (hA : HasZeroType Γ A (.univ l)) (hn : HasZeroType Γ n natTy) :
+    HasZeroType Γ (VecRefined l A n) (.univ (uMax l 0)) := by
+  have hA1 : HasZeroType (ListBox A :: Γ) (rename (· + 1) A) (.univ l) := hasQTypeM_weaken0 hA
+  have hlen := lenList0_typed hA1
+  have hv0 : HasZeroType (ListBox A :: Γ) (.var 0) (ListBox (rename (· + 1) A)) :=
+    HasZeroType.varAt (Γ := ListBox A :: Γ) (i := 0) rfl rfl (listBox_wf hA1)
+  have happ : HasZeroType (ListBox A :: Γ) (.app .zero (lenList0 l (rename (· + 1) A)) (.var 0)) natTy :=
+    HasZeroType.app hlen hv0
+  have hn1 : HasZeroType (ListBox A :: Γ) (rename (· + 1) n) natTy := hasQTypeM_weaken0 hn
+  exact Refined_wf (listBox_wf hA) (HasQTypeM.eqTy HasQTypeM.natTy_wf happ hn1)
+
+/-- **Zero-Cost Forgetful Coercion** `VecRefined l A n ⊸ ListBox A`, erasing to `λ x. x` by `rfl`. -/
+def v2lParam (l : Nat) (A n : Term) : Term :=
+  .lam .one (VecRefined l A n) (refineVal (.var 0))
+
+theorem v2lParam_typed_and_zero_cost {Γ : Ctx} {A n : Term} {l : Nat}
+    (hA : HasZeroType Γ A (.univ l)) (hn : HasZeroType Γ n natTy) :
+    HasQType Γ (zeroVec Γ.length) (v2lParam l A n)
+      (.pi .one (VecRefined l A n) (rename (· + 1) (ListBox A))) ∧
+    erase (v2lParam l A n) = .rLam (.rVar 0) := by
+  have hVwf := VecRefined_wf hA hn
+  have hv0 : HasQType (VecRefined l A n :: Γ) (.one :: zeroVec Γ.length) (.var 0)
+      (rename (· + 1) (VecRefined l A n)) := by
+    simpa [unitVec, zeroVec, Mode.toGrade] using
+      HasQTypeM.var (σ := .one) (Γ := VecRefined l A n :: Γ) (i := 0) (A₀ := VecRefined l A n) rfl
+        (hasQTypeM_weaken0 hVwf)
+  have hval : HasQType (VecRefined l A n :: Γ) (.one :: zeroVec Γ.length) (refineVal (.var 0))
+      (rename (· + 1) (ListBox A)) := by
+    unfold VecRefined at hv0
+    rw [rename_Refined] at hv0
+    exact refineVal_typed hv0
+  exact ⟨HasQTypeM.lam hVwf (hasQTypeM_weaken0 (listBox_wf hA)) hval, rfl⟩
+
+private theorem subst0_rename_two (w t : Term) : subst0 w (rename (· + 2) t) = rename (· + 1) t := by
+  rw [subst0, psubst_rename, rename_eq_psubst]
+  exact psubst_ext t (fun _ => rfl)
+
+/-- **Zero-Cost Enriching Coercion** `Π (xs :^1 ListBox A), VecRefined l A (len xs)`,
+erasing to `λ x. x` by `rfl`. -/
+def l2vParam (l : Nat) (A : Term) : Term :=
+  .lam .one (ListBox A)
+    (refineIntro (ListBox (rename (· + 1) A))
+      (.eqTy natTy (.app .zero (lenList0 l (rename (· + 2) A)) (.var 0))
+        (.app .zero (lenList0 l (rename (· + 2) A)) (.var 1)))
+      (.var 0)
+      (.refl (.app .zero (lenList0 l (rename (· + 1) A)) (.var 0))))
+
+theorem l2vParam_typed_and_zero_cost {Γ : Ctx} {A : Term} {l : Nat}
+    (hA : HasZeroType Γ A (.univ l)) :
+    HasQType Γ (zeroVec Γ.length) (l2vParam l A)
+      (.pi .one (ListBox A)
+        (VecRefined l (rename (· + 1) A) (.app .zero (lenList0 l (rename (· + 1) A)) (.var 0)))) ∧
+    erase (l2vParam l A) = .rLam (.rVar 0) := by
+  have hLB := listBox_wf hA
+  have hA1 : HasZeroType (ListBox A :: Γ) (rename (· + 1) A) (.univ l) := hasQTypeM_weaken0 hA
+  have hA2 : HasZeroType (ListBox (rename (· + 1) A) :: ListBox A :: Γ) (rename (· + 2) A) (.univ l) := by
+    simpa [HasZeroType, zeroVec, rename] using
+      hasQTypeM_weaken_prefix [ListBox (rename (· + 1) A), ListBox A] hA
+  have hLB1 := listBox_wf hA1
+  have hlen2 := lenList0_typed hA2
+  have hv0 : HasZeroType (ListBox (rename (· + 1) A) :: ListBox A :: Γ) (.var 0)
+      (ListBox (rename (· + 2) A)) :=
+    HasZeroType.varAt (Γ := ListBox (rename (· + 1) A) :: ListBox A :: Γ) (i := 0) rfl
+      (by simp [ListBox, rename, rename_rename]) (listBox_wf hA2)
+  have hv1 : HasZeroType (ListBox (rename (· + 1) A) :: ListBox A :: Γ) (.var 1)
+      (ListBox (rename (· + 2) A)) :=
+    HasZeroType.varAt (Γ := ListBox (rename (· + 1) A) :: ListBox A :: Γ) (i := 1) rfl
+      (by simp [ListBox, rename]) (listBox_wf hA2)
+  have hP : HasZeroType (ListBox (rename (· + 1) A) :: ListBox A :: Γ)
+      (.eqTy natTy (.app .zero (lenList0 l (rename (· + 2) A)) (.var 0))
+        (.app .zero (lenList0 l (rename (· + 2) A)) (.var 1))) (.univ 0) :=
+    HasQTypeM.eqTy HasQTypeM.natTy_wf (HasZeroType.app hlen2 hv0) (HasZeroType.app hlen2 hv1)
+  have hw : HasQType (ListBox A :: Γ) (.one :: zeroVec Γ.length) (.var 0) (ListBox (rename (· + 1) A)) :=
+    HasQType.varAt (Γ := ListBox A :: Γ) (i := 0) rfl rfl hLB1
+  have hx : HasZeroType (ListBox A :: Γ) (.app .zero (lenList0 l (rename (· + 1) A)) (.var 0)) natTy :=
+    HasZeroType.app (lenList0_typed hA1)
+      (HasZeroType.varAt (Γ := ListBox A :: Γ) (i := 0) rfl rfl hLB1)
+  have hsub : subst0 (.var 0)
+      (.eqTy natTy (.app .zero (lenList0 l (rename (· + 2) A)) (.var 0))
+        (.app .zero (lenList0 l (rename (· + 2) A)) (.var 1))) =
+      .eqTy natTy (.app .zero (lenList0 l (rename (· + 1) A)) (.var 0))
+        (.app .zero (lenList0 l (rename (· + 1) A)) (.var 0)) := by
+    have e2 : psubst (consSub (.var 0) varSub) (rename (· + 2) A) = rename (· + 1) A :=
+      subst0_rename_two (.var 0) A
+    simp only [subst0, psubst, psubst_lenList0, e2, consSub, varSub]
+  have hh : HasZeroType (ListBox A :: Γ) (.refl (.app .zero (lenList0 l (rename (· + 1) A)) (.var 0)))
+      (subst0 (.var 0)
+        (.eqTy natTy (.app .zero (lenList0 l (rename (· + 2) A)) (.var 0))
+          (.app .zero (lenList0 l (rename (· + 2) A)) (.var 1)))) := by
+    rw [hsub]
+    exact HasQTypeM.refl HasQTypeM.natTy_wf hx
+  have hintro := refineIntro_typed (σ := .one) hLB1 hP hw hh
+  have hVeq : VecRefined l (rename (· + 1) A) (.app .zero (lenList0 l (rename (· + 1) A)) (.var 0)) =
+      Refined (ListBox (rename (· + 1) A))
+        (.eqTy natTy (.app .zero (lenList0 l (rename (· + 2) A)) (.var 0))
+          (.app .zero (lenList0 l (rename (· + 2) A)) (.var 1))) := by
+    simp only [VecRefined, rename, rename_lenList0, rename_rename]
+  refine ⟨?_, rfl⟩
+  rw [← hVeq] at hintro
+  exact HasQTypeM.lam (σ := .one) (q := .one) hLB (VecRefined_wf hA1 hx) hintro
 
 end DisplayedSelf.Core.Refinement

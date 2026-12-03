@@ -514,7 +514,7 @@ theorem natByJ_vs_linear_box_contrast (l : Nat) :
       DisplayedSelf.Core.Conv (DisplayedSelf.Core.Parametricity.applyThree t) (.app .one (.var 1) (.var 0))) ∧
     (∀ m n : Nat, m ≠ n → ¬ DisplayedSelf.Core.Conv (DisplayedSelf.Core.natLit m) (DisplayedSelf.Core.natLit n)) ∧
     DisplayedSelf.Core.HasQType [] []
-      (DisplayedSelf.Core.FunctorialBox.dupBox DisplayedSelf.Functorial.Dilemma.polyNat)
+      (DisplayedSelf.Core.FunctorialBox.dupBox DisplayedSelf.Core.ppolyNat)
       (.pi .one DisplayedSelf.Core.natTy (.sigma .one DisplayedSelf.Core.natTy DisplayedSelf.Core.natTy)) := by
   have hsep := box_vs_linear_church_separation l
   exact ⟨predicative_level_obstruction_natByJ, prop_natByJ_collapses_under_PI,

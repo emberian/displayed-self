@@ -4,6 +4,7 @@ Copyright (c) 2026. All rights reserved.
 import DisplayedSelf.Core.HeapSemantics
 import DisplayedSelf.Core.DependentIsect
 import DisplayedSelf.Core.Parametricity
+import DisplayedSelf.Core.PolarizedData
 
 /-!
 # Pretty-Printer for `λ_GDS` Terms, Erased Runtime Terms, and Graded Heaps (`DisplayedSelf.Surface.Pretty`)
@@ -21,7 +22,7 @@ open DisplayedSelf.Core
 open DisplayedSelf.Core.DependentIsect
 open DisplayedSelf.Core.HeapSemantics
 open DisplayedSelf.Core.Parametricity (nary naryTy)
-open DisplayedSelf.Functorial.Dilemma (PolyDesc polyUnit polyBool polyNat polyListBool polyBinTree)
+open DisplayedSelf.Functorial.Dilemma (PolyDesc)
 
 /-- Pretty-prints a QTT grade (`0`, `1`, `ω`). -/
 def prettyGrade : Grade → String
@@ -33,29 +34,30 @@ def prettyGrade : Grade → String
 def prettyUsage (γ : Usage) : String :=
   "[" ++ String.intercalate ", " (γ.map prettyGrade) ++ "]"
 
-/-- Pretty-prints a polynomial functor description `PolyDesc`, recognizing standard aliases. -/
-def prettyPolyDesc : PolyDesc → String
+/-- Pretty-prints a polynomial functor description `PPolyDesc`, recognizing standard aliases. -/
+def prettyPolyDesc : PPolyDesc → String
   | p =>
-      if p == polyUnit then "PolyUnit"
-      else if p == polyBool then "PolyBool"
-      else if p == polyNat then "PolyNat"
-      else if p == polyListBool then "PolyListBool"
-      else if p == polyBinTree then "PolyBinTree"
+      if p == ppolyUnit then "PolyUnit"
+      else if p == ppolyBool then "PolyBool"
+      else if p == ppolyNat then "PolyNat"
+      else if p == ppolyListBool then "PolyListBool"
+      else if p == ppolyBinTree then "PolyBinTree"
       else prettyPolyRaw p
 where
-  prettyPolyRaw : PolyDesc → String
+  prettyPolyRaw : PPolyDesc → String
     | .void       => "void"
     | .unit       => "unit"
+    | .param      => "A"
     | .recVar     => "X"
     | .sum P₁ P₂  => s!"({prettyPolyRaw P₁} + {prettyPolyRaw P₂})"
     | .prod P₁ P₂ => s!"({prettyPolyRaw P₁} * {prettyPolyRaw P₂})"
 
 /-- Recognizes a polynomial natural number literal encoded over `box polyNat`. -/
 def asNatLit : Term → Option Nat
-  | .roll P (.inl .unitTy (.box P') .star) =>
-      if P == polyNat && P' == polyNat then some 0 else none
-  | .roll P (.inr .unitTy (.box P') n) =>
-      if P == polyNat && P' == polyNat then
+  | .roll P .unitTy (.inl .unitTy (.box P' .unitTy) .star) =>
+      if P == ppolyNat && P' == ppolyNat then some 0 else none
+  | .roll P .unitTy (.inr .unitTy (.box P' .unitTy) n) =>
+      if P == ppolyNat && P' == ppolyNat then
         (asNatLit n).map (· + 1)
       else none
   | _ => none
@@ -118,11 +120,11 @@ def prettyTermAux (env : List String) (prec : Nat) (t : Term) : String :=
           let x := freshName env
           let s := s!"fun ({x} :^{prettyGrade q} {prettyTermAux env 0 A}) => {prettyTermAux (x :: env) 0 body}"
           parensIf (prec > 0) s
-      | .app .omega (.app .omega (.indBox P M step n) A) a =>
-          if P == polyNat && A == a && Term.app .omega (.app .omega (.indBox P M step n) A) a == naryTy n A then
+      | .app .omega (.app .omega (.indBox P Pa M step n) A) a =>
+          if P == ppolyNat && Pa == .unitTy && A == a && Term.app .omega (.app .omega (.indBox P Pa M step n) A) a == naryTy n A then
             parensIf (prec > 2) s!"naryTy {prettyTermAux env 3 n} {prettyTermAux env 3 A}"
           else
-            let fStr := prettyTermAux env 2 (.app .omega (.indBox P M step n) A)
+            let fStr := prettyTermAux env 2 (.app .omega (.indBox P Pa M step n) A)
             let aStr := prettyTermAux env 3 a
             parensIf (prec > 2) s!"{fStr} @ω {aStr}"
       | .app q f a =>
@@ -189,14 +191,43 @@ def prettyTermAux (env : List String) (prec : Nat) (t : Term) : String :=
           let s :=
             s!"case^{prettyGrade r} {prettyTermAux env 0 scrut} motive ({z} => {prettyTermAux (z :: env) 0 C}) : {prettyTermAux env 2 A} + {prettyTermAux env 2 B} of inl {xl} => {prettyTermAux (xl :: env) 0 l} | inr {xr} => {prettyTermAux (xr :: env) 0 b}"
           parensIf (prec > 0) s
-      | .box P =>
-          parensIf (prec > 2) s!"Box {prettyPolyDesc P}"
-      | .roll P arg =>
-          parensIf (prec > 2) s!"roll {prettyPolyDesc P} {prettyTermAux env 3 arg}"
-      | .indBox P M step scrut =>
+      | .box P Pa =>
+          if P == ppolyList then parensIf (prec > 2) s!"List {prettyTermAux env 3 Pa}" else
+          parensIf (prec > 2) ((if Pa == .unitTy then s!"Box {prettyPolyDesc P}" else s!"Box {prettyPolyDesc P}" ++ " " ++ prettyTermAux env 3 Pa))
+      | .roll P Pa arg =>
+          let generic := parensIf (prec > 2) ((if Pa == .unitTy then s!"roll {prettyPolyDesc P}" else s!"roll {prettyPolyDesc P}" ++ " " ++ prettyTermAux env 3 Pa) ++ s!" {prettyTermAux env 3 arg}")
+          if P == ppolyList then
+            match arg with
+            | .inl _ _ _ => parensIf (prec > 2) s!"nil {prettyTermAux env 3 Pa}"
+            | .inr _ _ (.pair _ _ _ hd tl) =>
+                parensIf (prec > 2) s!"cons {prettyTermAux env 3 Pa} {prettyTermAux env 3 hd} {prettyTermAux env 3 tl}"
+            | _ => generic
+          else generic
+      | .indBox P Pa M step scrut =>
           let z := freshName env "z"
           parensIf (prec > 2)
-            s!"indBox {prettyPolyDesc P} ({z} => {prettyTermAux (z :: env) 0 M}) {prettyTermAux env 3 step} {prettyTermAux env 3 scrut}"
+            ((if Pa == .unitTy then s!"indBox {prettyPolyDesc P}" else s!"indBox {prettyPolyDesc P}" ++ " " ++ prettyTermAux env 3 Pa) ++
+              s!" ({z} => {prettyTermAux (z :: env) 0 M}) {prettyTermAux env 3 step} {prettyTermAux env 3 scrut}")
+      | .nuBox P Pa =>
+          parensIf (prec > 2) ((if Pa == .unitTy then s!"Nu {prettyPolyDesc P}" else s!"Nu {prettyPolyDesc P}" ++ " " ++ prettyTermAux env 3 Pa))
+      | .unfoldNu P Pa S coalg seed =>
+          parensIf (prec > 2)
+            ((if Pa == .unitTy then s!"unfoldNu {prettyPolyDesc P}" else s!"unfoldNu {prettyPolyDesc P}" ++ " " ++ prettyTermAux env 3 Pa) ++
+              s!" {prettyTermAux env 3 S} {prettyTermAux env 3 coalg} {prettyTermAux env 3 seed}")
+      | .outNu P Pa t =>
+          parensIf (prec > 2) ((if Pa == .unitTy then s!"outNu {prettyPolyDesc P}" else s!"outNu {prettyPolyDesc P}" ++ " " ++ prettyTermAux env 3 Pa) ++ s!" {prettyTermAux env 3 t}")
+      | .ibox I _ Pa idx =>
+          parensIf (prec > 2) ((if Pa == .unitTy then s!"IBox {prettyPolyDesc I}" else s!"IBox {prettyPolyDesc I}" ++ " " ++ prettyTermAux env 3 Pa) ++ s!" {prettyTermAux env 3 idx}")
+      | .iroll I _ Pa idx arg =>
+          parensIf (prec > 2)
+            ((if Pa == .unitTy then s!"iroll {prettyPolyDesc I}" else s!"iroll {prettyPolyDesc I}" ++ " " ++ prettyTermAux env 3 Pa) ++
+              s!" {prettyTermAux env 3 idx} {prettyTermAux env 3 arg}")
+      | .indIBox I _ Pa M step idx scrut =>
+          let i := freshName env "i"
+          let z := freshName (i :: env) "z"
+          parensIf (prec > 2)
+            ((if Pa == .unitTy then s!"indIBox {prettyPolyDesc I}" else s!"indIBox {prettyPolyDesc I}" ++ " " ++ prettyTermAux env 3 Pa) ++
+              s!" ({i} {z} => {prettyTermAux (z :: i :: env) 0 M}) {prettyTermAux env 3 step} {prettyTermAux env 3 idx} {prettyTermAux env 3 scrut}")
       | .isect A B =>
           let x := freshName env
           parensIf (prec > 0) s!"Isect ({x} : {prettyTermAux env 0 A}) . {prettyTermAux (x :: env) 0 B}"
@@ -251,6 +282,12 @@ def prettyRTermAux (env : List String) (prec : Nat) (r : RTerm) : String :=
         s!"case {prettyRTermAux env 0 s} of inl {xl} => {prettyRTermAux (xl :: env) 0 l} | inr {xr} => {prettyRTermAux (xr :: env) 0 b}"
   | .rIndBox P step s =>
       parensIf (prec > 2) s!"indBox {prettyPolyDesc P} {prettyRTermAux env 3 step} {prettyRTermAux env 3 s}"
+  | .rUnfoldNu P coalg seed =>
+      parensIf (prec > 2) s!"unfoldNu {prettyPolyDesc P} {prettyRTermAux env 3 coalg} {prettyRTermAux env 3 seed}"
+  | .rOutNu P t =>
+      parensIf (prec > 2) s!"outNu {prettyPolyDesc P} {prettyRTermAux env 3 t}"
+  | .rIndIBox _ step s =>
+      parensIf (prec > 2) s!"indIBox {prettyRTermAux env 3 step} {prettyRTermAux env 3 s}"
   | .rRet e =>
       parensIf (prec > 2) s!"ret {prettyRTermAux env 3 e}"
   | .rBind m k =>

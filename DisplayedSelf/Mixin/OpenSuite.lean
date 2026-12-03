@@ -10,7 +10,7 @@ import DisplayedSelf.Core.DependentIsect
 Integrates Bracha–Cook late-bound `self` open-recursive method-suite generators (`openSuiteTy`,
 `mixinGenTy`, `composeMixinGen`, `closeSuite`) with **linear** state transitions
 (`stateMethodTy st := st ⊸ Comp st`) into one unified 7-field dependent object telescope
-(`ledgerTele` / `baseLedger`) over `natTy := box polyNat` and zero-cost Kopylov–Stump dependent
+(`ledgerTele` / `baseLedger`) over `natTy := box ppolyNat` and zero-cost Kopylov–Stump dependent
 intersections (`SelfTrueBool`), discharging operational and definitional proofs via `Core.EvalCheck`
 (`steps_of_runSteps`, `conv_of_cdIter`). The two boolean methods in `mutualMethods` call
 each other through `self`. `mutual_override_dispatch` and `mutual_override_erasure` observe
@@ -23,7 +23,6 @@ open DisplayedSelf.Core.Grades
 open DisplayedSelf.Core
 open DisplayedSelf.Core.DependentIsect
 open DisplayedSelf.Mixin.Telescope
-open DisplayedSelf.Functorial.Dilemma (polyNat)
 
 /-! ## 1. Open-Recursive Linear Method-Suite Combinators -/
 
@@ -132,7 +131,7 @@ def callSuiteEntry (suite arg : Term) : Term :=
 def isPosNatStep : Term :=
   .lam .one (.sumTy .unitTy boolTy) (.caseSum .one boolTy .unitTy boolTy (.var 0) falseB trueB)
 
-def isPosNat (s : Term) : Term := foldBox polyNat boolTy isPosNatStep s
+def isPosNat (s : Term) : Term := foldBox ppolyNat .unitTy boolTy isPosNatStep s
 
 theorem hasZeroType_isPosNat {Γ : Ctx} {s : Term} (hs : HasZeroType Γ s natTy) :
     HasZeroType Γ (isPosNat s) boolTy := by
@@ -146,11 +145,11 @@ theorem hasZeroType_isPosNat {Γ : Ctx} {s : Term} (hs : HasZeroType Γ s natTy)
       HasQTypeM.caseSum (σ := .zero) (r := .one) (by decide)
         HasQTypeM.unitTy HasQTypeM.boolTy_wf HasQTypeM.boolTy_wf hv0 HasQTypeM.falseB_typed HasQTypeM.trueB_typed
   have hstep : HasQTypeM .zero Γ (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Γ.length))
-      isPosNatStep (.pi .one (interpPoly polyNat boolTy) (rename (· + 1) boolTy)) := by
-    simpa [isPosNatStep, interpPoly, polyNat, boolTy, rename, Mode.toGrade, Grade.mul, scaleVec_zero, zeroVec_length] using
+      isPosNatStep (.pi .one (interpPoly ppolyNat .unitTy boolTy) (rename (· + 1) boolTy)) := by
+    simpa [isPosNatStep, interpPoly, ppolyNat, boolTy, rename, Mode.toGrade, Grade.mul, scaleVec_zero, zeroVec_length] using
       HasQTypeM.lam (HasQTypeM.sumTy HasQTypeM.unitTy HasQTypeM.boolTy_wf) HasQTypeM.boolTy_wf hcase
   simpa [HasZeroType, isPosNat, Mode.toGrade, Grade.mul, scaleVec_zero, zeroVec_length, addVec_zeroVec] using
-    foldBox_typed (σ := .zero) (γ_s := zeroVec Γ.length) (zeroVec_length Γ.length) HasQTypeM.boolTy_wf hstep hs
+    foldBox_typed (σ := .zero) (γ_s := zeroVec Γ.length) (zeroVec_length Γ.length) HasQTypeM.unitTy HasQTypeM.boolTy_wf hstep hs
 
 theorem SelfTrueBool_wf (Γ : Ctx) : HasZeroType Γ SelfTrueBool (.univ 0) :=
   selfTrueBool_wf Γ
@@ -163,7 +162,7 @@ theorem SelfTrueBool_wf (Γ : Ctx) : HasZeroType Γ SelfTrueBool (.univ 0) :=
 @[simp] theorem psubst_isPosNat (σ : Nat → Term) (s : Term) : psubst σ (isPosNat s) = isPosNat (psubst σ s) := by
   have hst : psubst σ isPosNatStep = isPosNatStep := psubst_closed σ rfl; simp [isPosNat, boolTy, psubst, hst]
 
-/-- Unified 7-field dependent object telescope hosting `box polyNat`, `SelfTrueBool`,
+/-- Unified 7-field dependent object telescope hosting `box ppolyNat`, `SelfTrueBool`,
 dependent invariant & proof, and Bracha–Cook open-recursive linear method suite `(gen, methods)`. -/
 def ledgerTele : Tele :=
   .cons "State"    .zero  (.univ 0)
@@ -473,8 +472,8 @@ theorem mutual_override_typed (side : SuiteMethod) :
 
 /-- The two dispatch outcomes remain distinguishable in the erased runtime. -/
 theorem mutual_override_erasure (changed : SuiteMethod) :
-    RSteps (erase (callSuiteMethod changed.other boolTy (closeMethods mutualMethods) trueB)) (.rRet (erase falseB)) ∧
-    RSteps (erase (callSuiteMethod changed.other boolTy
+    RFullConv (erase (callSuiteMethod changed.other boolTy (closeMethods mutualMethods) trueB)) (.rRet (erase falseB)) ∧
+    RFullConv (erase (callSuiteMethod changed.other boolTy
       (closeMethods (mutualMethods.override changed returnTrueMethod)) trueB)) (.rRet (erase trueB)) ∧
     erase falseB ≠ erase trueB := by
   obtain ⟨hb, ho⟩ := mutual_override_typed changed
@@ -552,14 +551,14 @@ theorem override_hook_late_binds_entry_and_frames_init_ok :
     WellTypedObj ledgerTele baseLedger ∧
     lookupInstField ledgerTele baseLedger "methods" = some (.omega, baseClosedSuite, .comp natMethodSuiteTy) ∧
     Steps (callSuiteEntry baseClosedSuite (natLit 2)) (.ret (natLit 4)) ∧
-    RSteps (erase (callSuiteEntry baseClosedSuite (natLit 2))) (.rRet (rNat 4)) ∧
+    RFullParSteps (erase (callSuiteEntry baseClosedSuite (natLit 2))) (.rRet (rNat 4)) ∧
     (lookupInstField ledgerTele overriddenObj "init_ok" =
       some (.zero, .refl trueB, .app .zero (.app .zero ledgerInvClosed (natLit 2)) selfTrue) ∧
      HasZeroType [] (.refl trueB) (.app .zero (.app .zero ledgerInvClosed (natLit 2)) selfTrue)) ∧
     WellTypedObj ledgerTele overriddenObj ∧
     lookupInstField ledgerTele overriddenObj "methods" = some (.omega, overriddenClosedSuite, .comp natMethodSuiteTy) ∧
     Steps (callSuiteEntry overriddenClosedSuite (natLit 2)) (.ret (natLit 5)) ∧
-    RSteps (erase (callSuiteEntry overriddenClosedSuite (natLit 2))) (.rRet (rNat 5)) := by
+    RFullParSteps (erase (callSuiteEntry overriddenClosedSuite (natLit 2))) (.rRet (rNat 5)) := by
   dsimp only
   have hbase_ty : HasQType [] [] (callSuiteEntry baseClosedSuite (natLit 2)) (.comp natTy) :=
     callSuiteEntry_typed (closeSuite_typed rfl (natMethodSuiteTy_wf []) baseSuiteGenClosed_typed) (HasQTypeM.natLit_typed 2)
@@ -632,7 +631,8 @@ theorem stale_override_rejected : ¬ WellTypedObj ledgerTele (applyMixin baseLed
       (show lookupInstField ledgerTele (applyMixin baseLedger staleInit0Mixin) "init_ok" =
         some (.zero, .refl trueB, .app .zero (.app .zero ledgerInvClosed (natLit 0)) selfTrue) from rfl)
   obtain ⟨_, hconv1⟩ := refl_typing_inv hok
-  obtain ⟨_, htf, _⟩ := eqTy_inj (Conv.trans hconv1 (conv_of_cdIter (j := 8) (k := 0) rfl))
+  obtain ⟨_, htf, _⟩ := subType_eqTy_inv
+    (SubType.trans hconv1 (SubType.conv (conv_of_cdIter (j := 8) (k := 0) rfl)))
   exact true_ne_false_conv htf
 
 /-- Overriding `"init" := 3` together with a valid `"init_ok"` proof checks cleanly. -/

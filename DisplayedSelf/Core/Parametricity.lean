@@ -14,7 +14,6 @@ Polynomial naturals also support arity-indexed type computation by induction.
 namespace DisplayedSelf.Core.Parametricity
 
 open Grades Consistency
-open DisplayedSelf.Functorial.Dilemma (polyNat)
 open FunctorialBox (dupBox elimBoxTerm)
 
 /-- Interpret one neutral type variable by a predicate on its inhabitants. -/
@@ -54,7 +53,7 @@ private theorem var_usage {Γ γ i T} (h : HasQType Γ γ (.var i) T) :
   induction h with
   | var => cases he; cases hm; exact subUsage_refl _
   | subUsage _ hs ih => exact subUsage_trans (ih rfl he) hs
-  | conv _ _ _ ih _ | cumul _ ih => exact ih hm he
+  | subType _ _ _ ih _ => exact ih hm he
   | _ => cases he
 
 private theorem linear_app_usage {Γ γ f a T} (h : HasQType Γ γ (.app .one f a) T) :
@@ -68,7 +67,7 @@ private theorem linear_app_usage {Γ γ f a T} (h : HasQType Γ γ (.app .one f 
   | subUsage _ hs ih =>
     obtain ⟨_, _, _, _, hf, ha, hb⟩ := ih rfl he
     exact ⟨_, _, _, _, hf, ha, subUsage_trans hb hs⟩
-  | conv _ _ _ ih _ | cumul _ ih => exact ih hm he
+  | subType _ _ _ ih _ => exact ih hm he
   | _ => cases he
 
 private theorem variable_type (Γ : Ctx) (i l : Nat) (h : lookupCtx Γ i = some (.univ l)) :
@@ -197,13 +196,13 @@ theorem box_vs_linear_church_separation (l : Nat) :
     HasQType [] [] (churchOne l) (linearChurch l) ∧ HasZeroType [] natTy (.univ 0) ∧
     (∀ n, HasQType [] [] (natLit n) natTy) ∧
     (∀ m n : Nat, m ≠ n → ¬ Conv (natLit m) (natLit n)) ∧
-    HasQType [] [] (dupBox polyNat) (.pi .one natTy (.sigma .one natTy natTy)) ∧
-    (∀ n, Steps (.app .one (dupBox polyNat) (natLit n)) (.pair .one natTy natTy (natLit n) (natLit n))) ∧
-    (∀ {k M s}, HasZeroType [natTy] M (.univ k) → HasQType [] [] s (indBoxStepTy polyNat M) →
-      HasQType [] [] (elimBoxTerm polyNat M s) (.pi .one natTy M)) :=
+    HasQType [] [] (dupBox ppolyNat) (.pi .one natTy (.sigma .one natTy natTy)) ∧
+    (∀ n, Steps (.app .one (dupBox ppolyNat) (natLit n)) (.pair .one natTy natTy (natLit n) (natLit n))) ∧
+    (∀ {k M s}, HasZeroType [natTy] M (.univ k) → HasQType [] [] s (indBoxStepTy ppolyNat .unitTy M) →
+      HasQType [] [] (elimBoxTerm ppolyNat .unitTy M s) (.pi .one natTy M)) :=
   ⟨fun _ ht => (linear_church_numeral_collapse ht).2, churchOne_typed l, .natTy_wf, HasQTypeM.natLit_typed,
     fun m n h c => h ((natLit_conv_iff m n).mp c), FunctorialBox.linear_dup_box _,
-    FunctorialBox.dupBox_polyNat_steps, FunctorialBox.internal_displayed_induction _⟩
+    FunctorialBox.dupBox_polyNat_steps, FunctorialBox.internal_displayed_induction _ HasQTypeM.unitTy⟩
 
 /-- The same equation holds after any simultaneous instantiation of the neutral variables. -/
 theorem linear_church_apply {l t} (ht : HasQType [] [] t (linearChurch l)) (X f x : Term) :
@@ -439,7 +438,7 @@ private def naryStep : Term :=
       (.app .omega (.app .omega (.var 2) (.var 1)) (.pi .one (.var 1) (.var 1))))))
 
 private def naryFrom (n A R : Term) : Term :=
-  .app .omega (.app .omega (foldBox polyNat family naryStep n) A) R
+  .app .omega (.app .omega (foldBox ppolyNat .unitTy family naryStep n) A) R
 
 /-- The type of an `n`-argument linear function on `A`, defined by polynomial induction. -/
 def naryTy (n A : Term) : Term := naryFrom n A A
@@ -487,13 +486,13 @@ private theorem naryStep_typed : HasQType [] [] naryStep (.pi .one layer family)
 theorem nary_typed : HasQType [] [] nary (.pi .one natTy (.pi .omega (.univ 0) (.univ 0))) := by
   let Γ : Ctx := [U, natTy]
   have hn : HasQType Γ [.zero, .one] (.var 1) natTy :=
-    HasQTypeM.var (i := 1) (A₀ := natTy) rfl .box
+    HasQTypeM.var (i := 1) (A₀ := natTy) rfl HasQTypeM.natTy_wf
   have hA : HasQType Γ [.one, .zero] (.var 0) U :=
     HasQTypeM.var (i := 0) (A₀ := U) rfl (.univ 0)
-  have hf := foldBox_typed (P := polyNat) (γ_s := [.zero, .zero]) rfl (family_wf Γ)
+  have hf := foldBox_typed (P := ppolyNat) (γ_s := [.zero, .zero]) rfl HasQTypeM.unitTy (family_wf Γ)
     (show HasQType Γ [.zero, .zero] naryStep (.pi .one layer family) from
       hasQTypeM_weaken_prefix Γ naryStep_typed) hn
-  exact HasQTypeM.lam .box (.pi (.univ _) (.univ _)) (.lam (.univ _) (.univ _) (.app (.app hf hA) hA))
+  exact HasQTypeM.lam HasQTypeM.natTy_wf (.pi (.univ _) (.univ _)) (.lam (.univ _) (.univ _) (.app (.app hf hA) hA))
 
 /-- The internal type family computes the same expression at arbitrary open arguments. -/
 theorem nary_applied (n A : Term) :
@@ -571,8 +570,8 @@ theorem naryTy_wf {Γ A n} (hn : HasZeroType Γ n natTy) (hA : HasZeroType Γ A 
     have hw := demote_to_zero (hasQTypeM_weaken_prefix Γ naryStep_typed)
     simpa only [List.append_nil, rename_closed _ (show scopedBelow 0 naryStep = true from rfl),
       rename_closed _ (show scopedBelow 0 (.pi .one layer family) = true from rfl)] using hw
-  have hf := foldBox_typed (P := polyNat) (γ_s := zeroVec Γ.length) (zeroVec_length _)
-    (family_wf Γ) (by rw [scaleVec_zeroVec]; exact hstep) hn
+  have hf := foldBox_typed (P := ppolyNat) (γ_s := zeroVec Γ.length) (zeroVec_length _)
+    HasQTypeM.unitTy (family_wf Γ) (by rw [scaleVec_zeroVec]; exact hstep) hn
   have ha := HasQTypeM.app (σ := .zero) (HasQTypeM.app (σ := .zero) hf hA) hA
   simpa only [naryTy, naryFrom, HasZeroType, Mode.toGrade, Grade.zero_mul, scaleVec_zero, zeroVec_length,
     addVec_zeroVec, subst0, psubst] using ha

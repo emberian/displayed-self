@@ -8,8 +8,10 @@ import DisplayedSelf
 
 Executable summary runner importing the complete verified `DisplayedSelf` umbrella
 (including compile-time `DisplayedSelf.Census`) and printing a structured report
-across Part I (`Audit`), Part II (`Functorial`), Part IIIa (`Core`), Part IIIb
-(`Mixin`), and Cross-Part Synthesis (`Bridge`).
+across Part I (`Audit`, including `NatByJ`), Part II (`Functorial`), Part IIIa (`Core`,
+including `OpenNorm`, `CheckerComplete`, `OpenErasure`, `PolarizedData` and `Refinement`),
+Part IIIb (`Mixin`, including `PhaseModule` and `TelescopeBridge`), Part IV (`FIP`), and
+Cross-Part Synthesis (`Bridge`).
 -/
 
 namespace DisplayedSelf.CLI
@@ -91,6 +93,20 @@ section VerifiedCoreReferences
   example := @DisplayedSelf.Core.Refinement.appL2appV_unconditional
   example := @DisplayedSelf.Core.Refinement.vuncons_typed
   example := @DisplayedSelf.Core.Refinement.additive_both_projections_require_omega
+  example := @DisplayedSelf.Core.Refinement.lenList0_typed
+  example := @DisplayedSelf.Core.Refinement.VecRefined_wf
+  example := @DisplayedSelf.Core.Refinement.v2lParam_typed_and_zero_cost
+  example := @DisplayedSelf.Core.Refinement.l2vParam_typed_and_zero_cost
+  example := @DisplayedSelf.Core.OpenNorm.open_normalization
+  example := @DisplayedSelf.Core.OpenNorm.decidable_conv_wellTyped
+  example := @DisplayedSelf.Core.OpenNorm.head_normalization
+  example := @DisplayedSelf.Core.CheckerComplete.inferTypeM_complete
+  example := @DisplayedSelf.Core.CheckerComplete.checkQType_complete
+  example := @DisplayedSelf.Core.OpenErasure.rOmega_loops
+  example := @DisplayedSelf.Core.PolarizedData.dupBox_parametric_typed
+  example := @DisplayedSelf.Core.PolarizedData.list_poly_not_linearly_duplicable
+  example := @DisplayedSelf.Core.PolarizedData.stream_poly_not_linearly_duplicable
+  example := @DisplayedSelf.Core.PolarizedData.unconsStream_typed_and_zero_cost
 end VerifiedCoreReferences
 
 /-- Structured summary `(theoremName, whatItEstablishes)` for Part IIIa (`DisplayedSelf.Core`). -/
@@ -100,7 +116,7 @@ def coreSummary : List (String × String) :=
   , ( "Core.qtt_substitution & Core.qtt_type_regularity"
     , "General quantitative substitution over {0, 1, ω} across countable cumulative universes U_l (l : Nat) and zero-grade type regularity." )
   , ( "Core.subject_reduction & Core.linear_capture_in_fixComp_rejected_any"
-    , "Full subject reduction and exact linear usage conservation across all 31 term formers (including indBox), plus general rejection of linear capture in fixComp." )
+    , "Full subject reduction and exact linear usage conservation across all 37 term formers (including the parameterized box, coinductive nuBox and indexed ibox families), plus general rejection of linear capture in fixComp." )
   , ( "Core.zero_sigma_unboxed_erasure & Core.erasure_soundness & Core.erasure_soundness_comp"
     , "0-graded variables and 0-graded Σ-pairs erase unboxed without tuple allocation; runtime evaluation simulates pure and Comp programs." )
   , ( "Core.steps_of_runSteps & Core.foldBox_typed & Core.ifBool_typed"
@@ -121,6 +137,14 @@ def coreSummary : List (String × String) :=
     , "Linear Church numeral collapse (sharp bound) separating box polyNat from linear Church numerals, linear swap and S₂ pair classification, and definitional arity-indexed Nary large elimination." )
   , ( "Core.Refinement.refine_zero_cost_erasure & appL2appV_unconditional & vuncons_typed & additive_both_projections_require_omega"
     , "Universal zero-cost linear refinements ({ x :^1 A |^0 P(x) }), unconditional Diehl–Firsov–Stump VecBool ornaments (lenApp & repack∘unroll proved internally via indBox), and additive (&) vs multiplicative (Σ^1) separation." )
+  , ( "Core.Refinement.lenList0_typed & VecRefined_wf & v2lParam_typed_and_zero_cost & l2vParam_typed_and_zero_cost"
+    , "Payload-polymorphic zero-cost ornaments: VecRefined l A n refines ListBox A for every A :^0 U_l, and both coercions erase to the identity." )
+  , ( "Core.OpenNorm.open_normalization & decidable_conv_wellTyped & head_normalization"
+    , "Kripke logical relation over all term formers giving normalization of open well-typed terms, a choice-free decidable conversion on well-typed terms, and head normalization by simultaneous substitution." )
+  , ( "Core.CheckerComplete.inferTypeM_complete & checkQType_complete & Core.OpenErasure.rOmega_loops"
+    , "Completeness of the executable checker (for subjects satisfying the RNormalizingIsect side condition, some fuel infers a least usage and a subtype of the derived type), and the open-context well-typed term erasing to the untyped divergent Omega that explains that side condition." )
+  , ( "Core.PolarizedData.dupBox_parametric_typed & list_poly_not_linearly_duplicable & stream_poly_not_linearly_duplicable"
+    , "Payload-parameterized lists, indexed vectors and streams: a linear duplicator on the payload lifts to lists at every universe level, while polymorphic lists and padded streams admit no linear duplicator. Plain coinductive streams carry a linear uncons." )
   ]
 
 def printSection (title : String) (entries : List (String × String)) : IO Unit := do
@@ -261,6 +285,10 @@ def runSummary : IO Unit := do
   DisplayedSelf.CLI.printSection
     "Part IIIb — Graded Modal Dependent Mixins (DisplayedSelf.Mixin)"
     DisplayedSelf.Mixin.summary
+
+  DisplayedSelf.CLI.printSection
+    "Part IV — Zero-Cost Reuse, Twice (DisplayedSelf.FIP)"
+    DisplayedSelf.FIP.summary
 
   DisplayedSelf.CLI.printSection
     "Cross-Part Synthesis (DisplayedSelf.Bridge)"

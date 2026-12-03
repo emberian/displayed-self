@@ -84,4 +84,24 @@ section VerifiedReferences
   example := @OrnamentHeap.vec_repr_forget_list
 end VerifiedReferences
 
+/-- Structured summary `(theoremName, whatItEstablishes)` of Part IV (`DisplayedSelf.FIP`). -/
+def summary : List (String × String) :=
+  [ ("SkewRig.FIPGrade.uniqueness_linearity_opposite & mul_skew_assoc & closure_lock",
+     "Uniqueness and linearity are graded in opposite directions around sharing, scaling is skew-associative, and the closure lock separates many-shot closures from unique cells.")
+  , ("SkewRig.FIPGrade.forgetUniq_hom",
+     "Forgetting the uniqueness distinction is a homomorphism onto the {0, 1, ω} rig of Core.Grades.")
+  , ("GIDesc.Orn₀.runtimeArity_eq & words_forget & orn₀_arity_invariance",
+     "Ornaments by erased fields preserve the physical width of every constructor, and the forgetful map is the identity on runtime words.")
+  , ("DerivativeFIP.plugEquiv & frameEquiv & zipGIDesc_frame_arity",
+     "Derivatives classify one-hole contexts, and a zipper frame is exactly as wide as the constructor it suspends.")
+  , ("CreditStore.fip_progress & fip_preservation & fip_store_conservation & fip_total",
+     "A sized reuse-credit calculus over a store of fixed capacity: progress, preservation, conservation of cells and words, and termination by a ghost measure.")
+  , ("CreditStore.mode_zero_credit_irrelevance & zero_ghost_noninterference",
+     "Credits are irrelevant at mode 0 and erased annotations cannot influence the store.")
+  , ("Compile.compile_frame_arity & Conversion.hasTy_conv & Closure.hasTy_callMany",
+     "Descriptions compile to signatures whose frames reuse their constructor's slot, mode-0 conversion is admissible, and many-shot closures are typed by the closure lock.")
+  , ("Examples.vrev_fip_total & tree_zipper_fip_total & OrnamentHeap.vec_repr_forget_list",
+     "In-place reversal of a length-indexed vector and in-place zipper traversal of a size-indexed tree allocate nothing at any depth, and forgetting the length index is the identity on the heap.")
+  ]
+
 end DisplayedSelf.FIP

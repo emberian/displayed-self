@@ -4,6 +4,7 @@ Copyright (c) 2026. All rights reserved.
 import DisplayedSelf.Surface.Syntax
 import DisplayedSelf.Core.Syntax
 import DisplayedSelf.Core.Checker
+import DisplayedSelf.Core.PolarizedData
 import DisplayedSelf.Core.EvalCheck
 import DisplayedSelf.Core.DependentIsect
 import DisplayedSelf.Core.FunctorialBox
@@ -48,7 +49,7 @@ def elabConvFuel : Nat := 24
 /-- Counts free occurrences of de Bruijn variable `k` in a `Core.Term` (structural, 0 `partial`). -/
 private def countVarOcc (k : Nat) : Term → Nat
   | .var i => if i == k then 1 else 0
-  | .univ _ | .empty | .unitTy | .star | .box _ => 0
+  | .univ _ | .empty | .unitTy | .star => 0
   | .pi _ A B | .lam _ A B | .sigma _ A B | .isect A B =>
       countVarOcc k A + countVarOcc (k + 1) B
   | .app _ f a | .absurd f a | .sumTy f a =>
@@ -59,7 +60,7 @@ private def countVarOcc (k : Nat) : Term → Nat
       countVarOcc (k + 1) C + countVarOcc k s + countVarOcc (k + 2) b
   | .eqTy A x y | .inl A x y | .inr A x y =>
       countVarOcc k A + countVarOcc k x + countVarOcc k y
-  | .refl x | .roll _ x | .isectBase x | .isectFiber x | .comp x | .ret x =>
+  | .refl x | .box _ x | .nuBox _ x | .isectBase x | .isectFiber x | .comp x | .ret x =>
       countVarOcc k x
   | .eqElim A C r x y p =>
       countVarOcc k A + countVarOcc (k + 1) C + countVarOcc k r +
@@ -69,8 +70,16 @@ private def countVarOcc (k : Nat) : Term → Nat
   | .caseSum _ C A B s l r =>
       countVarOcc (k + 1) C + countVarOcc k A + countVarOcc k B + countVarOcc k s +
         countVarOcc (k + 1) l + countVarOcc (k + 1) r
-  | .indBox _ M st s =>
-      countVarOcc (k + 1) M + countVarOcc k st + countVarOcc k s
+  | .roll _ Pa x | .outNu _ Pa x | .ibox _ _ Pa x =>
+      countVarOcc k Pa + countVarOcc k x
+  | .indBox _ Pa M st s =>
+      countVarOcc k Pa + countVarOcc (k + 1) M + countVarOcc k st + countVarOcc k s
+  | .unfoldNu _ Pa S c s =>
+      countVarOcc k Pa + countVarOcc k S + countVarOcc k c + countVarOcc k s
+  | .iroll _ _ Pa i x =>
+      countVarOcc k Pa + countVarOcc k i + countVarOcc k x
+  | .indIBox _ _ Pa M st i s =>
+      countVarOcc k Pa + countVarOcc (k + 2) M + countVarOcc k st + countVarOcc k i + countVarOcc k s
   | .bindComp _ m b =>
       countVarOcc k m + countVarOcc (k + 1) b
   | .fixComp A b =>
@@ -379,15 +388,15 @@ def elabTermBi (defs : List (String × Term)) (env : List String) (Γ : Ctx)
             | none => .error "elaboration error: branch type of 'case' depends on branch binder; add an explicit 'motive'"
           let b' ← elabTermBi defs (xr :: env) (bTy :: Γ) (some (rename (· + 1) outTy)) checkFuel convFuel b
           pure (.caseSum r (rename (· + 1) outTy) aTy bTy scrut' l' b')
-  | .box P => .ok (.box P)
+  | .box P => .ok (.box (ofPolyDesc P) .unitTy)
   | .roll P arg => do
       let a' ← elabTermBi defs env Γ none checkFuel convFuel arg
-      pure (.roll P a')
+      pure (.roll (ofPolyDesc P) .unitTy a')
   | .indBox P z M step scrut => do
-      let m'     ← elabTermBi defs (z :: env) (.box P :: Γ) none checkFuel convFuel M
+      let m'     ← elabTermBi defs (z :: env) (.box (ofPolyDesc P) .unitTy :: Γ) none checkFuel convFuel M
       let step'  ← elabTermBi defs env Γ none checkFuel convFuel step
-      let scrut' ← elabTermBi defs env Γ (some (.box P)) checkFuel convFuel scrut
-      pure (.indBox P m' step' scrut')
+      let scrut' ← elabTermBi defs env Γ (some (.box (ofPolyDesc P) .unitTy)) checkFuel convFuel scrut
+      pure (.indBox (ofPolyDesc P) .unitTy m' step' scrut')
   | .isect x A B => do
       let a' ← elabTermBi defs env Γ none checkFuel convFuel A
       let b' ← elabTermBi defs (x :: env) (a' :: Γ) none checkFuel convFuel B
@@ -442,12 +451,38 @@ def elabTermBi (defs : List (String × Term)) (env : List String) (Γ : Ctx)
   | .succNat n => do
       let n' ← elabTermBi defs env Γ (some natTy) checkFuel convFuel n
       pure (succNat n')
-  | .dupBox P => .ok (dupBox P)
+  | .listTy A => do
+      let a' ← elabTermBi defs env Γ none checkFuel convFuel A
+      pure (PolarizedData.ListBox a')
+  | .nilList A => do
+      let a' ← elabTermBi defs env Γ none checkFuel convFuel A
+      pure (PolarizedData.nilBox a')
+  | .consList A x xs => do
+      let a'  ← elabTermBi defs env Γ none checkFuel convFuel A
+      let x'  ← elabTermBi defs env Γ (some a') checkFuel convFuel x
+      let xs' ← elabTermBi defs env Γ (some (PolarizedData.ListBox a')) checkFuel convFuel xs
+      pure (PolarizedData.consBox a' x' xs')
+  | .mapList A B f xs => do
+      let a' ← elabTermBi defs env Γ none checkFuel convFuel A
+      let b' ← elabTermBi defs env Γ none checkFuel convFuel B
+      let level (T : Term) : Except String Nat :=
+        match inferTypeAnyMode checkFuel convFuel Γ T with
+        | some (_, U) =>
+            match whnfCheck convFuel U with
+            | .univ l => .ok l
+            | _ => .error "elaboration error: 'mapList' element type is not a type"
+        | none => .error "elaboration error: cannot infer the universe of a 'mapList' element type"
+      let l₁ ← level a'
+      let l₂ ← level b'
+      let f'  ← elabTermBi defs env Γ (some (.pi .one a' (rename (· + 1) b'))) checkFuel convFuel f
+      let xs' ← elabTermBi defs env Γ (some (PolarizedData.ListBox a')) checkFuel convFuel xs
+      pure (.app .one (.app .omega (.app .zero (.app .zero (PolarizedData.mapList l₁ l₂) a') b') f') xs')
+  | .dupBox P => .ok (dupBox (ofPolyDesc P))
   | .foldBox P R step scrut => do
       let r'     ← elabTermBi defs env Γ none checkFuel convFuel R
       let step'  ← elabTermBi defs env Γ none checkFuel convFuel step
-      let scrut' ← elabTermBi defs env Γ (some (.box P)) checkFuel convFuel scrut
-      pure (foldBox P r' step' scrut')
+      let scrut' ← elabTermBi defs env Γ (some (.box (ofPolyDesc P) .unitTy)) checkFuel convFuel scrut
+      pure (foldBox (ofPolyDesc P) .unitTy r' step' scrut')
   | .ifBool R cond t f => do
       let r' ← elabTermBi defs env Γ none checkFuel convFuel R
       let c' ← elabTermBi defs env Γ (some boolTy) checkFuel convFuel cond

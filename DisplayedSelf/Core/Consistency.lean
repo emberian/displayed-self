@@ -24,7 +24,7 @@ open DisplayedSelf.Core.Grades
 open DisplayedSelf.Core
 open DisplayedSelf.Core.FunctorialBox (reifyLayer reifyMu reifyMu_mk reifyMu_typed reifyMu_conv_iff)
 open DisplayedSelf.Functorial.Desc (Mu Interp fmap)
-open DisplayedSelf.Functorial.Dilemma (PolyDesc polyBool polyNat)
+open DisplayedSelf.Functorial.Dilemma (PolyDesc polyNat)
 
 /-! ## 1. Open Environments & Fundamental Operational Reducibility Lemma -/
 
@@ -55,6 +55,52 @@ theorem semEnv_cons {Φ : Nat → Option (Term → Prop)} {Γ : Ctx} {σ : Nat �
       rw [psubst_rename, psubst_rename]; exact psubst_ext A₀ (fun _ => rfl)
     rw [hsh]; exact ⟨PJ, hPJ, hj⟩
 
+private theorem stepTy_sub1 (I : PPolyDesc) (D : IPolyDesc) (Pa i : Term) :
+    subst0 i (interpIPoly I D D (rename (· + 1) Pa) [.var 0]) = interpIPoly I D D Pa [i] := by
+  dsimp only [subst0]
+  rw [psubst_interpIPoly]
+  simp only [List.map_cons, List.map_nil, psubst, consSub, psubst_cons_rename_one]
+
+private theorem stepTy_sub2 (I : PPolyDesc) (D : IPolyDesc) (Pa M i v : Term) :
+    psubst (consSub v (consSub i varSub))
+        (allIPoly I D D (rename (· + 2) Pa) [.var 1]
+          (rename (liftRen (liftRen (· + 2))) M) (.var 0)) =
+      allIPoly I D D Pa [i] M v := by
+  rw [psubst_allIPoly, psubst_cons2_rename_two, psubst_lift2_cons2_renameLift2]
+  rfl
+
+private theorem stepTy_sub3 (I : PPolyDesc) (D : IPolyDesc) (Pa M i v ih : Term) :
+    psubst (consSub ih (consSub v (consSub i varSub)))
+        (subst2 (.var 2) (.iroll I D (rename (· + 3) Pa) (.var 2) (.var 1))
+          (rename (liftRen (liftRen (· + 3))) M)) =
+      subst2 i (.iroll I D Pa i v) M := by
+  rw [psubst_subst2_comm]
+  have hPa : psubst (consSub ih (consSub v (consSub i varSub))) (rename (· + 3) Pa) = Pa := by
+    rw [psubst_rename]; exact (psubst_ext Pa (fun _ => rfl)).trans (psubst_varSub Pa)
+  have hM : psubst (liftSub (liftSub (consSub ih (consSub v (consSub i varSub)))))
+      (rename (liftRen (liftRen (· + 3))) M) = M := by
+    rw [psubst_rename]
+    refine (psubst_ext M (σ₂ := varSub) ?_).trans (psubst_varSub M)
+    intro j
+    match j with
+    | 0 => rfl
+    | 1 => rfl
+    | _ + 2 => rfl
+  dsimp only [psubst]
+  rw [hPa, hM]
+  rfl
+
+private theorem semIBox_idx_valid {I : PPolyDesc} {D : IPolyDesc} {Pa : Term} {PPa : Term → Prop}
+    {i x : Term} (h : SemIBox I D Pa PPa i x) :
+    ∃ i', Conv i' i ∧ SemBox I .unitTy (fun u => PureSteps u .star) i' ∧
+      SemIBox I D Pa PPa i' x := by
+  obtain ⟨n, hn⟩ := h
+  cases n with
+  | zero => exact hn.elim
+  | succ n =>
+    obtain ⟨Pb, i', v, hr, hc, hi, hI, hv⟩ := hn
+    exact ⟨i', hi, hI, n + 1, Pb, i', v, hr, hc, Conv.refl _, hI, hv⟩
+
 /-- **Fundamental Operational Reducibility Lemma (`fundamental_lemma`)**:
 Every well-typed `λ_GDS` judgment `Γ ; γ ⊢^σ_m t : T` (at any universe level `l : Nat`, including
 dependent `indBox` elimination, `cumul`, `isect`, and `fixComp`) maps every semantically valid
@@ -68,11 +114,6 @@ theorem fundamental_lemma {Φ : Nat → Option (Term → Prop)}
   induction ht with
   | var hlk _ _ => intro _ henv; exact henv _ _ hlk
   | univ l => intro _ _; exact univ_semType_intro (l + 1) (interpLevel_univ Φ l)
-  | @cumul _ _ _ _ l _ ih =>
-    intro _ henv
-    obtain ⟨PU, hU, hA_in⟩ := ih henv
-    obtain ⟨PA, hPA⟩ := univ_semType_extract l hU hA_in
-    exact univ_semType_intro (l + 1) (interpLevel_mono (Nat.le_succ l) hPA)
   | @pi _ _ q A B l₁ l₂ _ _ ihA ihB =>
     intro σ henv
     obtain ⟨PU₁, hU₁, hA_in⟩ := ihA henv; obtain ⟨PA, hPA⟩ := univ_semType_extract l₁ hU₁ hA_in
@@ -116,7 +157,7 @@ theorem fundamental_lemma {Φ : Nat → Option (Term → Prop)}
       exact ⟨_, ⟨lf, interpLayer_conv (Conv.subst0 (Conv.refl _) hcB) (hFB _ ha_in)⟩,
         ((hiff _).mp hf_val) (psubst σ a) ha_in⟩
     | tvar hcVar _ _ => exact False.elim (conv_var_ne_typeHead (Conv.symm hcVar) rfl)
-    | univ _ hc0 _ | empty hc0 _ | unit hc0 _ | eqTy hc0 _ | box hc0 _
+    | univ _ hc0 _ | empty hc0 _ | unit hc0 _ | eqTy hc0 _ | box hc0 _ _ | nuBox hc0 _ _ | ibox hc0 _ _
     | comp hc0 _ | sumTy hc0 _ _ _ | sigma hc0 _ _ _ | isect hc0 _ _ _ =>
       exact False.elim (nomatch conv_typeHead_eq hc0 rfl rfl)
   | @sigma _ _ q A B l₁ l₂ _ _ ihA ihB =>
@@ -183,7 +224,7 @@ theorem fundamental_lemma {Φ : Nat → Option (Term → Prop)}
         (PureSteps.trans (PureSteps.letPairScrut hps) (PureSteps.single PureStep.letPairBeta))
         ((semType_det hSC_pair ⟨l₃, hPC_scrut⟩ (Conv.subst0 (Conv.symm hcPair) (Conv.refl C')) _).mp hbody_val)⟩
     | tvar hcVar _ _ => exact False.elim (conv_var_ne_typeHead (Conv.symm hcVar) rfl)
-    | univ _ hc0 _ | empty hc0 _ | unit hc0 _ | eqTy hc0 _ | box hc0 _
+    | univ _ hc0 _ | empty hc0 _ | unit hc0 _ | eqTy hc0 _ | box hc0 _ _ | nuBox hc0 _ _ | ibox hc0 _ _
     | comp hc0 _ | sumTy hc0 _ _ _ | pi hc0 _ _ _ | isect hc0 _ _ _ =>
       exact False.elim (nomatch conv_typeHead_eq hc0 rfl rfl)
   | @eqTy _ _ A x y l _ _ _ _ _ _ =>
@@ -291,86 +332,306 @@ theorem fundamental_lemma {Φ : Nat → Option (Term → Prop)}
       exact interpLevel_pred_step hΦ hPs
         (PureSteps.trans (PureSteps.caseSumScrut hps) (PureSteps.single PureStep.caseSumInr))
         ((semType_det hSr ⟨l₃, hPs⟩ (Conv.subst0 (Conv.symm hcInr) (Conv.refl C')) _).mp hr_val)
-  | @box _ _ P => intro _ _; exact univ_semType_intro 0 (InterpLayer.box (Conv.refl _) (fun _ => Iff.rfl))
-  | @roll _ _ _ P arg _ iha =>
+  | @box _ _ P Pa l _ ihPa =>
     intro σ henv
+    obtain ⟨PU, hU, hPa_in⟩ := ihPa henv; obtain ⟨PPa, hPPa⟩ := univ_semType_extract l hU hPa_in
+    exact univ_semType_intro l (InterpLayer.box (Conv.refl _) hPPa (fun _ => Iff.rfl))
+  | @roll _ _ _ P Pa arg l _ _ ihPa iha =>
+    intro σ henv
+    obtain ⟨PU, hU, hPa_in⟩ := ihPa henv; obtain ⟨PPa, hPPa⟩ := univ_semType_extract l hU hPa_in
     obtain ⟨_, hSA, ha_val⟩ := iha henv
     rw [psubst_interpPoly] at hSA; dsimp only [psubst] at hSA ⊢
-    have hBox : InterpLevel Φ 0 (.box P) (SemBox P) := InterpLayer.box (Conv.refl _) (fun _ => Iff.rfl)
+    have hBox : InterpLevel Φ l (.box P (psubst σ Pa)) (SemBox P (psubst σ Pa) PPa) :=
+      InterpLayer.box (Conv.refl _) hPPa (fun _ => Iff.rfl)
     obtain ⟨h, hpoly_h⟩ := semPoly_semBox_bounded P P
-      ((semType_det hSA ⟨0, interpLevel_interpPoly P hBox⟩ (Conv.refl _) _).mp ha_val)
-    exact ⟨SemBox P, ⟨0, hBox⟩, ⟨h + 1, psubst σ arg, PureSteps.refl _, hpoly_h⟩⟩
-  | @indBox _ _ _ _ P M step scrut l _ _ _ _ ihM ihst ihs =>
+      ((semType_det hSA ⟨l, interpLevel_interpPoly P hPPa hBox⟩ (Conv.refl _) _).mp ha_val)
+    exact ⟨_, ⟨l, hBox⟩, ⟨h + 1, psubst σ Pa, psubst σ arg, PureSteps.refl _, Conv.refl _, hpoly_h⟩⟩
+  | @indBox _ _ _ _ P Pa M step scrut lp l _ _ _ _ _ ihPa ihM ihst ihs =>
     intro σ henv
+    let L := uMax lp l
+    let Pa' := psubst σ Pa
     let M' := psubst (liftSub σ) M; let step' := psubst σ step; let scrut' := psubst σ scrut
-    have hBox : InterpLevel Φ l (.box P) (SemBox P) := InterpLayer.box (Conv.refl _) (fun _ => Iff.rfl)
-    have hM_ex : ∀ x, SemBox P x → ∃ Px, InterpLevel Φ l (subst0 x M') Px := by
-      intro x hx; obtain ⟨PU, hU, hMx⟩ := ihM (semEnv_cons henv ⟨l, hBox⟩ hx)
-      rw [psubst_consSub_eq_subst0] at hMx; exact univ_semType_extract l hU hMx
-    let FM : Term → Term → Prop := fun x u => ∃ Px, InterpLevel Φ l (subst0 x M') Px ∧ Px u
-    have hFM := mkFamilyLevel l hM_ex
+    obtain ⟨PU, hU, hPa_in⟩ := ihPa henv; obtain ⟨PPa, hPPa₀⟩ := univ_semType_extract lp hU hPa_in
+    have hPPa : InterpLevel Φ L Pa' PPa := interpLevel_mono (Nat.le_max_left lp l) hPPa₀
+    have hBox : InterpLevel Φ L (.box P Pa') (SemBox P Pa' PPa) :=
+      InterpLayer.box (Conv.refl _) hPPa (fun _ => Iff.rfl)
+    have hM_ex : ∀ x, SemBox P Pa' PPa x → ∃ Px, InterpLevel Φ L (subst0 x M') Px := by
+      intro x hx; obtain ⟨PU, hU, hMx⟩ := ihM (semEnv_cons henv ⟨L, hBox⟩ hx)
+      rw [psubst_consSub_eq_subst0] at hMx
+      obtain ⟨Px, hPx⟩ := univ_semType_extract l hU hMx
+      exact ⟨Px, interpLevel_mono (Nat.le_max_right lp l) hPx⟩
+    let FM : Term → Term → Prop := fun x u => ∃ Px, InterpLevel Φ L (subst0 x M') Px ∧ Px u
+    have hFM := mkFamilyLevel L hM_ex
     let AllPred : Term → Term → Prop := fun v u =>
-      ∃ PAll, InterpLevel Φ l (allPoly P (.box P) M' v) PAll ∧ PAll u
-    have hAllPred : ∀ v, SemPoly P (.box P) (SemBox P) v →
-        InterpLevel Φ l (allPoly P (.box P) M' v) (AllPred v) := by
-      intro v hv; obtain ⟨P₀, hP₀⟩ := interpLevel_allPoly_ex P hBox hFM v hv
+      ∃ PAll, InterpLevel Φ L (allPoly P Pa' (.box P Pa') M' v) PAll ∧ PAll u
+    have hAllPred : ∀ v, SemPoly P Pa' (.box P Pa') PPa (SemBox P Pa' PPa) v →
+        InterpLevel Φ L (allPoly P Pa' (.box P Pa') M' v) (AllPred v) := by
+      intro v hv; obtain ⟨P₀, hP₀⟩ := interpLevel_allPoly_ex P hPPa hBox hFM v hv
       refine interpLayer_ext hP₀ fun u => ⟨fun hu => ⟨P₀, hP₀, hu⟩, ?_⟩
       rintro ⟨P₁, hP₁, hu⟩; exact (interpLayer_det hP₁ hP₀ (Conv.refl _) u).mp hu
-    have hStepPi : InterpLevel Φ l (indBoxStepTy P M')
-        (fun f => ∀ v, SemPoly P (.box P) (SemBox P) v →
-          ∀ ih_u, AllPred v ih_u → FM (.roll P v) (.app .one (.app .zero f v) ih_u)) := by
-      refine InterpLayer.pi (Conv.refl _) (interpLevel_interpPoly P hBox)
-        (FB := fun v g => ∀ ih_u, AllPred v ih_u → FM (.roll P v) (.app .one g ih_u)) ?_ (fun _ => Iff.rfl)
+    have hStepPi : InterpLevel Φ L (indBoxStepTy P Pa' M')
+        (fun f => ∀ v, SemPoly P Pa' (.box P Pa') PPa (SemBox P Pa' PPa) v →
+          ∀ ih_u, AllPred v ih_u → FM (.roll P Pa' v) (.app .one (.app .zero f v) ih_u)) := by
+      refine InterpLayer.pi (Conv.refl _) (interpLevel_interpPoly P hPPa hBox)
+        (FB := fun v g => ∀ ih_u, AllPred v ih_u → FM (.roll P Pa' v) (.app .one g ih_u)) ?_ (fun _ => Iff.rfl)
       intro v hv
-      have hSubAll : subst0 v (allPoly P (.box P) (rename (liftRen (· + 1)) M') (.var 0)) =
-          allPoly P (.box P) M' v := by
-        dsimp only [subst0]; rw [psubst_allPoly]
+      have hSubAll : subst0 v (allPoly P (rename (· + 1) Pa') (.box P (rename (· + 1) Pa'))
+          (rename (liftRen (· + 1)) M') (.var 0)) = allPoly P Pa' (.box P Pa') M' v := by
         have hM0 : psubst (liftSub (consSub v varSub)) (rename (liftRen (· + 1)) M') = M' := by
           have := psubst_liftN_renameLiftAdd 0 v M'; simpa [liftSubN, rename_id] using this
-        rw [hM0]; rfl
+        dsimp only [subst0]; rw [psubst_allPoly, hM0]
+        dsimp only [psubst]; rw [psubst_cons_rename_one]; rfl
       have hSubRoll : ∀ ih_u, subst0 ih_u (psubst (liftSub (consSub v varSub))
-          (subst0 (.roll P (.var 1)) (rename (liftRen (· + 2)) M'))) = subst0 (.roll P v) M' := by
+          (subst0 (.roll P (rename (· + 2) Pa') (.var 1)) (rename (liftRen (· + 2)) M'))) =
+            subst0 (.roll P Pa' v) M' := by
         intro ih_u; dsimp only [subst0]; rw [psubst_psubst, psubst_psubst, psubst_rename]
         apply psubst_ext; intro i
         cases i with
-        | zero => dsimp only [liftRen, consSub, liftSub, psubst]; rw [← subst0, subst0_rename_one]
+        | zero =>
+          dsimp only [liftRen, consSub, liftSub, psubst]
+          rw [psubst_rename, psubst_cons_rename_one]
+          exact congrArg (fun z => Term.roll P z v)
+            ((psubst_ext Pa' (fun _ => rfl)).trans (psubst_varSub Pa'))
         | succ _ => rfl
-      change InterpLevel Φ l (.pi .one (subst0 v _)
-        (psubst (liftSub (consSub v varSub)) (subst0 (.roll P (.var 1)) (rename (liftRen (· + 2)) M')))) _
+      change InterpLevel Φ L (.pi .one (subst0 v _)
+        (psubst (liftSub (consSub v varSub))
+          (subst0 (.roll P (rename (· + 2) Pa') (.var 1)) (rename (liftRen (· + 2)) M')))) _
       rw [hSubAll]
-      refine InterpLayer.pi (Conv.refl _) (hAllPred v hv) (FB := fun _ => FM (.roll P v)) ?_ (fun _ => Iff.rfl)
+      refine InterpLayer.pi (Conv.refl _) (hAllPred v hv) (FB := fun _ => FM (.roll P Pa' v)) ?_ (fun _ => Iff.rfl)
       intro ih_u _; rw [hSubRoll ih_u]
       obtain ⟨h_v, hv_h⟩ := semPoly_semBox_bounded P P hv
-      exact hFM (.roll P v) ⟨h_v + 1, v, PureSteps.refl _, hv_h⟩
+      exact hFM (.roll P Pa' v) ⟨h_v + 1, Pa', v, PureSteps.refl _, Conv.refl _, hv_h⟩
     obtain ⟨_, hSSt, hst_val⟩ := ihst henv
     rw [psubst_indBoxStepTy] at hSSt
-    have hstep_sem := (semType_det hSSt ⟨l, hStepPi⟩ (Conv.refl _) step').mp hst_val
+    have hstep_sem := (semType_det hSSt ⟨L, hStepPi⟩ (Conv.refl _) step').mp hst_val
     obtain ⟨_, hSSc, hs_val⟩ := ihs henv
-    obtain ⟨h, hs_h⟩ := (semType_det hSSc ⟨l, hBox⟩ (Conv.refl _) scrut').mp hs_val
-    have hind_h : ∀ (k : Nat) (x : Term), SemBoxAt P k x → FM x (.indBox P M' step' x) := by
+    obtain ⟨h, hs_h⟩ := (semType_det hSSc ⟨L, hBox⟩ (Conv.refl _) scrut').mp hs_val
+    have hind_h : ∀ (k : Nat) (x : Term), SemBoxAt P Pa' PPa k x →
+        FM x (.indBox P Pa' M' step' x) := by
       intro k; induction k with
       | zero => intro _ hx; exact False.elim hx
       | succ k ih_k =>
-        intro x ⟨v, hpsx, hv⟩
-        let f_rec := Term.lam .one (.box P) (.indBox P (rename (liftRen (· + 1)) M') (rename (· + 1) step') (.var 0))
-        have hf_rec : ∀ y, SemBoxAt P k y → FM y (.app .one f_rec y) := by
+        intro x ⟨Pb, v, hpsx, hcPb, hv⟩
+        let f_rec := Term.lam .one (.box P Pa')
+          (.indBox P (rename (· + 1) Pa') (rename (liftRen (· + 1)) M') (rename (· + 1) step') (.var 0))
+        have hf_rec : ∀ y, SemBoxAt P Pa' PPa k y → FM y (.app .one f_rec y) := by
           intro y hy
           have hM0 : psubst (liftSub (consSub y varSub)) (rename (liftRen (· + 1)) M') = M' := by
             have := psubst_liftN_renameLiftAdd 0 y M'; simpa [liftSubN, rename_id] using this
           exact interpLevel_pred_step hΦ (hFM y ⟨k, hy⟩)
-            (PureSteps.step PureStep.appBeta (by dsimp only [subst0, psubst, consSub]; rw [hM0, ← subst0, subst0_rename_one]; exact PureSteps.refl _))
+            (PureSteps.step PureStep.appBeta (by
+              dsimp only [subst0, psubst, consSub]
+              rw [hM0, psubst_cons_rename_one, psubst_cons_rename_one]; exact PureSteps.refl _))
             (ih_k y hy)
-        have hv_box : SemPoly P (.box P) (SemBox P) v := semPoly_mono P (.box P) (fun y hy => ⟨k, hy⟩) v hv
+        have hv_box : SemPoly P Pa' (.box P Pa') PPa (SemBox P Pa' PPa) v :=
+          semPoly_mono P Pa' (.box P Pa') (fun y hy => ⟨k, hy⟩) v hv
         have happ_roll := hstep_sem v hv_box _
-          (semPoly_liftAllPoly hΦ P hBox hFM (fun y hy => ⟨k, hy⟩) hf_rec v hv (hAllPred v hv_box))
-        have hx_box : SemBox P x := ⟨k + 1, v, hpsx, hv⟩
+          (semPoly_liftAllPoly hΦ P hPPa hBox hFM (fun y hy => ⟨k, hy⟩) hf_rec v hv (hAllPred v hv_box))
+        have hx_box : SemBox P Pa' PPa x := ⟨k + 1, Pb, v, hpsx, hcPb, hv⟩
         have happ_x : FM x _ :=
-          (interpLayer_det (hFM (.roll P v) ⟨k + 1, v, PureSteps.refl _, hv⟩) (hFM x hx_box)
-            (Conv.subst0 (Conv.symm (pureSteps_to_conv hpsx)) (Conv.refl M')) _).mp happ_roll
+          (interpLayer_det (hFM (.roll P Pa' v) ⟨k + 1, Pa', v, PureSteps.refl _, Conv.refl _, hv⟩)
+            (hFM x hx_box)
+            (Conv.subst0 ((Conv.roll_param_cong P hcPb v).symm.trans
+              (Conv.symm (pureSteps_to_conv hpsx))) (Conv.refl M')) _).mp happ_roll
         exact interpLevel_pred_step hΦ (hFM x hx_box)
           (PureSteps.trans (PureSteps.indBoxScrut hpsx) (PureSteps.single PureStep.indBoxBeta)) happ_x
     rw [psubst_subst0_comm]
-    exact ⟨FM scrut', ⟨l, hFM scrut' ⟨h, hs_h⟩⟩, hind_h h scrut' hs_h⟩
+    exact ⟨FM scrut', ⟨L, hFM scrut' ⟨h, hs_h⟩⟩, hind_h h scrut' hs_h⟩
+  | @nuBox _ _ P Pa l _ ihPa =>
+    intro σ henv
+    obtain ⟨PU, hU, hPa_in⟩ := ihPa henv; obtain ⟨PPa, hPPa⟩ := univ_semType_extract l hU hPa_in
+    exact univ_semType_intro l (InterpLayer.nuBox (Conv.refl _) hPPa (fun _ => Iff.rfl))
+  | @unfoldNu _ _ _ _ P Pa S coalg seed lp l _ _ _ _ _ ihPa ihS ihc ihs =>
+    intro σ henv
+    let L := uMax lp l
+    obtain ⟨PU, hU, hPa_in⟩ := ihPa henv; obtain ⟨PPa, hPPa₀⟩ := univ_semType_extract lp hU hPa_in
+    obtain ⟨PU', hU', hS_in⟩ := ihS henv; obtain ⟨PS, hPS₀⟩ := univ_semType_extract l hU' hS_in
+    have hPPa : InterpLevel Φ L (psubst σ Pa) PPa := interpLevel_mono (Nat.le_max_left lp l) hPPa₀
+    have hPS : InterpLevel Φ L (psubst σ S) PS := interpLevel_mono (Nat.le_max_right lp l) hPS₀
+    have hCoalgTy : InterpLevel Φ L (psubst σ (.pi .one S (rename (· + 1) (interpPoly P Pa S))))
+        (fun f => ∀ a, PS a → SemPoly P (psubst σ Pa) (psubst σ S) PPa PS (.app .one f a)) := by
+      refine InterpLayer.pi (Conv.refl _) hPS
+        (FB := fun _ => SemPoly P (psubst σ Pa) (psubst σ S) PPa PS) ?_ (fun _ => Iff.rfl)
+      intro a _
+      rw [psubst_lift1_shift, subst0_rename_one, psubst_interpPoly]
+      exact interpLevel_interpPoly P hPPa hPS
+    obtain ⟨_, hSC, hc_val⟩ := ihc henv
+    have hc_sem := (semType_det hSC ⟨L, hCoalgTy⟩ (Conv.refl _) _).mp hc_val
+    obtain ⟨_, hSS, hs_val⟩ := ihs henv
+    have hs_sem : PS (psubst σ seed) := (semType_det hSS ⟨L, hPS⟩ (Conv.refl _) _).mp hs_val
+    have hclPPa : PredStepClosed PPa := interpLevel_pred_step hΦ hPPa
+    let R : Term → Prop := fun x =>
+      ∃ Pb s, PureSteps x (.unfoldNu P Pb (psubst σ S) (psubst σ coalg) s) ∧ PS s
+    have hclR : PredStepClosed R := fun h ⟨Pb, s, h', hs⟩ => ⟨Pb, s, PureSteps.trans h h', hs⟩
+    refine ⟨_, ⟨L, InterpLayer.nuBox (Conv.refl _) hPPa (fun _ => Iff.rfl)⟩,
+      ⟨R, ⟨_, _, PureSteps.refl _, hs_sem⟩, ?_⟩⟩
+    rintro x ⟨Pb, s, hxs, hs⟩ Pa'' hcPa
+    refine semPoly_step P hclPPa hclR
+      (PureSteps.trans (PureSteps.outNuScrut hxs) (PureSteps.single PureStep.outNuBeta)) ?_
+    refine semPoly_mapPoly P hcPa (Conv.nuBox_cong P hcPa) ?_ _ (hc_sem s hs)
+    intro y hy
+    refine ⟨Pa'', y, PureSteps.single ?_, hy⟩
+    have hsub : subst0 y (.unfoldNu P (rename (· + 1) Pa'') (rename (· + 1) (psubst σ S))
+        (rename (· + 1) (psubst σ coalg)) (.var 0)) =
+          .unfoldNu P Pa'' (psubst σ S) (psubst σ coalg) y := by
+      dsimp only [subst0, psubst]
+      rw [psubst_cons_rename_one, psubst_cons_rename_one, psubst_cons_rename_one]; rfl
+    rw [← hsub]; exact PureStep.appBeta
+  | @outNu _ _ _ P Pa t l _ _ ihPa iht =>
+    intro σ henv
+    obtain ⟨PU, hU, hPa_in⟩ := ihPa henv; obtain ⟨PPa, hPPa⟩ := univ_semType_extract l hU hPa_in
+    have hNu : InterpLevel Φ l (.nuBox P (psubst σ Pa)) (SemNu P (psubst σ Pa) PPa) :=
+      InterpLayer.nuBox (Conv.refl _) hPPa (fun _ => Iff.rfl)
+    obtain ⟨_, hST, ht_val⟩ := iht henv
+    have ht_sem := (semType_det hST ⟨l, hNu⟩ (Conv.refl _) _).mp ht_val
+    rw [psubst_interpPoly]
+    exact ⟨_, ⟨l, interpLevel_interpPoly P hPPa hNu⟩, semNu_out ht_sem (Conv.refl _)⟩
+  | @ibox _ _ I D Pa idx l _ _ _ ihPa _ =>
+    intro σ henv
+    obtain ⟨PU, hU, hPa_in⟩ := ihPa henv; obtain ⟨PPa, hPPa⟩ := univ_semType_extract l hU hPa_in
+    exact univ_semType_intro l (InterpLayer.ibox (Conv.refl _) hPPa (fun _ => Iff.rfl))
+  | @iroll _ _ _ I D Pa idx arg l _ _ _ _ ihPa ihIdx iha =>
+    intro σ henv
+    obtain ⟨PU, hU, hPa_in⟩ := ihPa henv; obtain ⟨PPa, hPPa⟩ := univ_semType_extract l hU hPa_in
+    obtain ⟨_, hSidx, hidx_val⟩ := ihIdx henv
+    have hidx_sem : SemBox I .unitTy (fun u => PureSteps u .star) (psubst σ idx) :=
+      (semType_det hSidx ⟨l, interpLevel_boxUnit Φ l I⟩ (Conv.refl _) _).mp hidx_val
+    obtain ⟨_, hSA, ha_val⟩ := iha henv
+    rw [psubst_interpIPoly] at hSA
+    obtain ⟨h, hpoly_h⟩ := semIPoly_semIBox_bounded I D D
+      ((semType_det hSA ⟨l, interpLevel_interpIPoly I D D hPPa _⟩ (Conv.refl _) _).mp ha_val)
+    exact ⟨_, ⟨l, InterpLayer.ibox (Conv.refl _) hPPa (fun _ => Iff.rfl)⟩,
+      ⟨h + 1, psubst σ Pa, psubst σ idx, psubst σ arg, PureSteps.refl _, Conv.refl _, Conv.refl _,
+        hidx_sem, hpoly_h⟩⟩
+  | @indIBox _ Γ' _ _ I D Pa M step idx scrut lp l _ _ _ _ _ _ _ ihPa ihM ihst _ ihs =>
+    intro σ henv
+    let L := uMax lp l
+    let Pa' := psubst σ Pa
+    let M' := psubst (liftSub (liftSub σ)) M
+    let step' := psubst σ step; let scrut' := psubst σ scrut
+    obtain ⟨PU, hU, hPa_in⟩ := ihPa henv; obtain ⟨PPa, hPPa₀⟩ := univ_semType_extract lp hU hPa_in
+    have hPPa : InterpLevel Φ L Pa' PPa := interpLevel_mono (Nat.le_max_left lp l) hPPa₀
+    have hIB : ∀ i, InterpLevel Φ L (.ibox I D Pa' i) (SemIBox I D Pa' PPa i) :=
+      fun i => InterpLayer.ibox (Conv.refl _) hPPa (fun _ => Iff.rfl)
+    have hBoxU := interpLevel_boxUnit Φ L I
+    have henv2 : ∀ i x, SemBox I .unitTy (fun u => PureSteps u .star) i →
+        SemIBox I D Pa' PPa i x →
+        SemEnv Φ (.ibox I D (rename (· + 1) Pa) (.var 0) :: .box I .unitTy :: Γ')
+          (consSub x (consSub i σ)) := by
+      intro i x hi hx
+      have h1 := semEnv_cons (A := .box I .unitTy) henv ⟨L, hBoxU⟩ hi
+      have hsh : psubst (consSub i σ) (rename (· + 1) Pa) = Pa' := by
+        rw [psubst_rename]; exact psubst_ext Pa (fun _ => rfl)
+      have hA2 : SemType Φ (psubst (consSub i σ) (.ibox I D (rename (· + 1) Pa) (.var 0)))
+          (SemIBox I D Pa' PPa i) := by
+        dsimp only [psubst]; rw [hsh]; exact ⟨L, hIB i⟩
+      exact semEnv_cons h1 hA2 hx
+    have hM_ex : ∀ i x, SemIBox I D Pa' PPa i x → ∃ Px, InterpLevel Φ L (subst2 i x M') Px := by
+      intro i x hx
+      obtain ⟨i', hci, hi', hx'⟩ := semIBox_idx_valid hx
+      obtain ⟨PU, hU, hMx⟩ := ihM (henv2 i' x hi' hx')
+      rw [psubst_consSub2_eq_subst2] at hMx
+      obtain ⟨Px, hPx⟩ := univ_semType_extract l hU hMx
+      exact ⟨Px, interpLayer_conv (Conv.subst2 (Conv.symm hci) (Conv.refl x) (Conv.refl M'))
+        (interpLevel_mono (Nat.le_max_right lp l) hPx)⟩
+    let FM : Term → Term → Term → Prop := fun i x u =>
+      ∃ Px, InterpLevel Φ L (subst2 i x M') Px ∧ Px u
+    have hFM : ∀ i x, SemIBox I D Pa' PPa i x → InterpLevel Φ L (subst2 i x M') (FM i x) := by
+      intro i x hx
+      obtain ⟨Px, hPx⟩ := hM_ex i x hx
+      refine interpLayer_ext hPx fun u => ⟨fun hu => ⟨Px, hPx, hu⟩, ?_⟩
+      rintro ⟨P₁, hP₁, hu⟩; exact (interpLayer_det hP₁ hPx (Conv.refl _) u).mp hu
+    let AllPred : Term → Term → Term → Prop := fun i v u =>
+      ∃ PAll, InterpLevel Φ L (allIPoly I D D Pa' [i] M' v) PAll ∧ PAll u
+    have hAllPred : ∀ i v, SemIPoly I D D Pa' [i] PPa (SemIBox I D Pa' PPa) v →
+        InterpLevel Φ L (allIPoly I D D Pa' [i] M' v) (AllPred i v) := by
+      intro i v hv; obtain ⟨P₀, hP₀⟩ := interpLevel_allIPoly_ex I D D hPPa hFM [i] v hv
+      refine interpLayer_ext hP₀ fun u => ⟨fun hu => ⟨P₀, hP₀, hu⟩, ?_⟩
+      rintro ⟨P₁, hP₁, hu⟩; exact (interpLayer_det hP₁ hP₀ (Conv.refl _) u).mp hu
+    have hStepPi : InterpLevel Φ L (indIBoxStepTy I D Pa' M')
+        (fun f => ∀ i, SemBox I .unitTy (fun u => PureSteps u .star) i →
+          ∀ v, SemIPoly I D D Pa' [i] PPa (SemIBox I D Pa' PPa) v →
+            ∀ ih_u, AllPred i v ih_u →
+              FM i (.iroll I D Pa' i v) (.app .one (.app .zero (.app .zero f i) v) ih_u)) := by
+      refine InterpLayer.pi (Conv.refl _) hBoxU
+        (FB := fun i g => ∀ v, SemIPoly I D D Pa' [i] PPa (SemIBox I D Pa' PPa) v →
+          ∀ ih_u, AllPred i v ih_u →
+            FM i (.iroll I D Pa' i v) (.app .one (.app .zero g v) ih_u)) ?_ (fun _ => Iff.rfl)
+      intro i hi
+      change InterpLevel Φ L (.pi .zero (subst0 i _) _) _
+      rw [stepTy_sub1]
+      refine InterpLayer.pi (Conv.refl _) (interpLevel_interpIPoly I D D hPPa [i])
+        (FB := fun v g => ∀ ih_u, AllPred i v ih_u →
+          FM i (.iroll I D Pa' i v) (.app .one g ih_u)) ?_ (fun _ => Iff.rfl)
+      intro v hv
+      change InterpLevel Φ L (subst0 v (psubst (liftSub (consSub i varSub)) (.pi .one _ _))) _
+      rw [← psubst_consSub_eq_subst0]
+      change InterpLevel Φ L (.pi .one (psubst (consSub v (consSub i varSub)) _) _) _
+      rw [stepTy_sub2]
+      refine InterpLayer.pi (Conv.refl _) (hAllPred i v hv)
+        (FB := fun _ => FM i (.iroll I D Pa' i v)) ?_ (fun _ => Iff.rfl)
+      intro ih_u _
+      rw [← psubst_consSub_eq_subst0, stepTy_sub3]
+      obtain ⟨h_v, hv_h⟩ := semIPoly_semIBox_bounded I D D hv
+      exact hFM i (.iroll I D Pa' i v)
+        ⟨h_v + 1, Pa', i, v, PureSteps.refl _, Conv.refl _, Conv.refl _, hi, hv_h⟩
+    obtain ⟨_, hSSt, hst_val⟩ := ihst henv
+    rw [psubst_indIBoxStepTy] at hSSt
+    have hstep_sem := (semType_det hSSt ⟨L, hStepPi⟩ (Conv.refl _) step').mp hst_val
+    obtain ⟨_, hSSc, hs_val⟩ := ihs henv
+    obtain ⟨h, hs_h⟩ := (semType_det hSSc ⟨L, hIB (psubst σ idx)⟩ (Conv.refl _) scrut').mp hs_val
+    let f_rec := Term.lam .zero (.box I .unitTy)
+      (.lam .one (.ibox I D (rename (· + 1) Pa') (.var 0))
+        (.indIBox I D (rename (· + 2) Pa') (rename (liftRen (liftRen (· + 2))) M')
+          (rename (· + 2) step') (.var 1) (.var 0)))
+    have hbeta_eq : ∀ j y : Term,
+        subst0 y (psubst (liftSub (consSub j varSub))
+          (Term.indIBox I D (rename (· + 2) Pa') (rename (liftRen (liftRen (· + 2))) M')
+            (rename (· + 2) step') (.var 1) (.var 0))) = .indIBox I D Pa' M' step' j y := by
+      intro j y
+      rw [← psubst_consSub_eq_subst0]
+      dsimp only [psubst]
+      rw [psubst_cons2_rename_two, psubst_cons2_rename_two, psubst_lift2_cons2_renameLift2]
+      rfl
+    have hbeta : ∀ j y : Term, PureSteps (.app .one (.app .zero f_rec j) y)
+        (.indIBox I D Pa' M' step' j y) := by
+      intro j y
+      refine PureSteps.trans (PureSteps.appFun (PureSteps.single PureStep.appBeta))
+        (PureSteps.step PureStep.appBeta ?_)
+      change PureSteps (subst0 y (psubst (liftSub (consSub j varSub))
+        (Term.indIBox I D (rename (· + 2) Pa') (rename (liftRen (liftRen (· + 2))) M')
+          (rename (· + 2) step') (.var 1) (.var 0)))) _
+      rw [hbeta_eq]; exact PureSteps.refl _
+    have hind_h : ∀ (k : Nat) (i x : Term), SemIBoxAt I D Pa' PPa k i x →
+        FM i x (.indIBox I D Pa' M' step' i x) := by
+      intro k; induction k with
+      | zero => intro _ _ hx; exact False.elim hx
+      | succ k ih_k =>
+        intro i x ⟨Pb, i', v, hpsx, hcPb, hci', hi', hv⟩
+        have hf_rec : ∀ j y, SemIBoxAt I D Pa' PPa k j y →
+            FM j y (.app .one (.app .zero f_rec j) y) := fun j y hy =>
+          interpLevel_pred_step hΦ (hFM j y ⟨k, hy⟩) (hbeta j y) (ih_k j y hy)
+        have hv_box : SemIPoly I D D Pa' [i'] PPa (SemIBox I D Pa' PPa) v :=
+          semIPoly_mono I D D Pa' (fun j t ht => ⟨k, ht⟩) [i'] v hv
+        have hall := semIPoly_liftAllIPoly hΦ I D D hPPa hFM (fun j y hy => ⟨k, hy⟩) hf_rec
+          [i'] v hv (hAllPred i' v hv_box)
+        have happ_roll := hstep_sem i' hi' v hv_box _ hall
+        have hx_ib : SemIBox I D Pa' PPa i x := ⟨k + 1, Pb, i', v, hpsx, hcPb, hci', hi', hv⟩
+        have hcI : Conv (.iroll I D Pa' i' v) (.iroll I D Pb i' v) :=
+          Conv.map (f := fun A => Term.iroll I D A i' v)
+            (fun hp => ParRed.iroll hp (.refl _) (.refl _)) (Conv.symm hcPb)
+        have hconv : Conv (subst2 i' (.iroll I D Pa' i' v) M') (subst2 i x M') :=
+          Conv.subst2 hci' (hcI.trans (Conv.symm (pureSteps_to_conv hpsx))) (Conv.refl M')
+        have happ_x : FM i x _ :=
+          (interpLayer_det
+            (hFM i' (.iroll I D Pa' i' v)
+              ⟨k + 1, Pa', i', v, PureSteps.refl _, Conv.refl _, Conv.refl _, hi', hv⟩)
+            (hFM i x hx_ib) hconv _).mp happ_roll
+        exact interpLevel_pred_step hΦ (hFM i x hx_ib)
+          (PureSteps.trans (PureSteps.indIBoxScrut hpsx) (PureSteps.single PureStep.indIBoxBeta))
+          happ_x
+    rw [psubst_subst2_comm]
+    exact ⟨FM (psubst σ idx) scrut', ⟨L, hFM _ _ ⟨h, hs_h⟩⟩, hind_h h _ _ hs_h⟩
   | @isect _ _ A B l₁ l₂ _ _ ihA ihB =>
     intro σ henv
     obtain ⟨PU₁, hU₁, hA_in⟩ := ihA henv; obtain ⟨PA, hPA⟩ := univ_semType_extract l₁ hU₁ hA_in
@@ -418,7 +679,7 @@ theorem fundamental_lemma {Φ : Nat → Option (Term → Prop)}
       obtain ⟨hcA, _⟩ := isect_inj hcIs
       exact ⟨_, ⟨lm, interpLayer_conv hcA hPA⟩, ((hiff _).mp hm_val).1⟩
     | tvar hcVar _ _ => exact False.elim (conv_var_ne_typeHead (Conv.symm hcVar) rfl)
-    | univ _ hc0 _ | empty hc0 _ | unit hc0 _ | eqTy hc0 _ | box hc0 _
+    | univ _ hc0 _ | empty hc0 _ | unit hc0 _ | eqTy hc0 _ | box hc0 _ _ | nuBox hc0 _ _ | ibox hc0 _ _
     | comp hc0 _ | sumTy hc0 _ _ _ | pi hc0 _ _ _ | sigma hc0 _ _ _ =>
       exact False.elim (nomatch conv_typeHead_eq hc0 rfl rfl)
   | isectFiber _ ihm =>
@@ -432,7 +693,7 @@ theorem fundamental_lemma {Φ : Nat → Option (Term → Prop)}
       rw [psubst_subst0_comm]
       exact ⟨_, ⟨lm, interpLayer_conv (Conv.subst0 (Conv.refl _) hcB) (hFB _ ha)⟩, hb⟩
     | tvar hcVar _ _ => exact False.elim (conv_var_ne_typeHead (Conv.symm hcVar) rfl)
-    | univ _ hc0 _ | empty hc0 _ | unit hc0 _ | eqTy hc0 _ | box hc0 _
+    | univ _ hc0 _ | empty hc0 _ | unit hc0 _ | eqTy hc0 _ | box hc0 _ _ | nuBox hc0 _ _ | ibox hc0 _ _
     | comp hc0 _ | sumTy hc0 _ _ _ | pi hc0 _ _ _ | sigma hc0 _ _ _ =>
       exact False.elim (nomatch conv_typeHead_eq hc0 rfl rfl)
   | @compTy _ _ _ l _ _ => intro _ _; exact univ_semType_intro l (InterpLayer.comp (Conv.refl _) (fun _ => Iff.rfl))
@@ -440,12 +701,13 @@ theorem fundamental_lemma {Φ : Nat → Option (Term → Prop)}
   | bindComp _ _ _ _ _ _ _ _ _ => intro _ _; exact ⟨fun _ => True, ⟨0, InterpLayer.comp (Conv.refl _) (fun _ => Iff.rfl)⟩, trivial⟩
   | fixComp _ _ _ _ _ => intro _ _; exact ⟨fun _ => True, ⟨0, InterpLayer.comp (Conv.refl _) (fun _ => Iff.rfl)⟩, trivial⟩
   | subUsage _ _ ih => intro _ henv; exact ih henv
-  | @conv _ _ _ _ _ _ l _ _ hconv iht ihB =>
+  | @subType _ _ _ _ _ _ l _ _ hsub iht ihB =>
     intro _ henv
-    obtain ⟨_, hSA, ht_val⟩ := iht henv
+    obtain ⟨PA, ⟨la, hPA⟩, ht_val⟩ := iht henv
     obtain ⟨PUB, hUB, hB_in⟩ := ihB henv
     obtain ⟨PB, hPB⟩ := univ_semType_extract l hUB hB_in
-    exact ⟨PB, ⟨l, hPB⟩, (semType_det hSA ⟨l, hPB⟩ (Conv.psubst_right hconv) _).mp ht_val⟩
+    exact ⟨PB, ⟨l, hPB⟩, interpLevel_subType (interpLevel_mono (Nat.le_max_left la l) hPA)
+      (interpLevel_mono (Nat.le_max_right la l) hPB) hsub.psubst_right _ ht_val⟩
 
 private def emptyOracle : Nat → Option (Term → Prop) := fun _ => none
 private theorem emptyOracle_closed : ∀ k P, emptyOracle k = some P → PredStepClosed P :=
@@ -515,11 +777,14 @@ theorem closed_nat_eq_iff (σ : Mode) (γ : Usage) (m n : Nat) :
   · rintro ⟨rfl, rfl⟩
     exact ⟨_, HasQTypeM.refl HasQTypeM.natTy_wf (HasQTypeM.natLit_typed _)⟩
 
+/-- The unit payload predicate interpreting the trivial parameter `.unitTy`. -/
+abbrev starPred : Term → Prop := fun u => PureSteps u .star
+
 theorem semPoly_to_interp (P Q : PolyDesc) {PX : Term → Prop}
     (hrec : ∀ t, PX t → ∃ m : Mu P.toDesc, Conv t (reifyMu P m)) :
-    ∀ v, SemPoly Q (.box P) PX v →
+    ∀ v, SemPoly (ofPolyDesc Q) .unitTy (.box (ofPolyDesc P) .unitTy) starPred PX v →
       ∃ xs : Interp Q.toDesc (Mu P.toDesc),
-        Conv v (reifyLayer Q (fmap Q.toDesc (reifyMu P) xs) (.box P)) := by
+        Conv v (reifyLayer Q (fmap Q.toDesc (reifyMu P) xs) (.box (ofPolyDesc P) .unitTy)) := by
   induction Q with
   | void => intro _ hv; exact False.elim hv
   | unit => intro _ hv; exact ⟨⟨⟩, pureSteps_to_conv hv⟩
@@ -537,96 +802,109 @@ theorem semPoly_to_interp (P Q : PolyDesc) {PX : Term → Prop}
     exact ⟨(x, y), (pureSteps_to_conv hps).trans (Conv.pair_cong hcA hcB hca hcb)⟩
 
 theorem semBoxAt_to_mu (P : PolyDesc) :
-    ∀ (h : Nat) (t : Term), SemBoxAt P h t → ∃ m : Mu P.toDesc, Conv t (reifyMu P m)
+    ∀ (h : Nat) (t : Term), SemBoxAt (ofPolyDesc P) .unitTy starPred h t →
+      ∃ m : Mu P.toDesc, Conv t (reifyMu P m)
   | 0, _, ht => False.elim ht
-  | h + 1, t, ⟨v, hps, hv⟩ => by
+  | h + 1, t, ⟨Pb, v, hps, hcPb, hv⟩ => by
     obtain ⟨xs, hcv⟩ := semPoly_to_interp P P (semBoxAt_to_mu P h) v hv
     refine ⟨Mu.mk xs, ?_⟩
     rw [reifyMu_mk]
-    exact (pureSteps_to_conv hps).trans (Conv.roll_cong P hcv)
+    exact (pureSteps_to_conv hps).trans
+      ((Conv.roll_param_cong _ hcPb v).trans (Conv.roll_cong _ hcv))
 
 /-- Any realizing substitution exposes a roll and a finite observation of its layer. -/
-theorem box_canonicity_under_subst {Φ : Nat → Option (Term → Prop)} {σ Γ γ P t θ}
+theorem box_canonicity_under_subst {Φ : Nat → Option (Term → Prop)} {σ Γ γ t θ} {P : PPolyDesc}
     (hΦ : ∀ k p, Φ k = some p → PredStepClosed p) (hΓ : SemEnv Φ Γ θ)
-    (ht : HasQTypeM σ Γ γ t (.box P)) :
-    ∃ v h, PureSteps (psubst θ t) (.roll P v) ∧ SemPoly P (.box P) (SemBoxAt P h) v := by
-  obtain ⟨h, hh⟩ := realizes_subst hΦ hΓ ht (P := SemBox P)
-    ⟨0, InterpLayer.box (Conv.refl _) (fun _ => Iff.rfl)⟩
+    (ht : HasQTypeM σ Γ γ t (.box P .unitTy)) :
+    ∃ Pb v h, PureSteps (psubst θ t) (.roll P Pb v) ∧ Conv Pb .unitTy ∧
+      SemPoly P .unitTy (.box P .unitTy) starPred (SemBoxAt P .unitTy starPred h) v := by
+  obtain ⟨h, hh⟩ := realizes_subst hΦ hΓ ht (P := SemBox P .unitTy starPred)
+    ⟨0, interpLevel_boxUnit Φ 0 P⟩
   cases h with
   | zero => exact False.elim hh
-  | succ h => obtain ⟨v, hr, hv⟩ := hh; exact ⟨v, h, hr, hv⟩
+  | succ h => obtain ⟨Pb, v, hr, hc, hv⟩ := hh; exact ⟨Pb, v, h, hr, hc, hv⟩
 
 /-- The finite operational layer reached by a closed inhabitant. The height bounds
 the recursive observations under the outer roll. -/
-theorem closed_box_canonicity_steps (σ : Mode) (γ : Usage) (P : PolyDesc) (t : Term)
-    (ht : HasQTypeM σ [] γ t (.box P)) :
-    ∃ v h, PureSteps t (.roll P v) ∧ SemPoly P (.box P) (SemBoxAt P h) v := by
+theorem closed_box_canonicity_steps (σ : Mode) (γ : Usage) (P : PPolyDesc) (t : Term)
+    (ht : HasQTypeM σ [] γ t (.box P .unitTy)) :
+    ∃ Pb v h, PureSteps t (.roll P Pb v) ∧ Conv Pb .unitTy ∧
+      SemPoly P .unitTy (.box P .unitTy) starPred (SemBoxAt P .unitTy starPred h) v := by
   simpa only [psubst_varSub] using box_canonicity_under_subst emptyOracle_closed (semEnv_nil _ varSub) ht
 
 /-- A dependent eliminator on a closed box reaches its displayed algebra at the observed layer. -/
-theorem closed_indBox_canonicity_steps {σ γ P t} (ht : HasQTypeM σ [] γ t (.box P)) (M step : Term) :
-    ∃ v, PureSteps t (.roll P v) ∧ PureSteps (.indBox P M step t)
-      (.app .one (.app .zero step v) (liftAllPoly P (.box P) M (FunctorialBox.elimBoxTerm P M step) v)) := by
-  obtain ⟨v, _, hr, _⟩ := closed_box_canonicity_steps σ γ P t ht
-  exact ⟨v, hr, (PureSteps.indBoxScrut hr).trans (.single .indBoxBeta)⟩
+theorem closed_indBox_canonicity_steps {σ γ} {P : PPolyDesc} {t}
+    (ht : HasQTypeM σ [] γ t (.box P .unitTy)) (M step : Term) :
+    ∃ Pb v, PureSteps t (.roll P Pb v) ∧ PureSteps (.indBox P .unitTy M step t)
+      (.app .one (.app .zero step v)
+        (liftAllPoly P .unitTy (.box P .unitTy) M (FunctorialBox.elimBoxTerm P .unitTy M step) v)) := by
+  obtain ⟨Pb, v, _, hr, _⟩ := closed_box_canonicity_steps σ γ P t ht
+  exact ⟨Pb, v, hr, (PureSteps.indBoxScrut hr).trans (.single .indBoxBeta)⟩
 
 /-- The derived fold reaches its algebra on the same weak-head layer. -/
-theorem closed_foldBox_canonicity_steps {σ γ P t} (ht : HasQTypeM σ [] γ t (.box P)) (R step : Term) :
-    ∃ v, PureSteps t (.roll P v) ∧ PureSteps (foldBox P R step t)
-      (.app .one step (forgetAllPoly P (.box P) R v
-        (liftAllPoly P (.box P) (rename (· + 1) R)
-          (.lam .one (.box P) (foldBox P (rename (· + 1) R) (rename (· + 1) step) (.var 0))) v))) := by
-  obtain ⟨v, _, hr, _⟩ := closed_box_canonicity_steps σ γ P t ht
-  exact ⟨v, hr, (PureSteps.indBoxScrut hr).trans (foldBox_roll_pureSteps P R step v)⟩
+theorem closed_foldBox_canonicity_steps {σ γ} {P : PPolyDesc} {t}
+    (ht : HasQTypeM σ [] γ t (.box P .unitTy)) (R step : Term) :
+    ∃ Pb v, PureSteps t (.roll P Pb v) ∧ PureSteps (foldBox P .unitTy R step t)
+      (.app .one step (forgetAllPoly P .unitTy (.box P .unitTy) R v
+        (liftAllPoly P .unitTy (.box P .unitTy) (rename (· + 1) R)
+          (.lam .one (.box P .unitTy)
+            (foldBox P .unitTy (rename (· + 1) R) (rename (· + 1) step) (.var 0))) v))) := by
+  obtain ⟨Pb, v, _, hr, _⟩ := closed_box_canonicity_steps σ γ P t ht
+  exact ⟨Pb, v, hr, (PureSteps.indBoxScrut hr).trans (foldBox_roll_pureSteps P _ Pb R step v)⟩
 
 /-- Weak-head evaluation exposes the tag and the unit payload in separate evaluations.
 The same tag determines the boolean to which the entire term converts. -/
 theorem closed_bool_canonicity_steps (σ : Mode) (γ : Usage) (t : Term)
     (ht : HasQTypeM σ [] γ t boolTy) :
-    ∃ v A B u, PureSteps t (.roll polyBool v) ∧ Conv A .unitTy ∧ Conv B .unitTy ∧ PureSteps u .star ∧
+    ∃ Pb v A B u, PureSteps t (.roll ppolyBool Pb v) ∧ Conv Pb .unitTy ∧ Conv A .unitTy ∧
+      Conv B .unitTy ∧ PureSteps u .star ∧
       ((PureSteps v (.inl A B u) ∧ Conv t trueB) ∨ (PureSteps v (.inr A B u) ∧ Conv t falseB)) := by
-  obtain ⟨v, _, hr, hv⟩ := closed_box_canonicity_steps σ γ polyBool t ht
+  obtain ⟨Pb, v, _, hr, hPb, hv⟩ := closed_box_canonicity_steps σ γ ppolyBool t ht
   rcases hv with ⟨A, B, u, htag, hA, hB, hu⟩ | ⟨A, B, u, htag, hA, hB, hu⟩
-  · refine ⟨v, A, B, u, hr, hA, hB, hu, .inl ⟨htag, ?_⟩⟩
-    exact (pureSteps_to_conv hr).trans (Conv.roll_cong _ ((pureSteps_to_conv htag).trans
-      (Conv.inl_cong hA hB (pureSteps_to_conv hu))))
-  · refine ⟨v, A, B, u, hr, hA, hB, hu, .inr ⟨htag, ?_⟩⟩
-    exact (pureSteps_to_conv hr).trans (Conv.roll_cong _ ((pureSteps_to_conv htag).trans
-      (Conv.inr_cong hA hB (pureSteps_to_conv hu))))
+  · refine ⟨Pb, v, A, B, u, hr, hPb, hA, hB, hu, .inl ⟨htag, ?_⟩⟩
+    exact (pureSteps_to_conv hr).trans ((Conv.roll_param_cong _ hPb v).trans
+      (Conv.roll_cong _ ((pureSteps_to_conv htag).trans
+        (Conv.inl_cong hA hB (pureSteps_to_conv hu)))))
+  · refine ⟨Pb, v, A, B, u, hr, hPb, hA, hB, hu, .inr ⟨htag, ?_⟩⟩
+    exact (pureSteps_to_conv hr).trans ((Conv.roll_param_cong _ hPb v).trans
+      (Conv.roll_cong _ ((pureSteps_to_conv htag).trans
+        (Conv.inr_cong hA hB (pureSteps_to_conv hu)))))
 
 /-- A closed boolean may already be in weak-head normal form while its payload still computes. -/
 theorem closed_bool_whnf_boundary :
     ∃ t, HasQType [] [] t boolTy ∧ ¬ Steps t trueB ∧ ¬ Steps t falseB := by
-  refine ⟨.roll polyBool (.inl .unitTy .unitTy (.unitElim .unitTy .star .star)), ?_, ?_, ?_⟩
-  · exact HasQTypeM.roll (HasQTypeM.inl HasQTypeM.unitTy HasQTypeM.unitTy
+  refine ⟨.roll ppolyBool .unitTy (.inl .unitTy .unitTy (.unitElim .unitTy .star .star)), ?_, ?_, ?_⟩
+  · exact HasQTypeM.roll HasQTypeM.unitTy (HasQTypeM.inl HasQTypeM.unitTy HasQTypeM.unitTy
       (HasQTypeM.unitElim (γ_u := []) (γ_b := []) HasQTypeM.unitTy HasQTypeM.star HasQTypeM.star))
   all_goals intro h; cases h with | step hs _ => cases hs
 
 /-- Evaluating a numeral follows its rolls and tags one at a time. Tags carry
 convertible annotations, and the zero payload itself evaluates to unit. -/
 def NatObservation : Nat → Term → Prop
-  | 0, t => ∃ v A B u, PureSteps t (.roll polyNat v) ∧ Conv A .unitTy ∧ Conv B natTy ∧
-      PureSteps v (.inl A B u) ∧ PureSteps u .star
-  | n + 1, t => ∃ v A B u, PureSteps t (.roll polyNat v) ∧ Conv A .unitTy ∧ Conv B natTy ∧
-      PureSteps v (.inr A B u) ∧ NatObservation n u
+  | 0, t => ∃ Pb v A B u, PureSteps t (.roll ppolyNat Pb v) ∧ Conv Pb .unitTy ∧ Conv A .unitTy ∧
+      Conv B natTy ∧ PureSteps v (.inl A B u) ∧ PureSteps u .star
+  | n + 1, t => ∃ Pb v A B u, PureSteps t (.roll ppolyNat Pb v) ∧ Conv Pb .unitTy ∧
+      Conv A .unitTy ∧ Conv B natTy ∧ PureSteps v (.inr A B u) ∧ NatObservation n u
 
 private theorem natObservation_of_semBoxAt :
-    ∀ {h t}, SemBoxAt polyNat h t → ∃ n, NatObservation n t
+    ∀ {h t}, SemBoxAt ppolyNat .unitTy starPred h t → ∃ n, NatObservation n t
   | 0, _, ht => False.elim ht
-  | h + 1, _, ⟨v, hr, hv⟩ => by
+  | h + 1, _, ⟨Pb, v, hr, hPb, hv⟩ => by
     rcases hv with ⟨A, B, u, hv, hA, hB, hu⟩ | ⟨A, B, u, hv, hA, hB, hu⟩
-    · exact ⟨0, v, A, B, u, hr, hA, hB, hv, hu⟩
+    · exact ⟨0, Pb, v, A, B, u, hr, hPb, hA, hB, hv, hu⟩
     · obtain ⟨n, hn⟩ := natObservation_of_semBoxAt (h := h) hu
-      exact ⟨n + 1, v, A, B, u, hr, hA, hB, hv, hn⟩
+      exact ⟨n + 1, Pb, v, A, B, u, hr, hPb, hA, hB, hv, hn⟩
 
 /-- Reading the finite spine by weak-head evaluation determines full conversion to its numeral. -/
 theorem NatObservation.conv : ∀ {n t}, NatObservation n t → Conv t (natLit n)
-  | 0, _, ⟨_, _, _, _, hr, hA, hB, hv, hu⟩ =>
-    (pureSteps_to_conv hr).trans (Conv.roll_cong _ ((pureSteps_to_conv hv).trans
-      (Conv.inl_cong hA hB (pureSteps_to_conv hu))))
-  | _ + 1, _, ⟨_, _, _, _, hr, hA, hB, hv, hu⟩ =>
-    (pureSteps_to_conv hr).trans (Conv.roll_cong _ ((pureSteps_to_conv hv).trans
-      (Conv.inr_cong hA hB hu.conv)))
+  | 0, _, ⟨_, _, _, _, _, hr, hPb, hA, hB, hv, hu⟩ =>
+    (pureSteps_to_conv hr).trans ((Conv.roll_param_cong _ hPb _).trans
+      (Conv.roll_cong _ ((pureSteps_to_conv hv).trans
+        (Conv.inl_cong hA hB (pureSteps_to_conv hu)))))
+  | _ + 1, _, ⟨_, _, _, _, _, hr, hPb, hA, hB, hv, hu⟩ =>
+    (pureSteps_to_conv hr).trans ((Conv.roll_param_cong _ hPb _).trans
+      (Conv.roll_cong _ ((pureSteps_to_conv hv).trans
+        (Conv.inr_cong hA hB hu.conv))))
 
 /-- Two complete operational readings of a term give the same numeral. -/
 theorem NatObservation.unique {m n : Nat} {t : Term} (hm : NatObservation m t) (hn : NatObservation n t) :
@@ -634,14 +912,15 @@ theorem NatObservation.unique {m n : Nat} {t : Term} (hm : NatObservation m t) (
 
 theorem closed_nat_canonicity_steps (σ : Mode) (γ : Usage) (t : Term)
     (ht : HasQTypeM σ [] γ t natTy) : ∃ n, NatObservation n t := by
-  obtain ⟨v, h, hr, hv⟩ := closed_box_canonicity_steps σ γ polyNat t ht
-  exact natObservation_of_semBoxAt (h := h + 1) ⟨v, hr, hv⟩
+  obtain ⟨Pb, v, h, hr, hPb, hv⟩ := closed_box_canonicity_steps σ γ ppolyNat t ht
+  exact natObservation_of_semBoxAt (h := h + 1) ⟨Pb, v, hr, hPb, hv⟩
 
 /-- Both typing modes admit full conversion to a reified initial-algebra value. -/
 theorem closed_box_canonicity_mu (σ : Mode) (γ : Usage) (P : PolyDesc) (t : Term)
-    (ht : HasQTypeM σ [] γ t (.box P)) : ∃ m : Mu P.toDesc, Conv t (reifyMu P m) := by
-  obtain ⟨v, h, hr, hv⟩ := closed_box_canonicity_steps σ γ P t ht
-  exact semBoxAt_to_mu P (h + 1) t ⟨v, hr, hv⟩
+    (ht : HasQTypeM σ [] γ t (.box (ofPolyDesc P) .unitTy)) :
+    ∃ m : Mu P.toDesc, Conv t (reifyMu P m) := by
+  obtain ⟨Pb, v, h, hr, hPb, hv⟩ := closed_box_canonicity_steps σ γ (ofPolyDesc P) t ht
+  exact semBoxAt_to_mu P (h + 1) t ⟨Pb, v, hr, hPb, hv⟩
 
 /-- Closed dependent pairs in either mode expose their constructor, retaining the grade. -/
 theorem closed_sigma_canonicity_steps {σ γ q A B t} (ht : HasQTypeM σ [] γ t (.sigma q A B)) :
@@ -652,15 +931,18 @@ theorem closed_sigma_canonicity_steps {σ γ q A B t} (ht : HasQTypeM σ [] γ t
 
 /-- Internal linear duplication evaluates every closed box to two copies of the input up to
 conversion, including inputs with redexes below their outer roll. -/
-theorem closed_box_duplication_steps {σ γ P t} (ht : HasQTypeM σ [] γ t (.box P)) :
-    ∃ A B a b, PureSteps (.app .one (FunctorialBox.dupBox P) t) (.pair .one A B a b) ∧
-      Conv A (.box P) ∧ Conv B (.box P) ∧ Conv a t ∧ Conv b t := by
+theorem closed_box_duplication_steps {σ γ} {P : PolyDesc} {t}
+    (ht : HasQTypeM σ [] γ t (.box (ofPolyDesc P) .unitTy)) :
+    ∃ A B a b, PureSteps (.app .one (FunctorialBox.dupBox (ofPolyDesc P)) t) (.pair .one A B a b) ∧
+      Conv A (.box (ofPolyDesc P) .unitTy) ∧ Conv B (.box (ofPolyDesc P) .unitTy) ∧
+      Conv a t ∧ Conv b t := by
   obtain ⟨m, hm⟩ := closed_box_canonicity_mu σ γ P t ht
   obtain rfl : γ = [] := List.eq_nil_of_length_eq_zero (hasQTypeM_length ht)
-  have app : HasQTypeM σ [] [] (.app .one (FunctorialBox.dupBox P) t) (.sigma .one (.box P) (.box P)) := by
+  have app : HasQTypeM σ [] [] (.app .one (FunctorialBox.dupBox (ofPolyDesc P)) t)
+      (.sigma .one (.box (ofPolyDesc P) .unitTy) (.box (ofPolyDesc P) .unitTy)) := by
     cases σ with
-    | zero => exact HasQTypeM.app (demote_to_zero (FunctorialBox.linear_dup_box P)) ht
-    | one => exact HasQTypeM.app (FunctorialBox.linear_dup_box P) ht
+    | zero => exact HasQTypeM.app (demote_to_zero (FunctorialBox.linear_dup_box (ofPolyDesc P))) ht
+    | one => exact HasQTypeM.app (FunctorialBox.linear_dup_box (ofPolyDesc P)) ht
   obtain ⟨A, B, a, b, h, hA, hB⟩ := closed_sigma_canonicity_steps app
   have hc := (pureSteps_to_conv h).symm.trans ((Conv.app_right _ hm).trans
     (pureSteps_to_conv (FunctorialBox.dupBox_reifyMu_pureSteps P m)))
@@ -669,14 +951,14 @@ theorem closed_box_duplication_steps {σ γ P t} (ht : HasQTypeM σ [] γ t (.bo
 
 /-- The initial-algebra representative of a closed box is unique up to equality. -/
 theorem closed_box_canonicity_unique (σ : Mode) (γ : Usage) (P : PolyDesc) (t : Term)
-    (ht : HasQTypeM σ [] γ t (.box P)) :
+    (ht : HasQTypeM σ [] γ t (.box (ofPolyDesc P) .unitTy)) :
     ∃ m : Mu P.toDesc, Conv t (reifyMu P m) ∧ ∀ m', Conv t (reifyMu P m') → m' = m := by
   obtain ⟨m, hm⟩ := closed_box_canonicity_mu σ γ P t ht
   exact ⟨m, hm, fun m' hm' => (reifyMu_conv_iff P m' m).mp (hm'.symm.trans hm)⟩
 
 theorem closed_bool_canonicity (σ : Mode) (γ : Usage) (t : Term)
     (ht : HasQTypeM σ [] γ t boolTy) : Conv t trueB ∨ Conv t falseB := by
-  obtain ⟨_, _, _, _, _, _, _, _, tag⟩ := closed_bool_canonicity_steps σ γ t ht
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, tag⟩ := closed_bool_canonicity_steps σ γ t ht
   exact tag.imp And.right And.right
 
 theorem closed_nat_canonicity (σ : Mode) (γ : Usage) (t : Term)
@@ -689,12 +971,13 @@ whose input maps onto the naturals and whose output has two distinguishable valu
 theorem no_surjection_closed_box_to_fun (σ : Mode) (γ : Usage) (P : PolyDesc)
     {X : Type u} {Y : Type v} (index : X → Nat) (onto : Function.Surjective index)
     (y₀ y₁ : Y) [DecidablePred (· = y₀)] (hne : y₀ ≠ y₁)
-    (evalFn : {t : Term // HasQTypeM σ [] γ t (.box P)} → X → Y)
+    (evalFn : {t : Term // HasQTypeM σ [] γ t (.box (ofPolyDesc P) .unitTy)} → X → Y)
     (hresp : ∀ {a b}, Conv a.val b.val → evalFn a = evalFn b) : ¬ Function.Surjective evalFn := by
   intro hsurj
   obtain ⟨⟨_, ht⟩, _⟩ := hsurj (fun _ => y₀)
   obtain rfl : γ = [] := List.eq_nil_of_length_eq_zero (hasQTypeM_length ht)
-  have reifyTyped (m : Mu P.toDesc) : HasQTypeM σ [] [] (reifyMu P m) (.box P) := by
+  have reifyTyped (m : Mu P.toDesc) :
+      HasQTypeM σ [] [] (reifyMu P m) (.box (ofPolyDesc P) .unitTy) := by
     cases σ with
     | zero => exact demote_to_zero (reifyMu_typed P m)
     | one => exact reifyMu_typed P m
@@ -707,7 +990,7 @@ theorem no_surjection_closed_box_to_fun (σ : Mode) (γ : Usage) (P : PolyDesc)
 
 /-- The Cantor-space specialization, for either typing mode and any usage vector. -/
 theorem no_surjection_closed_box_to_nat_bool (P : PolyDesc) {σ : Mode} {γ : Usage}
-    (evalFn : {t : Term // HasQTypeM σ [] γ t (.box P)} → Nat → Bool)
+    (evalFn : {t : Term // HasQTypeM σ [] γ t (.box (ofPolyDesc P) .unitTy)} → Nat → Bool)
     (hresp : ∀ {a b}, Conv a.val b.val → evalFn a = evalFn b) : ¬ Function.Surjective evalFn :=
   no_surjection_closed_box_to_fun σ γ P id (fun n => ⟨n, rfl⟩) false true Bool.false_ne_true evalFn hresp
 
@@ -772,8 +1055,7 @@ private theorem var0_usage_inv {Γ : Ctx} {γ : Usage} {T : Term}
     | nil => cases hlk
     | cons _ _ => simp only [List.length_cons, unitVec, lookupGrade, Mode.toGrade]; exact Grade.subGrade_refl .one
   | subUsage _ hsub ih => exact Grade.subGrade_trans (ih rfl ht) (lookupGrade_subUsage hsub 0)
-  | conv _ _ _ ih _ => exact ih hm ht
-  | cumul _ ih => exact ih hm ht
+  | subType _ _ _ ih _ => exact ih hm ht
   | _ => cases ht
 
 /-- **Universal Non-Duplicability (`universal_linear_no_contraction`)**:
@@ -809,12 +1091,13 @@ theorem universal_linear_no_weakening (l : Nat) (t : Term) :
     (star_typing_invM (subject_reduction_and_linear_conservation hu2 (pureSteps_to_steps hps_u))).1 0
   simp only [linCtx, List.length_cons, List.length_nil, zeroVec, lookupGrade] at h0; cases h0
 
-private theorem semPoly_zero_usage {Γ : Ctx} {P Q : PolyDesc} {PX : Term → Prop}
+private theorem semPoly_zero_usage {Γ : Ctx} {P Q : PPolyDesc} {PX : Term → Prop}
     (hrec : ∀ {w γ T}, PX w → HasQType Γ γ w T → SubUsage (zeroVec Γ.length) γ) :
-    ∀ {v γ T}, SemPoly Q (.box P) PX v → HasQType Γ γ v T → SubUsage (zeroVec Γ.length) γ := by
+    ∀ {v γ T}, SemPoly Q .unitTy (.box P .unitTy) starPred PX v → HasQType Γ γ v T →
+      SubUsage (zeroVec Γ.length) γ := by
   induction Q with
   | void => intro _ _ _ hv _; exact False.elim hv
-  | unit =>
+  | unit | param =>
     intro _ _ _ hv hty
     exact (star_typing_invM (subject_reduction_and_linear_conservation hty (pureSteps_to_steps hv))).1
   | recVar => intro _ _ _ hv hty; exact hrec hv hty
@@ -834,29 +1117,29 @@ private theorem semPoly_zero_usage {Γ : Ctx} {P Q : PolyDesc} {PX : Term → Pr
     rw [scaleVec_one] at hsub
     exact subUsage_trans ((addVec_zeroVec Γ.length) ▸ addVec_mono (ih₁ ha ha_ty) (ih₂ hb hb_ty)) hsub
 
-private theorem semBoxAt_zero_usage {Γ : Ctx} {P : PolyDesc} :
+private theorem semBoxAt_zero_usage {Γ : Ctx} {P : PPolyDesc} :
     ∀ {h : Nat} {u : Term} {γ : Usage} {T : Term},
-      SemBoxAt P h u → HasQType Γ γ u T → SubUsage (zeroVec Γ.length) γ
+      SemBoxAt P .unitTy starPred h u → HasQType Γ γ u T → SubUsage (zeroVec Γ.length) γ
   | 0, _, _, _, hu, _ => False.elim hu
-  | h + 1, _, _, _, ⟨_, hps, hv⟩, hty => by
-    obtain ⟨_, hsub, hv_ty, _⟩ :=
+  | h + 1, _, _, _, ⟨_, _, hps, _, hv⟩, hty => by
+    obtain ⟨_, hsub, _, hv_ty, _⟩ :=
       roll_typing_invM (subject_reduction_and_linear_conservation hty (pureSteps_to_steps hps))
     exact subUsage_trans (semPoly_zero_usage (semBoxAt_zero_usage (h := h)) hv hv_ty) hsub
 
 /-- **Universal Non-Discardability into Any Polynomial Initial Algebra (`universal_linear_no_box_discard`)**. -/
-theorem universal_linear_no_box_discard (l : Nat) (P : PolyDesc) (t : Term) :
-    ¬ HasQType [] [] t (.pi .zero (.univ l) (.pi .one (.var 0) (.box P))) := by
+theorem universal_linear_no_box_discard (l : Nat) (P : PPolyDesc) (t : Term) :
+    ¬ HasQType [] [] t (.pi .zero (.univ l) (.pi .one (.var 0) (.box P .unitTy))) := by
   intro ht
-  have hu2 := linCtx_inst_one ht rfl (R' := .box P) rfl
+  have hu2 := linCtx_inst_one ht rfl (R' := .box P .unitTy) rfl
   obtain ⟨_, hbox⟩ :=
-    realizes linOracle_closed semEnv_linCtx hu2 ⟨0, InterpLayer.box (Conv.refl _) (fun _ => Iff.rfl)⟩
+    realizes linOracle_closed semEnv_linCtx hu2 ⟨0, interpLevel_boxUnit linOracle 0 P⟩
   have h0 := lookupGrade_subUsage (semBoxAt_zero_usage hbox hu2) 0
   simp only [linCtx, List.length_cons, List.length_nil, zeroVec, lookupGrade] at h0; cases h0
 
 /-- **Universal Non-Discardability into `boolTy` (`universal_linear_no_bool_discard`)**. -/
 theorem universal_linear_no_bool_discard (l : Nat) (t : Term) :
     ¬ HasQType [] [] t (.pi .zero (.univ l) (.pi .one (.var 0) boolTy)) :=
-  universal_linear_no_box_discard l polyBool t
+  universal_linear_no_box_discard l ppolyBool t
 
 /-- **Universal Non-Promotion from Linear `1` to Unrestricted `ω` (`universal_linear_no_omega_promotion`)**. -/
 theorem universal_linear_no_omega_promotion (l : Nat) (t : Term) :

@@ -21,8 +21,8 @@ open FunctorialBox (reifyMu reifyMu_typed)
 /-- Operational values. Evaluation continues under a return until its payload is a value. -/
 def IsValue : Term → Prop
   | .univ _ | .pi .. | .lam .. | .sigma .. | .pair .. | .eqTy .. | .refl _
-  | .empty | .unitTy | .star | .sumTy .. | .inl .. | .inr .. | .box _
-  | .roll .. | .isect .. | .isectIntro .. | .comp _ => True
+  | .empty | .unitTy | .star | .sumTy .. | .inl .. | .inr .. | .box ..
+  | .roll .. | .nuBox .. | .unfoldNu .. | .ibox .. | .iroll .. | .isect .. | .isectIntro .. | .comp _ => True
   | .ret e => IsValue e
   | _ => False
 
@@ -40,26 +40,27 @@ def CanonicalForm : TypeHeadTag → Term → Prop
   | .empty, _ => False
   | .unitTy, v => v = .star
   | .sumTy, v => (∃ A B a, v = .inl A B a) ∨ (∃ A B b, v = .inr A B b)
-  | .box P, v => ∃ a, v = .roll P a
+  | .box P, v => ∃ Pb a, v = .roll P Pb a
+  | .nuBox P, v => ∃ Pb S c s, v = .unfoldNu P Pb S c s
+  | .ibox I D, v => ∃ Pb i a, v = .iroll I D Pb i a
   | .isect, v => ∃ A B w p, v = .isectIntro A B w p
   | .comp, v => ∃ w, v = .ret w ∧ IsValue w
 
 private theorem canonical_of_conv {σ Γ γ v T} (ht : HasQTypeM σ Γ γ v T)
-    (hv : IsValue v) {U h} (hc : Conv T U) (hh : typeHead? U = some h) :
+    (hv : IsValue v) {U h} (hc : SubType T U) (hh : typeHead? U = some h) :
     CanonicalForm h v := by
   induction ht generalizing U h with
   | subUsage _ _ ih => exact ih hv hc hh
-  | conv _ _ hconv ih _ => exact ih hv (.trans hconv hc) hh
-  | @cumul _ _ _ _ l _ ih =>
-    cases conv_typeHead_eq hc rfl hh
-    exact ih (h := .univ l) hv (.refl _) rfl
+  | subType _ _ hsub ih _ => exact ih hv (SubType.trans hsub hc) hh
   | _ =>
     first
     | exact False.elim hv
-    | cases conv_typeHead_eq hc rfl hh
+    | rcases subType_typeHead_compat hc rfl hh with rfl | ⟨_, _, h1, rfl, _⟩ <;>
       first
+      | (exfalso; cases h1; done)
       | exact ⟨_, rfl⟩
       | exact ⟨_, _, rfl⟩
+      | exact ⟨_, _, _, rfl⟩
       | exact ⟨_, _, _, _, rfl⟩
       | exact Or.inl ⟨_, _, _, rfl⟩
       | exact Or.inr ⟨_, _, _, rfl⟩
@@ -68,7 +69,7 @@ private theorem canonical_of_conv {σ Γ γ v T} (ht : HasQTypeM σ Γ γ v T)
 
 theorem closed_canonical_values {σ γ v T h} (hv : IsValue v)
     (ht : HasQTypeM σ [] γ v T) (hh : typeHead? T = some h) : CanonicalForm h v :=
-  canonical_of_conv ht hv (.refl _) hh
+  canonical_of_conv ht hv (SubType.refl _) hh
 
 /-- Both typing modes progress in the empty context, including erased equality proofs. -/
 theorem progress {σ γ t A} (ht : HasQTypeM σ [] γ t A) :
@@ -108,12 +109,24 @@ theorem progress {σ γ t A} (ht : HasQTypeM σ [] γ t A) :
       · exact .inr ⟨_, .caseSumInl⟩
       · exact .inr ⟨_, .caseSumInr⟩
     · exact .inr ⟨_, .caseSumScrut h⟩
-  | indBox _ _ _ hs _ _ ih =>
+  | indBox _ _ _ _ hs _ _ _ ih =>
     subst_vars
     rcases ih rfl with hv | ⟨_, h⟩
-    · obtain ⟨_, rfl⟩ := closed_canonical_values hv hs rfl
+    · obtain ⟨_, _, rfl⟩ := closed_canonical_values hv hs rfl
       exact .inr ⟨_, .indBoxBeta⟩
     · exact .inr ⟨_, .indBoxScrut h⟩
+  | outNu _ ht _ ih =>
+    subst_vars
+    rcases ih rfl with hv | ⟨_, h⟩
+    · obtain ⟨_, _, _, _, rfl⟩ := closed_canonical_values hv ht rfl
+      exact .inr ⟨_, .outNuBeta⟩
+    · exact .inr ⟨_, .outNuScrut h⟩
+  | indIBox _ _ _ _ _ _ hs _ _ _ _ ih =>
+    subst_vars
+    rcases ih rfl with hv | ⟨_, h⟩
+    · obtain ⟨_, _, _, rfl⟩ := closed_canonical_values hv hs rfl
+      exact .inr ⟨_, .indIBoxBeta⟩
+    · exact .inr ⟨_, .indIBoxScrut h⟩
   | isectBase hm ih | isectFiber hm ih =>
     subst_vars
     rcases ih rfl with hv | ⟨_, h⟩
@@ -131,7 +144,7 @@ theorem progress {σ γ t A} (ht : HasQTypeM σ [] γ t A) :
       exact .inr ⟨_, .bindRet⟩
     · exact .inr ⟨_, .bindLeft h⟩
   | fixComp => exact .inr ⟨_, .fixUnfold⟩
-  | subUsage _ _ ih | conv _ _ _ ih _ | cumul _ ih => exact ih hΓ
+  | subUsage _ _ ih | subType _ _ _ ih _ => exact ih hΓ
   | _ => exact .inl trivial
 
 theorem type_safety {σ γ t t' A} (ht : HasQTypeM σ [] γ t A) (hs : Steps t t') :
@@ -142,7 +155,7 @@ theorem type_safety {σ γ t t' A} (ht : HasQTypeM σ [] γ t A) (hs : Steps t t
 
 /-- Heads whose interpretations expose a data constructor by pure reduction. -/
 def DataHead : TypeHeadTag → Prop
-  | .unitTy | .empty | .eqTy | .sumTy | .sigma _ | .box _ => True
+  | .unitTy | .empty | .eqTy | .sumTy | .sigma _ | .box _ | .ibox .. => True
   | _ => False
 
 private theorem closed_semantics {σ γ t T} (ht : HasQTypeM σ [] γ t T) :
@@ -162,7 +175,7 @@ theorem closed_value_type_whnf {σ γ t T h} (ht : HasQTypeM σ [] γ t T)
   obtain ⟨_, ⟨_, hP⟩, hv⟩ := closed_semantics ht
   cases hP with
   | tvar _ hor _ => cases hor
-  | univ _ hc _ | comp hc _ | pi hc _ _ _ | isect hc _ _ _ =>
+  | univ _ hc _ | comp hc _ | pi hc _ _ _ | isect hc _ _ _ | nuBox hc _ _ =>
     cases conv_typeHead_eq hc hh rfl
     exact hd.elim
   | empty _ he => exact ((he _).mp hv).elim
@@ -176,11 +189,16 @@ theorem closed_value_type_whnf {σ γ t T h} (ht : HasQTypeM σ [] γ t T)
   | sigma _ _ _ he =>
     obtain ⟨_, _, _, _, hs, _, _, _, _⟩ := (he _).mp hv
     exact ⟨_, hs, trivial⟩
-  | box _ he =>
+  | box _ _ he =>
     obtain ⟨n, hn⟩ := (he _).mp hv
     cases n with
     | zero => exact hn.elim
-    | succ _ => obtain ⟨_, hs, _⟩ := hn; exact ⟨_, hs, trivial⟩
+    | succ _ => obtain ⟨_, _, hs, _⟩ := hn; exact ⟨_, hs, trivial⟩
+  | ibox _ _ he =>
+    obtain ⟨n, hn⟩ := (he _).mp hv
+    cases n with
+    | zero => exact hn.elim
+    | succ _ => obtain ⟨_, _, _, hs, _⟩ := hn; exact ⟨_, hs, trivial⟩
 
 /-- A function whose application exposes a value must itself expose a lambda. -/
 theorem pi_whnf_of_application {q f a v} (hs : PureSteps (.app q f a) v) (hv : IsValue v) :
@@ -256,8 +274,8 @@ theorem closed_universe_head {σ γ t l} (ht : HasQTypeM σ [] γ t (.univ l)) :
   obtain ⟨_, hT⟩ := univ_semType_extract l hU ht'
   cases hT with
   | tvar _ hor _ => cases hor
-  | univ _ hc _ | empty hc _ | unit hc _ | eqTy hc _ | box hc _ | comp hc _
-  | sumTy hc _ _ _ | pi hc _ _ _ | sigma hc _ _ _ | isect hc _ _ _ =>
+  | univ _ hc _ | empty hc _ | unit hc _ | eqTy hc _ | box hc _ _ | nuBox hc _ _ | ibox hc _ _
+  | comp hc _ | sumTy hc _ _ _ | pi hc _ _ _ | sigma hc _ _ _ | isect hc _ _ _ =>
     obtain ⟨_, h₁, h₂⟩ := conv_confluence hc
     exact ⟨_, _, h₁, parSteps_preserves_typeHead h₂ rfl⟩
 
@@ -268,18 +286,16 @@ theorem step_pure_or_comp {σ Γ γ t T u} (ht : HasQTypeM σ Γ γ t T) (hs : S
     PureStep t u ∨ ∃ A, Conv (.comp A) T := by
   induction ht generalizing u with
   | subUsage _ _ ih => exact ih hs
-  | conv _ _ hc ih _ =>
+  | subType _ _ hsub ih _ =>
     rcases ih hs with hp | ⟨_, h⟩
     · exact .inl hp
-    · exact .inr ⟨_, h.trans hc⟩
-  | cumul _ ih =>
-    rcases ih hs with hp | ⟨_, h⟩
-    · exact .inl hp
-    · exact False.elim (nomatch conv_typeHead_eq h rfl rfl)
+    · obtain ⟨A₂, hc, _⟩ := subType_from_comp hsub h.symm
+      exact .inr ⟨A₂, hc.symm⟩
   | ret | bindComp | fixComp => exact .inr ⟨_, .refl _⟩
   | app _ _ ih _ | letPair _ _ _ _ _ _ _ _ _ ih _ | eqElim _ _ _ _ _ _ _ _ _ _ _ ih
   | absurd _ _ _ ih | unitElim _ _ _ _ ih _ | caseSum _ _ _ _ _ _ _ _ _ _ ih _ _
-  | indBox _ _ _ _ _ _ ih | isectBase _ ih | isectFiber _ ih =>
+  | indBox _ _ _ _ _ _ _ _ ih | outNu _ _ _ ih | indIBox _ _ _ _ _ _ _ _ _ _ _ ih
+  | isectBase _ ih | isectFiber _ ih =>
     cases hs <;> left <;> constructor
     all_goals
       rcases ih (by assumption) with hp | ⟨_, hc⟩
@@ -342,14 +358,14 @@ private theorem typed_scoped {σ Γ γ t A} (ht : HasQTypeM σ Γ γ t A) :
 /-- Every application of a closed box-valued observer has the same reification.
 The input may be open, ill-typed, or divergent. -/
 theorem comp_observer_constant {σ γ} {A f : Term} {q : Grade} {P : PolyDesc}
-    (hf : HasQTypeM σ [] γ f (.pi q (.comp A) (.box P))) :
+    (hf : HasQTypeM σ [] γ f (.pi q (.comp A) (.box (ofPolyDesc P) .unitTy))) :
     ∃ m : Mu P.toDesc, ∀ a : Term, Conv (.app q f a) (reifyMu P m) := by
   obtain ⟨_, hF, hv⟩ := closed_semantics hf
-  have hPi : SemType (fun _ => none) (.pi q (.comp A) (.box P))
-      (fun g => ∀ a : Term, True → SemBox P (.app q g a)) :=
+  have hPi : SemType (fun _ => none) (.pi q (.comp A) (.box (ofPolyDesc P) .unitTy))
+      (fun g => ∀ a : Term, True → SemBox (ofPolyDesc P) .unitTy starPred (.app q g a)) :=
     ⟨0, InterpLayer.pi (.refl _) (InterpLayer.comp (.refl _) (fun _ => Iff.rfl))
-      (FB := fun _ => SemBox P) (fun _ _ => InterpLayer.box (.refl _) (fun _ => Iff.rfl))
-      (fun _ => Iff.rfl)⟩
+      (FB := fun _ => SemBox (ofPolyDesc P) .unitTy starPred)
+      (fun _ _ => interpLevel_boxUnit _ 0 _) (fun _ => Iff.rfl)⟩
   obtain ⟨n, hn⟩ := (semType_det hF hPi (.refl _) _).mp hv (.var 0) trivial
   obtain ⟨m, hm⟩ := semBoxAt_to_mu P n _ hn
   refine ⟨m, fun a => ?_⟩
@@ -358,13 +374,13 @@ theorem comp_observer_constant {σ γ} {A f : Term} {q : Grade} {P : PolyDesc}
     psubst_closed _ (typed_scoped (reifyMu_typed P m))] using h
 
 theorem comp_observer_noninterference {σ γ} {A f : Term} {q : Grade} {P : PolyDesc}
-    (hf : HasQTypeM σ [] γ f (.pi q (.comp A) (.box P))) (a b : Term) :
+    (hf : HasQTypeM σ [] γ f (.pi q (.comp A) (.box (ofPolyDesc P) .unitTy))) (a b : Term) :
     Conv (.app q f a) (.app q f b) := by
   obtain ⟨_, h⟩ := comp_observer_constant hf
   exact (h a).trans (h b).symm
 
 theorem comp_observer_ret_diverge {σ γ} {q : Grade} {P : PolyDesc} {f : Term}
-    (hf : HasQTypeM σ [] γ f (.pi q (.comp boolTy) (.box P))) :
+    (hf : HasQTypeM σ [] γ f (.pi q (.comp boolTy) (.box (ofPolyDesc P) .unitTy))) :
     Conv (.app q f (.ret trueB)) (.app q f (omegaComp boolTy)) :=
   comp_observer_noninterference hf _ _
 

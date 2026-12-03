@@ -507,9 +507,9 @@ where
         let (n0, v) := evalWithCount (k + 1) cur
         let rem := k - n0
         match v with
-        | .roll P a =>
+        | .roll P Pa a =>
             let (n1, a') := norm rem a
-            (n0 + n1, .roll P a')
+            (n0 + n1, .roll P Pa a')
         | .pair q A B a b =>
             let (n1, a') := norm rem a
             let (n2, b') := norm (rem - n1) b

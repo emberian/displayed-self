@@ -22,7 +22,7 @@ This module develops Kopylov–Stump dependent intersections `ι (x : A), B(x)` 
      `λ x z s. s (x z s)`, and `λ z s x. x z s`) with zero runtime pair overhead.
    - Complete operational & definitional β-computation for **both** constructors, proved once in
      `PureSteps` and projected to both `Steps` and `Conv`, plus exact multi-step evaluation and
-     erasure simulation (`indCNat_toNat_all`) into derived polynomial `natTy := box polyNat`.
+     erasure simulation (`indCNat_toNat_all`) into derived polynomial `natTy := box ppolyNat`.
 -/
 
 namespace DisplayedSelf.Core.DependentIsect
@@ -61,7 +61,7 @@ theorem selfTrue_typed : HasQType [] [] selfTrue SelfTrueBool :=
   HasQTypeM.isectIntro HasQTypeM.boolTy_wf (trueFiber_wf (HasZeroType.varAt rfl rfl HasQTypeM.boolTy_wf))
     HasQTypeM.trueB_typed (HasQTypeM.pair (σ := .one) (q := .zero)
       (HasQTypeM.eqTy HasQTypeM.boolTy_wf HasQTypeM.trueB_typed HasQTypeM.trueB_typed)
-      HasQTypeM.boolTy_wf (HasQTypeM.refl HasQTypeM.boolTy_wf HasQTypeM.trueB_typed) HasQTypeM.trueB_typed) rfl
+      HasQTypeM.boolTy_wf (HasQTypeM.refl HasQTypeM.boolTy_wf HasQTypeM.trueB_typed) HasQTypeM.trueB_typed) (RConv.refl _)
 
 /-- Project the erased equality certificate out of a refined boolean. -/
 def trueEvidence (t : Term) : Term :=
@@ -104,7 +104,7 @@ theorem isect_zero_cost_erasure :
     HasQTypeM.eqTy HasQTypeM.unitTy hv0_u HasQTypeM.star
   have hSelfStar : HasQType [] [] selfStar SelfUnit :=
     HasQTypeM.isectIntro HasQTypeM.unitTy hFibU HasQTypeM.star
-      (HasQTypeM.refl HasQTypeM.unitTy HasQTypeM.star) rfl
+      (HasQTypeM.refl HasQTypeM.unitTy HasQTypeM.star) (RConv.refl _)
   exact ⟨hSelfStar, selfTrue_typed, rfl, rfl, rfl, rfl, ⟨rfl, rfl⟩, RSteps.refl _, RSteps.refl _⟩
 
 /-! ## 2. Stump-Style Dependent Induction via `isect` (`IndCNat`, `indZero`, `indSucc`, `indCNat`) -/
@@ -455,7 +455,7 @@ theorem indZero_typed (l : Nat) : HasQType [] [] (indZero l) (IndCNat l) := by
     HasQTypeM.subUsage hz_in (by decide)
   have hp0 : HasQType [] [] (pZero l) (subst0 cZero (IndCNatFiber l)) := by
     exact HasQTypeM.lam hMot0 hRest1 (HasQTypeM.lam hZTy0 hRest2 (HasQTypeM.lam hStep0 hRet0 hz_om))
-  exact HasQTypeM.isectIntro (CNat_wf []) (IndCNatFiber_wf (l := l) []) cZero_typed hp0 rfl
+  exact HasQTypeM.isectIntro (CNat_wf []) (IndCNatFiber_wf (l := l) []) cZero_typed hp0 (RConv.refl _)
 
 /-- Church successor transports the witness while preserving its erasure. -/
 theorem indSucc_typed (l : Nat) : HasQType [] [] (indSucc l) (.pi .omega (IndCNat l) (IndCNat l)) := by
@@ -495,7 +495,7 @@ theorem indSucc_typed (l : Nat) : HasQType [] [] (indSucc l) (.pi .omega (IndCNa
   have hpSucc := HasQTypeM.lam (σ := .one) (q := .zero) (γ := [.omega]) hMotS hRestS1
     (HasQTypeM.lam (q := .omega) hZTyS hRestS2 (HasQTypeM.lam (q := .omega) hStepS hRetS happ_full))
   exact HasQTypeM.lam (IndCNat_wf (l := l) []) (IndCNat_wf (l := l) Γx)
-    (HasQTypeM.isectIntro (CNat_wf Γx) (IndCNatFiber_wf (l := l) Γx) hwSucc hpSucc rfl)
+    (HasQTypeM.isectIntro (CNat_wf Γx) (IndCNatFiber_wf (l := l) Γx) hwSucc hpSucc (RConv.refl _))
 
 /-- The base of the input indexes the motive in the result of dependent induction. -/
 theorem indCNat_typed (l : Nat) : HasQType [] [] (indCNat l)
@@ -691,11 +691,11 @@ private theorem indFiber_toNat_pureSteps (k m : Nat) :
 /-- **Exact Multi-Step Operational Evaluation & Erasure Simulation for Every `IndCNat` Numeral
 (`indCNat_toNat_all`)**:
 For every `k : Nat`, `indToNat (indNatLit k)` is well-typed of type `natTy`, reduces via WHNF
-`Steps` directly to `natLit k`, and its erased untyped λ-term reduces via `RSteps` to `rNat k`. -/
+`Steps` directly to `natLit k`, and its erased untyped λ-term reduces via `RFullParSteps` to `rNat k`. -/
 theorem indCNat_toNat_all (k : Nat) :
     HasQType [] [] (indToNat (indNatLit k)) natTy ∧
     Steps (indToNat (indNatLit k)) (natLit k) ∧
-    RSteps (erase (indToNat (indNatLit k))) (rNat k) := by
+    RFullParSteps (erase (indToNat (indNatLit k))) (rNat k) := by
   have hty := indToNat_typed k
   have hp : PureSteps (indToNat (indNatLit k)) (natLit k) := by
     have h := PureSteps.trans (PureSteps.appFun (indCNat_app_pureSteps (l := 0) indNatMotive indToNatZero indToNatStep (indNatLit k)))

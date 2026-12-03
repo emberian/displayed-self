@@ -218,6 +218,7 @@ private def reservedKeywords : List String :=
   , "Box", "roll", "indBox", "Isect", "isectIntro"
   , "Comp", "ret", "bind", "fix"
   , "succ", "dupBox", "foldBox", "ifBool", "naryTy", "naryId"
+  , "List", "nil", "cons", "mapList"
   , "Refined", "refineIntro", "refineVal", "refineProof"
   , "VecBool", "v2l", "vuncons", "appL2appV"
   , "projStatic", "WhereStatic", "inStatic", "forgetManifest"
@@ -746,6 +747,27 @@ private def parseApp : Nat → Parser STerm
           let (_, st1) := nextTok st
           let (n, st2) ← parseAtom fuel st1
           pure (.succNat n, st2)
+      | .ident "List" => do
+          let (_, st1) := nextTok st
+          let (A, st2) ← parseAtom fuel st1
+          pure (.listTy A, st2)
+      | .ident "nil" => do
+          let (_, st1) := nextTok st
+          let (A, st2) ← parseAtom fuel st1
+          pure (.nilList A, st2)
+      | .ident "cons" => do
+          let (_, st1) := nextTok st
+          let (A, st2) ← parseAtom fuel st1
+          let (x, st3) ← parseAtom fuel st2
+          let (xs, st4) ← parseAtom fuel st3
+          pure (.consList A x xs, st4)
+      | .ident "mapList" => do
+          let (_, st1) := nextTok st
+          let (A, st2) ← parseAtom fuel st1
+          let (B, st3) ← parseAtom fuel st2
+          let (f, st4) ← parseAtom fuel st3
+          let (xs, st5) ← parseAtom fuel st4
+          pure (.mapList A B f xs, st5)
       | .ident "dupBox" => do
           let (_, st1) := nextTok st
           let (P, st2) ← parsePolyAtom fuel st1
