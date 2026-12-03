@@ -48,4 +48,29 @@ theorem checkQType_complete' {Γ : Ctx} {γ : Usage} {t A : Term}
     ∃ fuel convFuel, checkQType fuel convFuel Γ γ t A = true :=
   checkQType_complete normHyps hΓ ht hrn hmode hctx hA
 
+/-- `CtxOk` from the decidable syntactic condition on every context entry. -/
+theorem ctxOk_of_syntactic {Γ : Ctx} (h : ∀ B, B ∈ Γ → syntacticIsect B = true ∧ ModeOk B false) :
+    CtxOk Γ :=
+  fun B hB => ⟨rNormalizingIsect_of_syntacticIsect B (h B hB).1, (h B hB).2⟩
+
+/-- Completeness of `inferTypeM` with the decidable side condition `syntacticIsect`, which holds by
+`rfl`/`decide` on every `isectIntro`-free term. -/
+theorem inferTypeM_complete_syntactic {σ : Mode} {Γ : Ctx} {γ : Usage}
+    {t A : Term} (hΓ : WfCtx Γ) (ht : HasQTypeM σ Γ γ t A) (hrn : syntacticIsect t = true)
+    (hmode : ModeOk t false)
+    (hctx : ∀ B, B ∈ Γ → syntacticIsect B = true ∧ ModeOk B false) :
+    ∃ fuel convFuel γ_min T_min,
+      inferTypeM fuel convFuel σ Γ t = some (γ_min, T_min) ∧ SubUsageM σ γ_min γ ∧
+      SubType T_min A :=
+  inferTypeM_complete' hΓ ht (rNormalizingIsect_of_syntacticIsect t hrn) hmode (ctxOk_of_syntactic hctx)
+
+theorem checkQType_complete_syntactic {Γ : Ctx} {γ : Usage} {t A : Term}
+    (hΓ : WfCtx Γ) (ht : HasQType Γ γ t A) (hrn : syntacticIsect t = true)
+    (hmode : ModeOk t true)
+    (hctx : ∀ B, B ∈ Γ → syntacticIsect B = true ∧ ModeOk B false)
+    (hA : syntacticIsect A = true ∧ ModeOk A false) :
+    ∃ fuel convFuel, checkQType fuel convFuel Γ γ t A = true :=
+  checkQType_complete' hΓ ht (rNormalizingIsect_of_syntacticIsect t hrn) hmode
+    (ctxOk_of_syntactic hctx) ⟨rNormalizingIsect_of_syntacticIsect A hA.1, hA.2⟩
+
 end DisplayedSelf.Core.CheckerComplete

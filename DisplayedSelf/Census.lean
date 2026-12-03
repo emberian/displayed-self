@@ -258,6 +258,9 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Core.OpenErasure.omegaTerm_wellTyped
   , `DisplayedSelf.Core.OpenErasure.erase_omegaTerm_eq_rOmega
   , `DisplayedSelf.Core.OpenErasure.rOmega_loops
+  , `DisplayedSelf.Core.OpenErasure.rConvCheck_rD3_false_all_fuel
+  , `DisplayedSelf.Core.OpenErasure.closedD3Isect_typed
+  , `DisplayedSelf.Core.OpenErasure.closed_isectIntro_completeness_fails
   , `DisplayedSelf.Core.OpenNorm.kSemEnv_id
   , `DisplayedSelf.Core.OpenNorm.open_normalization
   , `DisplayedSelf.Core.OpenNorm.normalizeWellTyped
@@ -271,7 +274,11 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Core.CheckerComplete.normHyps
   , `DisplayedSelf.Core.CheckerComplete.inferTypeM_complete'
   , `DisplayedSelf.Core.CheckerComplete.checkQType_complete'
+  , `DisplayedSelf.Core.CheckerComplete.rNormalizingIsect_of_syntacticIsect
+  , `DisplayedSelf.Core.CheckerComplete.inferTypeM_complete_syntactic
+  , `DisplayedSelf.Core.CheckerComplete.checkQType_complete_syntactic
   , `DisplayedSelf.Core.OpenNorm.head_normalization
+  , `DisplayedSelf.Core.Standardization.parSteps_head_normalization
   , `DisplayedSelf.Core.PolarizedData.dupBox_parametric_typed
   , `DisplayedSelf.Core.PolarizedData.mapList_typed
   , `DisplayedSelf.Core.PolarizedData.mapList_linear_fn_typed

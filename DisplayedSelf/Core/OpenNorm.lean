@@ -13,5 +13,7 @@ binders, whose fundamental lemma (`DisplayedSelf.Core.OpenNorm.fundamental`) yie
 * `open_normalization`: every well-typed term in a well-formed context is weakly normalizing;
 * `normalizeWellTyped`: its `ParRed`-normal form, computed without choice;
 * `decidable_conv_wellTyped`: decidability of definitional conversion of well-typed terms;
+* `Standardization.parSteps_head_normalization`: the untyped statement, for every term that parallel-reduces
+  to a type former.
 * `head_normalization`: valid types that reduce to a type former reach it by weak-head evaluation.
 -/

@@ -932,7 +932,7 @@ theorem exists_run {t s : Term} (h : QSteps t s) (hs : pureStepOpt s = none) :
 
 /-- A term that parallel-reduces to a canonical type former reaches that type former's head by
 weak-head evaluation. -/
-theorem head_normalization_raw {T H : Term} {tag : TypeHeadTag} (hsteps : ParSteps T H)
+theorem parSteps_head_normalization {T H : Term} {tag : TypeHeadTag} (hsteps : ParSteps T H)
     (hH : typeHead? H = some tag) : ∃ n, typeHead? (pureRunSteps n T) = some tag := by
   obtain ⟨s, hs, hv, hps⟩ := chain hsteps (QSteps.refl H) (isVal_of_typeHead hH)
   have ht := typeHead_of_parSteps hps hv hH
@@ -947,10 +947,11 @@ open DisplayedSelf.Core
 open DisplayedSelf.Core.Checker (WfCtx)
 
 /-- A valid type that parallel-reduces to a canonical type former reaches that head by weak-head
-evaluation. -/
+evaluation. The typing hypotheses are not needed: this specializes the untyped
+`Standardization.parSteps_head_normalization`. -/
 theorem head_normalization {Γ : Ctx} {T H : Term} {l : Nat} {tag : TypeHeadTag}
     (_hΓ : WfCtx Γ) (_hT : HasZeroType Γ T (.univ l)) (hsteps : ParSteps T H)
     (hH : typeHead? H = some tag) : ∃ n, typeHead? (pureRunSteps n T) = some tag :=
-  Standardization.head_normalization_raw hsteps hH
+  Standardization.parSteps_head_normalization hsteps hH
 
 end DisplayedSelf.Core.OpenNorm

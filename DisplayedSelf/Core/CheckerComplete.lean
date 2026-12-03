@@ -20,7 +20,8 @@ with a usage below the derived one and a type below the derived one.
   which additionally re-check the context (and the type checked against).
 
 ## Side conditions
-* `RNormalizingIsect t`: erasures compared by `isectIntro` are weakly normalizing.
+* `RNormalizingIsect t`: erasures compared by `isectIntro` are syntactically equal or weakly normalizing
+  (`syntacticIsect` is the decidable special case).
 * `ModeOk t false` / `ModeOk t true`: `bindComp` occurs only in checked positions; its result
   type is not determined by its subterms.
 * `NormHyps`: weak normalization of well-typed terms under `ParRed`, and head normalization of
@@ -512,8 +513,9 @@ theorem UnivEv.sound {Γ : Ctx} {A : Term} {l : Nat} (h : UnivEv Γ A l) (hΓ : 
 
 /-! ## 8. Side conditions on the subject -/
 
-/-- Every `isectIntro _ _ w p` subterm has `erase w` and `erase p` weakly normalizing under
-`RParRed`. Holds trivially for `isectIntro`-free terms. -/
+/-- Every `isectIntro _ _ w p` subterm has `erase w = erase p` syntactically, or both erasures
+weakly normalizing under `RParRed`. Holds trivially for `isectIntro`-free terms. In the equal case
+the fuel-bounded erased conversion check succeeds at every fuel, with no normalization needed. -/
 def RNormalizingIsect : Term → Prop
   | .var _ => True
   | .univ _ => True
@@ -557,13 +559,71 @@ def RNormalizingIsect : Term → Prop
   | .isect A B => RNormalizingIsect A ∧ RNormalizingIsect B
   | .isectIntro A B w p =>
       RNormalizingIsect A ∧ RNormalizingIsect B ∧ RNormalizingIsect w ∧ RNormalizingIsect p ∧
-      RWNorm (erase w) ∧ RWNorm (erase p)
+      (erase w = erase p ∨ (RWNorm (erase w) ∧ RWNorm (erase p)))
   | .isectBase m => RNormalizingIsect m
   | .isectFiber m => RNormalizingIsect m
   | .comp A => RNormalizingIsect A
   | .ret e => RNormalizingIsect e
   | .bindComp _ m k => RNormalizingIsect m ∧ RNormalizingIsect k
   | .fixComp A body => RNormalizingIsect A ∧ RNormalizingIsect body
+
+/-- Decidable sufficient condition for `RNormalizingIsect`: every `isectIntro _ _ w p` subterm
+has `erase w = erase p` syntactically. It holds by `decide` on every `isectIntro`-free term and on
+the `Refined`, `VecRefined`, `SelfTrueBool` and `WhereStatic` programs. -/
+def syntacticIsect : Term → Bool
+  | .var _ => true
+  | .univ _ => true
+  | .pi _ A B => syntacticIsect A && syntacticIsect B
+  | .lam _ A body => syntacticIsect A && syntacticIsect body
+  | .app _ f a => syntacticIsect f && syntacticIsect a
+  | .sigma _ A B => syntacticIsect A && syntacticIsect B
+  | .pair _ A B a b =>
+      syntacticIsect A && syntacticIsect B && syntacticIsect a && syntacticIsect b
+  | .letPair _ _ C s body => syntacticIsect C && syntacticIsect s && syntacticIsect body
+  | .eqTy A x y => syntacticIsect A && syntacticIsect x && syntacticIsect y
+  | .refl x => syntacticIsect x
+  | .eqElim A C r x y p =>
+      syntacticIsect A && syntacticIsect C && syntacticIsect r && syntacticIsect x &&
+      syntacticIsect y && syntacticIsect p
+  | .empty => true
+  | .absurd A e => syntacticIsect A && syntacticIsect e
+  | .unitTy => true
+  | .star => true
+  | .unitElim C u body => syntacticIsect C && syntacticIsect u && syntacticIsect body
+  | .sumTy A B => syntacticIsect A && syntacticIsect B
+  | .inl A B a => syntacticIsect A && syntacticIsect B && syntacticIsect a
+  | .inr A B b => syntacticIsect A && syntacticIsect B && syntacticIsect b
+  | .caseSum _ C A B s l b =>
+      syntacticIsect C && syntacticIsect A && syntacticIsect B && syntacticIsect s &&
+      syntacticIsect l && syntacticIsect b
+  | .box _ Pa => syntacticIsect Pa
+  | .roll _ Pa arg => syntacticIsect Pa && syntacticIsect arg
+  | .indBox _ Pa M step s =>
+      syntacticIsect Pa && syntacticIsect M && syntacticIsect step && syntacticIsect s
+  | .nuBox _ Pa => syntacticIsect Pa
+  | .unfoldNu _ Pa S co s =>
+      syntacticIsect Pa && syntacticIsect S && syntacticIsect co && syntacticIsect s
+  | .outNu _ Pa t => syntacticIsect Pa && syntacticIsect t
+  | .ibox _ _ Pa idx => syntacticIsect Pa && syntacticIsect idx
+  | .iroll _ _ Pa idx arg =>
+      syntacticIsect Pa && syntacticIsect idx && syntacticIsect arg
+  | .indIBox _ _ Pa M step idx s =>
+      syntacticIsect Pa && syntacticIsect M && syntacticIsect step &&
+      syntacticIsect idx && syntacticIsect s
+  | .isect A B => syntacticIsect A && syntacticIsect B
+  | .isectIntro A B w p =>
+      syntacticIsect A && syntacticIsect B && syntacticIsect w && syntacticIsect p &&
+      decide (erase w = erase p)
+  | .isectBase m => syntacticIsect m
+  | .isectFiber m => syntacticIsect m
+  | .comp A => syntacticIsect A
+  | .ret e => syntacticIsect e
+  | .bindComp _ m k => syntacticIsect m && syntacticIsect k
+  | .fixComp A body => syntacticIsect A && syntacticIsect body
+
+theorem rNormalizingIsect_of_syntacticIsect : ∀ t : Term, syntacticIsect t = true → RNormalizingIsect t := by
+  intro t
+  induction t <;> simp_all [syntacticIsect, RNormalizingIsect]
 
 /-- The bidirectional discipline the checker implements: `ModeOk t false` says `t` is in the
 synthesizing fragment, `ModeOk t true` the checkable one. The two differ only at `bindComp`,
@@ -1257,13 +1317,17 @@ theorem complete_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
   | @isectIntro σ Γ γ A B w p l₁ l₂ hA hB hw hp hrc ihA ihB ihw ihp =>
     intro hΓ Γ' hsub hΓ' hrn
     refine mk_generic N hΓ' id (fun _ _ _ => rfl) (fun hm => ?_)
-    obtain ⟨rA, rB, rw, rp, nw, np⟩ := hrn
+    obtain ⟨rA, rB, rw, rp, hnorm⟩ := hrn
     obtain ⟨mA, mB, mw, mp⟩ := hm
     obtain ⟨_, uA, _, vA⟩ := ihA.univ N hΓ hsub hΓ' rA mA
     obtain ⟨_, uB, _, vB⟩ := ihB.univ N (.cons hΓ hA) (.cons hsub (.refl _)) (.cons hΓ' vA) rB mB
     obtain ⟨γw, cw, uw, tw⟩ := ihw.chk hΓ hsub hΓ' rw mw vA (.refl _)
     obtain ⟨γp, cp, up, _⟩ := ihp.chk hΓ hsub hΓ' rp mp (qtt_type_subst_zero vB tw) (.refl _)
-    have hrc' := Ev.ofConv (rConvCheck_eventually hrc nw np)
+    have hex : ∃ C, ∀ c, C ≤ c → rConvCheck c (erase w) (erase p) = true := by
+      rcases hnorm with heq | ⟨nw, np⟩
+      · exact ⟨0, fun c _ => by simp [rConvCheck, heq]⟩
+      · exact rConvCheck_eventually hrc nw np
+    have hrc' := Ev.ofConv hex
     obtain ⟨γj, hj, uj⟩ := joinUsageM_complete uw up
     refine ⟨γj, .isect A B,
       (hrc'.and (uA.and (uB.and (cw.and cp)))).step (fun f c ⟨e₀, e₁, e₂, e₃, e₄⟩ => ?_), uj,

@@ -103,6 +103,12 @@ section VerifiedCoreReferences
   example := @DisplayedSelf.Core.CheckerComplete.inferTypeM_complete
   example := @DisplayedSelf.Core.CheckerComplete.checkQType_complete
   example := @DisplayedSelf.Core.OpenErasure.rOmega_loops
+  example := @DisplayedSelf.Core.OpenErasure.rConvCheck_rD3_false_all_fuel
+  example := @DisplayedSelf.Core.OpenErasure.closed_isectIntro_completeness_fails
+  example := @DisplayedSelf.Core.CheckerComplete.rNormalizingIsect_of_syntacticIsect
+  example := @DisplayedSelf.Core.CheckerComplete.inferTypeM_complete_syntactic
+  example := @DisplayedSelf.Core.CheckerComplete.checkQType_complete_syntactic
+  example := @DisplayedSelf.Core.Standardization.parSteps_head_normalization
   example := @DisplayedSelf.Core.PolarizedData.dupBox_parametric_typed
   example := @DisplayedSelf.Core.PolarizedData.list_poly_not_linearly_duplicable
   example := @DisplayedSelf.Core.PolarizedData.stream_poly_not_linearly_duplicable
@@ -141,8 +147,8 @@ def coreSummary : List (String × String) :=
     , "Payload-polymorphic zero-cost ornaments: VecRefined l A n refines ListBox A for every A :^0 U_l, and both coercions erase to the identity." )
   , ( "Core.OpenNorm.open_normalization & decidable_conv_wellTyped & head_normalization"
     , "Kripke logical relation over all term formers giving normalization of open well-typed terms, a choice-free decidable conversion on well-typed terms, and head normalization by simultaneous substitution." )
-  , ( "Core.CheckerComplete.inferTypeM_complete & checkQType_complete & Core.OpenErasure.rOmega_loops"
-    , "Completeness of the executable checker (for subjects satisfying the RNormalizingIsect side condition, some fuel infers a least usage and a subtype of the derived type), and the open-context well-typed term erasing to the untyped divergent Omega that explains that side condition." )
+  , ( "Core.CheckerComplete.inferTypeM_complete & checkQType_complete_syntactic & Core.OpenErasure.closed_isectIntro_completeness_fails"
+    , "Completeness of the executable checker under the side condition RNormalizingIsect, discharged by the decidable syntacticIsect (every isectIntro compares syntactically equal erasures), and its two-sided sharpness: a closed well-typed isectIntro comparing (λ x. x x x)(λ x. x x x) with its development is rejected at every fuel, since each complete development appends a copy and the iterates never repeat. Also the untyped parSteps_head_normalization." )
   , ( "Core.PolarizedData.dupBox_parametric_typed & list_poly_not_linearly_duplicable & stream_poly_not_linearly_duplicable"
     , "Payload-parameterized lists, indexed vectors and streams: a linear duplicator on the payload lifts to lists at every universe level, while polymorphic lists and padded streams admit no linear duplicator. Plain coinductive streams carry a linear uncons." )
   ]

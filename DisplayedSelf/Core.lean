@@ -50,7 +50,7 @@ intersections, and constructive logical consistency, canonicity, and universal l
 * `DisplayedSelf.Core.Safety` — progress, stuck-freedom, closed data evaluation, computation divergence, and constant polynomial observations.
 * `DisplayedSelf.Core.Parametricity` — linear Church collapse, swap and binary pair classification, and arity-indexed functions by polynomial induction.
 * `DisplayedSelf.Core.PolarizedData` — parametric duplicability lifting over `ListBox A`, parameterized `Fin n` / `Vec A n` with zero-cost index erasure, `fin_zero_empty`, `vuncons`, and polymorphic linear non-duplicability of lists and coinductive streams.
-* `DisplayedSelf.Core.OpenErasure` — mechanized `Ω` obstruction (`omegaTerm_wellTyped`) for relaxed `isectIntro` in open contexts.
+* `DisplayedSelf.Core.OpenErasure` — mechanized `Ω` obstruction (`omegaTerm_wellTyped`) for relaxed `isectIntro` in open contexts, and its closed sharpening via `(λ x. x x x)(λ x. x x x)`.
 * `DisplayedSelf.Core.OpenNorm` — Kripke open-term weak normalization (`open_normalization`), choice-free normalizer and decidable conversion for well-typed terms (`normalizeWellTyped`, `decidable_conv_wellTyped`).
 * `DisplayedSelf.Core.CheckerComplete` / `CheckerCompleteFinal` — completeness of the bidirectional checker (`inferTypeM_complete`, `checkQType_complete`) and its discharge from open normalization.
 -/
