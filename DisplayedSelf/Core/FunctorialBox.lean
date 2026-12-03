@@ -39,60 +39,60 @@ namespace DisplayedSelf.Core.FunctorialBox
 
 open DisplayedSelf.Core.Grades
 open DisplayedSelf.Core
-open DisplayedSelf.Functorial.Dilemma (PolyDesc polyUnit polyBool polyNat polyListBool polyBinTree)
+open DisplayedSelf.Functorial.Dilemma (PolyDesc polyNat)
 open DisplayedSelf.Functorial.Desc (Mu Interp AllP fmap foldMu foldMu_beta elimMu elimMuSort)
 
 /-! ## 1. Closedness & Well-Formedness Helpers for `interpPoly` -/
 
 /-- Shorthand for `box P ⊗^1 box P`. -/
-abbrev pairBoxTy (P : PolyDesc) : Term :=
-  .sigma .one (.box P) (.box P)
+abbrev pairBoxTy (P : PPolyDesc) : Term :=
+  .sigma .one (.box P .unitTy) (.box P .unitTy)
 
-theorem rename_interpPoly_closed (ξ : Nat → Nat) (Q : PolyDesc) {X : Term}
+theorem rename_interpPoly_closed (ξ : Nat → Nat) (Q : PPolyDesc) {X : Term}
     (hX : ∀ ζ, rename ζ X = X) :
-    rename ξ (interpPoly Q X) = interpPoly Q X := by
-  rw [rename_interpPoly, hX]
+    rename ξ (interpPoly Q .unitTy X) = interpPoly Q .unitTy X := by
+  rw [rename_interpPoly, hX]; rfl
 
-theorem psubst_interpPoly_closed (σ : Nat → Term) (Q : PolyDesc) {X : Term}
+theorem psubst_interpPoly_closed (σ : Nat → Term) (Q : PPolyDesc) {X : Term}
     (hX : ∀ τ, psubst τ X = X) :
-    psubst σ (interpPoly Q X) = interpPoly Q X := by
-  rw [psubst_interpPoly, hX]
+    psubst σ (interpPoly Q .unitTy X) = interpPoly Q .unitTy X := by
+  rw [psubst_interpPoly, hX]; rfl
 
-@[simp] theorem rename_interpPoly_box (ξ : Nat → Nat) (Q P : PolyDesc) :
-    rename ξ (interpPoly Q (.box P)) = interpPoly Q (.box P) :=
+@[simp] theorem rename_interpPoly_box (ξ : Nat → Nat) (Q P : PPolyDesc) :
+    rename ξ (interpPoly Q .unitTy (.box P .unitTy)) = interpPoly Q .unitTy (.box P .unitTy) :=
   rename_interpPoly_closed ξ Q (fun _ => rfl)
 
-@[simp] theorem rename_interpPoly_pairBox (ξ : Nat → Nat) (Q P : PolyDesc) :
-    rename ξ (interpPoly Q (.sigma .one (.box P) (.box P))) =
-      interpPoly Q (.sigma .one (.box P) (.box P)) :=
+@[simp] theorem rename_interpPoly_pairBox (ξ : Nat → Nat) (Q P : PPolyDesc) :
+    rename ξ (interpPoly Q .unitTy (.sigma .one (.box P .unitTy) (.box P .unitTy))) =
+      interpPoly Q .unitTy (.sigma .one (.box P .unitTy) (.box P .unitTy)) :=
   rename_interpPoly_closed ξ Q (fun _ => rfl)
 
-@[simp] theorem psubst_interpPoly_box (σ : Nat → Term) (Q P : PolyDesc) :
-    psubst σ (interpPoly Q (.box P)) = interpPoly Q (.box P) :=
+@[simp] theorem psubst_interpPoly_box (σ : Nat → Term) (Q P : PPolyDesc) :
+    psubst σ (interpPoly Q .unitTy (.box P .unitTy)) = interpPoly Q .unitTy (.box P .unitTy) :=
   psubst_interpPoly_closed σ Q (fun _ => rfl)
 
-@[simp] theorem psubst_interpPoly_pairBox (σ : Nat → Term) (Q P : PolyDesc) :
-    psubst σ (interpPoly Q (.sigma .one (.box P) (.box P))) =
-      interpPoly Q (.sigma .one (.box P) (.box P)) :=
+@[simp] theorem psubst_interpPoly_pairBox (σ : Nat → Term) (Q P : PPolyDesc) :
+    psubst σ (interpPoly Q .unitTy (.sigma .one (.box P .unitTy) (.box P .unitTy))) =
+      interpPoly Q .unitTy (.sigma .one (.box P .unitTy) (.box P .unitTy)) :=
   psubst_interpPoly_closed σ Q (fun _ => rfl)
 
-theorem subst0_interpPoly_box (u : Term) (Q P : PolyDesc) :
-    subst0 u (interpPoly Q (.box P)) = interpPoly Q (.box P) :=
+theorem subst0_interpPoly_box (u : Term) (Q P : PPolyDesc) :
+    subst0 u (interpPoly Q .unitTy (.box P .unitTy)) = interpPoly Q .unitTy (.box P .unitTy) :=
   psubst_interpPoly_closed _ Q (fun _ => rfl)
 
-theorem subst0_pair_interpPoly_box (u : Term) (Q P : PolyDesc) :
-    subst0 u (.sigma .one (interpPoly Q (.box P)) (interpPoly Q (.box P))) =
-      .sigma .one (interpPoly Q (.box P)) (interpPoly Q (.box P)) := by
+theorem subst0_pair_interpPoly_box (u : Term) (Q P : PPolyDesc) :
+    subst0 u (.sigma .one (interpPoly Q .unitTy (.box P .unitTy)) (interpPoly Q .unitTy (.box P .unitTy))) =
+      .sigma .one (interpPoly Q .unitTy (.box P .unitTy)) (interpPoly Q .unitTy (.box P .unitTy)) := by
   dsimp only [subst0, psubst]
   rw [psubst_interpPoly_box, psubst_interpPoly_box]
 
-theorem interpPoly_box_wf (Γ : Ctx) (Q P : PolyDesc) :
-    HasZeroType Γ (interpPoly Q (.box P)) (.univ 0) :=
-  interpPoly_wf_level Q HasQTypeM.box
+theorem interpPoly_box_wf (Γ : Ctx) (Q P : PPolyDesc) :
+    HasZeroType Γ (interpPoly Q .unitTy (.box P .unitTy)) (.univ 0) :=
+  interpPoly_wf_level Q HasQTypeM.unitTy (HasQTypeM.box HasQTypeM.unitTy)
 
-theorem interpPoly_pairBox_wf (Γ : Ctx) (Q P : PolyDesc) :
-    HasZeroType Γ (interpPoly Q (pairBoxTy P)) (.univ 0) :=
-  interpPoly_wf_level Q (HasQTypeM.sigma HasQTypeM.box HasQTypeM.box)
+theorem interpPoly_pairBox_wf (Γ : Ctx) (Q P : PPolyDesc) :
+    HasZeroType Γ (interpPoly Q .unitTy (pairBoxTy P)) (.univ 0) :=
+  interpPoly_wf_level Q HasQTypeM.unitTy (HasQTypeM.sigma (HasQTypeM.box HasQTypeM.unitTy) (HasQTypeM.box HasQTypeM.unitTy))
 
 private theorem inlMotive_closed (A B T : Term) (hT : ∀ σ, psubst σ T = T) :
     inlMotive A B T = T := hT _
@@ -111,29 +111,32 @@ private theorem var_closed_one {Γ : Ctx} {γ : Usage} {i : Nat} {A : Term}
 
 /-! ## 2. Linear Polynomial Unzipping & Catamorphic Duplication (`linear_dup_box`) -/
 
-/-- Linearly unzips a layer `v : interpPoly Q (box P ⊗^1 box P)` into a pair of layers
-`interpPoly Q (box P) ⊗^1 interpPoly Q (box P)`, consuming `v` at exact linear grade `1`. -/
-def unzipPoly (P : PolyDesc) : PolyDesc → Term → Term
+/-- Linearly unzips a layer `v : interpPoly Q .unitTy (box P ⊗^1 box P)` into a pair of layers
+`interpPoly Q .unitTy (box P) ⊗^1 interpPoly Q .unitTy (box P)`, consuming `v` at exact linear grade `1`. -/
+def unzipPoly (P : PPolyDesc) : PPolyDesc → Term → Term
   | .void, v =>
       .absurd (.sigma .one .empty .empty) v
   | .unit, v =>
       .unitElim (.sigma .one .unitTy .unitTy) v
         (.pair .one .unitTy .unitTy .star .star)
+  | .param, v =>
+      .unitElim (.sigma .one .unitTy .unitTy) v
+        (.pair .one .unitTy .unitTy .star .star)
   | .recVar, v => v
   | .sum Q₁ Q₂, v =>
-      let T₁ := interpPoly Q₁ (.box P)
-      let T₂ := interpPoly Q₂ (.box P)
+      let T₁ := interpPoly Q₁ .unitTy (.box P .unitTy)
+      let T₂ := interpPoly Q₂ .unitTy (.box P .unitTy)
       let S  := Term.sumTy T₁ T₂
       let Out := Term.sigma .one S S
-      .caseSum .one Out (interpPoly Q₁ (pairBoxTy P)) (interpPoly Q₂ (pairBoxTy P)) v
+      .caseSum .one Out (interpPoly Q₁ .unitTy (pairBoxTy P)) (interpPoly Q₂ .unitTy (pairBoxTy P)) v
         (.letPair .one .one Out (unzipPoly P Q₁ (.var 0))
           (.pair .one S S (.inl T₁ T₂ (.var 1)) (.inl T₁ T₂ (.var 0))))
         (.letPair .one .one Out (unzipPoly P Q₂ (.var 0))
           (.pair .one S S (.inr T₁ T₂ (.var 1)) (.inr T₁ T₂ (.var 0))))
   | .prod Q₁ Q₂, v =>
-      let T₁ := interpPoly Q₁ (.box P)
-      let T₂ := interpPoly Q₂ (.box P)
-      let ProdT := interpPoly (.prod Q₁ Q₂) (.box P)
+      let T₁ := interpPoly Q₁ .unitTy (.box P .unitTy)
+      let T₂ := interpPoly Q₂ .unitTy (.box P .unitTy)
+      let ProdT := interpPoly (.prod Q₁ Q₂) .unitTy (.box P .unitTy)
       let Out := Term.sigma .one ProdT ProdT
       .letPair .one .one Out v
         (.letPair .one .one Out (unzipPoly P Q₁ (.var 1))
@@ -142,31 +145,31 @@ def unzipPoly (P : PolyDesc) : PolyDesc → Term → Term
               (.pair .one T₁ (rename (· + 1) T₂) (.var 3) (.var 1))
               (.pair .one T₁ (rename (· + 1) T₂) (.var 2) (.var 0)))))
 
-theorem psubst_unzipPoly (P Q : PolyDesc) (σ : Nat → Term) (v : Term) :
+theorem psubst_unzipPoly (P Q : PPolyDesc) (σ : Nat → Term) (v : Term) :
     psubst σ (unzipPoly P Q v) = unzipPoly P Q (psubst σ v) := by
   induction Q generalizing σ v with
-  | void | unit | recVar => rfl
+  | void | unit | param | recVar => rfl
   | sum Q₁ Q₂ ih₁ ih₂ => simp [unzipPoly, psubst, liftSub, rename, ih₁, ih₂]
   | prod Q₁ Q₂ ih₁ ih₂ => simp [unzipPoly, psubst, liftSub, rename, ih₁, ih₂]
 
-/-- Typing of `unzipPoly`: consumes `v : interpPoly Q (box P ⊗^1 box P)` at exact usage `γ`
-and produces `interpPoly Q (box P) ⊗^1 interpPoly Q (box P)` at the **same** usage `γ`. -/
-theorem unzipPoly_typing (P Q : PolyDesc) {Γ : Ctx} {γ : Usage} {v : Term}
-    (hv : HasQType Γ γ v (interpPoly Q (pairBoxTy P))) :
+/-- Typing of `unzipPoly`: consumes `v : interpPoly Q .unitTy (box P ⊗^1 box P)` at exact usage `γ`
+and produces `interpPoly Q .unitTy (box P) ⊗^1 interpPoly Q .unitTy (box P)` at the **same** usage `γ`. -/
+theorem unzipPoly_typing (P Q : PPolyDesc) {Γ : Ctx} {γ : Usage} {v : Term}
+    (hv : HasQType Γ γ v (interpPoly Q .unitTy (pairBoxTy P))) :
     HasQType Γ γ (unzipPoly P Q v)
-      (.sigma .one (interpPoly Q (.box P)) (interpPoly Q (.box P))) := by
-  have hOutWf : ∀ (R : PolyDesc) (Δ : Ctx),
-      HasZeroType Δ (.sigma .one (interpPoly R (.box P)) (interpPoly R (.box P))) (.univ 0) :=
+      (.sigma .one (interpPoly Q .unitTy (.box P .unitTy)) (interpPoly Q .unitTy (.box P .unitTy))) := by
+  have hOutWf : ∀ (R : PPolyDesc) (Δ : Ctx),
+      HasZeroType Δ (.sigma .one (interpPoly R .unitTy (.box P .unitTy)) (interpPoly R .unitTy (.box P .unitTy))) (.univ 0) :=
     fun R Δ => HasQTypeM.sigma (interpPoly_box_wf Δ R P)
-      (interpPoly_box_wf (interpPoly R (.box P) :: Δ) R P)
-  have hOutClosed : ∀ (R : PolyDesc) (τ : Nat → Term),
-      psubst τ (.sigma .one (interpPoly R (.box P)) (interpPoly R (.box P))) =
-        .sigma .one (interpPoly R (.box P)) (interpPoly R (.box P)) :=
+      (interpPoly_box_wf (interpPoly R .unitTy (.box P .unitTy) :: Δ) R P)
+  have hOutClosed : ∀ (R : PPolyDesc) (τ : Nat → Term),
+      psubst τ (.sigma .one (interpPoly R .unitTy (.box P .unitTy)) (interpPoly R .unitTy (.box P .unitTy))) =
+        .sigma .one (interpPoly R .unitTy (.box P .unitTy)) (interpPoly R .unitTy (.box P .unitTy)) :=
     fun R τ => by simp [psubst]
   induction Q generalizing Γ γ v with
   | void =>
     exact HasQTypeM.absurd (hOutWf .void Γ) hv
-  | unit =>
+  | unit | param =>
     have hpair : HasQType Γ (zeroVec Γ.length)
         (.pair .one .unitTy .unitTy .star .star) (.sigma .one .unitTy .unitTy) := by
       have hp := HasQTypeM.pair (σ := .one) (Γ := Γ) (q := .one)
@@ -179,12 +182,12 @@ theorem unzipPoly_typing (P Q : PolyDesc) {Γ : Ctx} {γ : Usage} {v : Term}
     exact hu
   | recVar => exact hv
   | sum Q₁ Q₂ ih₁ ih₂ =>
-    let T₁ := interpPoly Q₁ (.box P)
-    let T₂ := interpPoly Q₂ (.box P)
+    let T₁ := interpPoly Q₁ .unitTy (.box P .unitTy)
+    let T₂ := interpPoly Q₂ .unitTy (.box P .unitTy)
     let S  := Term.sumTy T₁ T₂
     let Out := Term.sigma .one S S
-    let LP₁ := interpPoly Q₁ (pairBoxTy P)
-    let LP₂ := interpPoly Q₂ (pairBoxTy P)
+    let LP₁ := interpPoly Q₁ .unitTy (pairBoxTy P)
+    let LP₂ := interpPoly Q₂ .unitTy (pairBoxTy P)
     have hClOut : ∀ τ, psubst τ Out = Out := hOutClosed (.sum Q₁ Q₂)
     have hS_wf : ∀ Δ, HasZeroType Δ S (.univ 0) :=
       fun Δ => HasQTypeM.sumTy (interpPoly_box_wf Δ Q₁ P) (interpPoly_box_wf Δ Q₂ P)
@@ -248,12 +251,12 @@ theorem unzipPoly_typing (P Q : PolyDesc) {Γ : Ctx} {γ : Usage} {v : Term}
     rw [hvec, subst0_pair_interpPoly_box] at hcase
     exact hcase
   | prod Q₁ Q₂ ih₁ ih₂ =>
-    let T₁ := interpPoly Q₁ (.box P)
-    let T₂ := interpPoly Q₂ (.box P)
-    let ProdT := interpPoly (.prod Q₁ Q₂) (.box P)
+    let T₁ := interpPoly Q₁ .unitTy (.box P .unitTy)
+    let T₂ := interpPoly Q₂ .unitTy (.box P .unitTy)
+    let ProdT := interpPoly (.prod Q₁ Q₂) .unitTy (.box P .unitTy)
     let Out := Term.sigma .one ProdT ProdT
-    let LP₁ := interpPoly Q₁ (pairBoxTy P)
-    let LP₂ := interpPoly Q₂ (pairBoxTy P)
+    let LP₁ := interpPoly Q₁ .unitTy (pairBoxTy P)
+    let LP₂ := interpPoly Q₂ .unitTy (pairBoxTy P)
     have hClOut : ∀ τ, psubst τ Out = Out := hOutClosed (.prod Q₁ Q₂)
     let Γ₁ := rename (· + 1) LP₂ :: LP₁ :: Γ
     let Γ₂ := T₁ :: T₁ :: Γ₁
@@ -311,40 +314,40 @@ theorem unzipPoly_typing (P Q : PolyDesc) {Γ : Ctx} {γ : Usage} {v : Term}
     rw [← pairMotive_closed .one LP₁ (rename (· + 1) LP₂) Out hClOut] at hlet2
     have hlet1 := HasQTypeM.letPair (σ := .one) (q := .one) (r := .one) (by decide)
       (interpPoly_pairBox_wf Γ Q₁ P) (hasQTypeM_weaken0 (interpPoly_pairBox_wf Γ Q₂ P))
-      (hOutWf (.prod Q₁ Q₂) (interpPoly (.prod Q₁ Q₂) (pairBoxTy P) :: Γ)) hv hlet2
+      (hOutWf (.prod Q₁ Q₂) (interpPoly (.prod Q₁ Q₂) .unitTy (pairBoxTy P) :: Γ)) hv hlet2
     simp only [Mode.toGrade, Grade.one_mul, scaleVec_one] at hlet1
     have hvec : addVec γ (zeroVec Γ.length) = γ := by
       rw [← hasQTypeM_length hv]; exact addVec_zero
     rw [hvec, subst0_pair_interpPoly_box] at hlet1
     exact hlet1
 
-/-- Algebra step of `dupBox P`: unzips `interpPoly P (box P ⊗^1 box P)` and rolls both copies. -/
-def dupStep (P : PolyDesc) : Term :=
-  .lam .one (interpPoly P (pairBoxTy P))
+/-- Algebra step of `dupBox P`: unzips `interpPoly P .unitTy (box P ⊗^1 box P)` and rolls both copies. -/
+def dupStep (P : PPolyDesc) : Term :=
+  .lam .one (interpPoly P .unitTy (pairBoxTy P))
     (.letPair .one .one (pairBoxTy P) (unzipPoly P P (.var 0))
-      (.pair .one (.box P) (.box P) (.roll P (.var 1)) (.roll P (.var 0))))
+      (.pair .one (.box P .unitTy) (.box P .unitTy) (.roll P .unitTy (.var 1)) (.roll P .unitTy (.var 0))))
 
 /-- Catamorphic linear duplicator `dupBox P : box P ⊸ box P ⊗^1 box P` defined via derived `foldBox`. -/
-def dupBox (P : PolyDesc) : Term :=
-  .lam .one (.box P) (foldBox P (pairBoxTy P) (dupStep P) (.var 0))
+def dupBox (P : PPolyDesc) : Term :=
+  .lam .one (.box P .unitTy) (foldBox P .unitTy (pairBoxTy P) (dupStep P) (.var 0))
 
-theorem dupStep_typing (P : PolyDesc) (Γ : Ctx) :
+theorem dupStep_typing (P : PPolyDesc) (Γ : Ctx) :
     HasQType Γ (zeroVec Γ.length) (dupStep P)
-      (.pi .one (interpPoly P (pairBoxTy P)) (rename (· + 1) (pairBoxTy P))) := by
-  let LP := interpPoly P (pairBoxTy P)
-  let TP := interpPoly P (.box P)
+      (.pi .one (interpPoly P .unitTy (pairBoxTy P)) (rename (· + 1) (pairBoxTy P))) := by
+  let LP := interpPoly P .unitTy (pairBoxTy P)
+  let TP := interpPoly P .unitTy (.box P .unitTy)
   have hPairWf : ∀ Δ, HasZeroType Δ (pairBoxTy P) (.univ 0) :=
-    fun _ => HasQTypeM.sigma HasQTypeM.box HasQTypeM.box
+    fun _ => HasQTypeM.sigma (HasQTypeM.box HasQTypeM.unitTy) (HasQTypeM.box HasQTypeM.unitTy)
   have hunz := unzipPoly_typing P P (var_closed_one (Γ := LP :: Γ) (γ := .one :: zeroVec Γ.length)
     (i := 0) rfl rfl (fun _ => rename_interpPoly_pairBox _ P P) (interpPoly_pairBox_wf _ P P))
   let Γ₂ := TP :: TP :: LP :: Γ
-  have hr1 := HasQTypeM.roll (var_closed_one (Γ := Γ₂)
+  have hr1 := HasQTypeM.roll HasQTypeM.unitTy (var_closed_one (Γ := Γ₂)
     (γ := .zero :: .one :: .zero :: zeroVec Γ.length) (i := 1) rfl rfl
     (fun _ => rename_interpPoly_box _ P P) (interpPoly_box_wf _ P P))
-  have hr0 := HasQTypeM.roll (var_closed_one (Γ := Γ₂)
+  have hr0 := HasQTypeM.roll HasQTypeM.unitTy (var_closed_one (Γ := Γ₂)
     (γ := .one :: .zero :: .zero :: zeroVec Γ.length) (i := 0) rfl rfl
     (fun _ => rename_interpPoly_box _ P P) (interpPoly_box_wf _ P P))
-  have hpair := HasQTypeM.pair (σ := .one) (q := .one) HasQTypeM.box HasQTypeM.box hr1 hr0
+  have hpair := HasQTypeM.pair (σ := .one) (q := .one) (HasQTypeM.box HasQTypeM.unitTy) (HasQTypeM.box HasQTypeM.unitTy) hr1 hr0
   simp only [Mode.toGrade, Grade.one_mul, scaleVec_one,
     addVec, Grade.zero_add, Grade.add_zero, addVec_zeroVec] at hpair
   change HasQType Γ₂ _ _ (pairMotive .one TP TP (pairBoxTy P)) at hpair
@@ -355,20 +358,20 @@ theorem dupStep_typing (P : PolyDesc) (Γ : Ctx) :
     addVec, Grade.add_zero, addVec_zeroVec] at hlet
   exact HasQTypeM.lam (interpPoly_pairBox_wf Γ P P) (hPairWf (LP :: Γ)) hlet
 
-/-- Every polynomial initial algebra `box P` (`P : PolyDesc`) admits an internal QTT linear
+/-- Every polynomial initial algebra `box P` (`P : PPolyDesc`) admits an internal QTT linear
 duplication morphism `[] ; [] ⊢^1 dupBox P : box P ⊸ box P ⊗^1 box P` without contraction. -/
-theorem linear_dup_box (P : PolyDesc) :
-    HasQType [] [] (dupBox P) (.pi .one (.box P) (.sigma .one (.box P) (.box P))) := by
+theorem linear_dup_box (P : PPolyDesc) :
+    HasQType [] [] (dupBox P) (.pi .one (.box P .unitTy) (.sigma .one (.box P .unitTy) (.box P .unitTy))) := by
   have hPairWf : ∀ Δ, HasZeroType Δ (pairBoxTy P) (.univ 0) :=
-    fun _ => HasQTypeM.sigma HasQTypeM.box HasQTypeM.box
-  have hstep : HasQType [.box P] (scaleVec (Grade.mul Mode.one.toGrade .omega) [.zero])
-      (dupStep P) (.pi .one (interpPoly P (pairBoxTy P)) (rename (· + 1) (pairBoxTy P))) :=
-    dupStep_typing P [.box P]
-  have hv0 : HasQType [.box P] [.one] (.var 0) (.box P) :=
-    HasQTypeM.var (σ := .one) (Γ := [.box P]) (i := 0) (A₀ := .box P) rfl HasQTypeM.box
-  have hfb := foldBox_typed (σ := .one) (γ_s := [.zero]) rfl (hPairWf [.box P]) hstep hv0
+    fun _ => HasQTypeM.sigma (HasQTypeM.box HasQTypeM.unitTy) (HasQTypeM.box HasQTypeM.unitTy)
+  have hstep : HasQType [.box P .unitTy] (scaleVec (Grade.mul Mode.one.toGrade .omega) [.zero])
+      (dupStep P) (.pi .one (interpPoly P .unitTy (pairBoxTy P)) (rename (· + 1) (pairBoxTy P))) :=
+    dupStep_typing P [.box P .unitTy]
+  have hv0 : HasQType [.box P .unitTy] [.one] (.var 0) (.box P .unitTy) :=
+    HasQTypeM.var (σ := .one) (Γ := [.box P .unitTy]) (i := 0) (A₀ := .box P .unitTy) rfl (HasQTypeM.box HasQTypeM.unitTy)
+  have hfb := foldBox_typed (σ := .one) (γ_s := [.zero]) rfl HasQTypeM.unitTy (hPairWf [.box P .unitTy]) hstep hv0
   simp only [Mode.toGrade, Grade.one_mul, scaleVec, Grade.mul_zero, addVec, Grade.zero_add] at hfb
-  exact HasQTypeM.lam HasQTypeM.box (hPairWf [.box P]) hfb
+  exact HasQTypeM.lam (HasQTypeM.box HasQTypeM.unitTy) (hPairWf [.box P .unitTy]) hfb
 
 /-! ## 3. Semantic Adequacy Bridge to `Functorial.Desc.Mu` (`reifyMu`, `dupBox_reifyMu_steps`) -/
 
@@ -377,26 +380,26 @@ def reifyLayer : (Q : PolyDesc) → Interp Q.toDesc Term → Term → Term
   | .void,       e,      _ => PEmpty.elim e
   | .unit,       ⟨⟩,     _ => .star
   | .recVar,     t,      _ => t
-  | .sum Q₁ Q₂,  .inl x, X => .inl (interpPoly Q₁ X) (interpPoly Q₂ X) (reifyLayer Q₁ x X)
-  | .sum Q₁ Q₂,  .inr y, X => .inr (interpPoly Q₁ X) (interpPoly Q₂ X) (reifyLayer Q₂ y X)
+  | .sum Q₁ Q₂,  .inl x, X => .inl (interpPoly (ofPolyDesc Q₁) .unitTy X) (interpPoly (ofPolyDesc Q₂) .unitTy X) (reifyLayer Q₁ x X)
+  | .sum Q₁ Q₂,  .inr y, X => .inr (interpPoly (ofPolyDesc Q₁) .unitTy X) (interpPoly (ofPolyDesc Q₂) .unitTy X) (reifyLayer Q₂ y X)
   | .prod Q₁ Q₂, (x, y), X =>
-      .pair .one (interpPoly Q₁ X) (rename (· + 1) (interpPoly Q₂ X))
+      .pair .one (interpPoly (ofPolyDesc Q₁) .unitTy X) (rename (· + 1) (interpPoly (ofPolyDesc Q₂) .unitTy X))
         (reifyLayer Q₁ x X) (reifyLayer Q₂ y X)
 
 /-- Reifies any meta-level initial-algebra value `x : Mu P.toDesc` into a closed `λ_GDS` term
-of type `.box P`. -/
+of type `.box (ofPolyDesc P) .unitTy`. -/
 def reifyMu (P : PolyDesc) : Mu P.toDesc → Term :=
-  foldMu P.toDesc (fun xs => .roll P (reifyLayer P xs (.box P)))
+  foldMu P.toDesc (fun xs => .roll (ofPolyDesc P) .unitTy (reifyLayer P xs (.box (ofPolyDesc P) .unitTy)))
 
 @[simp] theorem reifyMu_mk (P : PolyDesc) (xs : Interp P.toDesc (Mu P.toDesc)) :
-    reifyMu P (Mu.mk xs) = .roll P (reifyLayer P (fmap P.toDesc (reifyMu P) xs) (.box P)) :=
+    reifyMu P (Mu.mk xs) = .roll (ofPolyDesc P) .unitTy (reifyLayer P (fmap P.toDesc (reifyMu P) xs) (.box (ofPolyDesc P) .unitTy)) :=
   foldMu_beta P.toDesc _ xs
 
 private theorem reifyLayer_reflects (P : PolyDesc) :
     (Q : PolyDesc) → (xs ys : Interp Q.toDesc (Mu P.toDesc)) →
     AllP Q.toDesc (fun x => PLift (∀ y, Conv (reifyMu P x) (reifyMu P y) → x = y)) xs →
-    Conv (reifyLayer Q (fmap Q.toDesc (reifyMu P) xs) (.box P))
-      (reifyLayer Q (fmap Q.toDesc (reifyMu P) ys) (.box P)) → xs = ys
+    Conv (reifyLayer Q (fmap Q.toDesc (reifyMu P) xs) (.box (ofPolyDesc P) .unitTy))
+      (reifyLayer Q (fmap Q.toDesc (reifyMu P) ys) (.box (ofPolyDesc P) .unitTy)) → xs = ys
   | .void, x, _, _, _ => nomatch x
   | .unit, ⟨⟩, ⟨⟩, _, _ => rfl
   | .recVar, _, y, ih, hc => ih.down.down y hc
@@ -421,42 +424,42 @@ theorem reifyMu_conv_iff (P : PolyDesc) (x y : Mu P.toDesc) :
 
 private theorem reifyLayer_typed (P : PolyDesc) :
     (Q : PolyDesc) → (ys : Interp Q.toDesc (Mu P.toDesc)) →
-    AllP Q.toDesc (fun y => PLift (HasQType [] [] (reifyMu P y) (.box P))) ys →
-    HasQType [] [] (reifyLayer Q (fmap Q.toDesc (reifyMu P) ys) (.box P))
-      (interpPoly Q (.box P))
+    AllP Q.toDesc (fun y => PLift (HasQType [] [] (reifyMu P y) (.box (ofPolyDesc P) .unitTy))) ys →
+    HasQType [] [] (reifyLayer Q (fmap Q.toDesc (reifyMu P) ys) (.box (ofPolyDesc P) .unitTy))
+      (interpPoly (ofPolyDesc Q) .unitTy (.box (ofPolyDesc P) .unitTy))
   | .void, e, _ => PEmpty.elim e
   | .unit, ⟨⟩, _ => HasQTypeM.star
   | .recVar, _, h => h.down.down
   | .sum Q₁ Q₂, .inl x, hx =>
-      HasQTypeM.inl (interpPoly_box_wf [] Q₁ P) (interpPoly_box_wf [] Q₂ P)
+      HasQTypeM.inl (interpPoly_box_wf [] (ofPolyDesc Q₁) (ofPolyDesc P)) (interpPoly_box_wf [] (ofPolyDesc Q₂) (ofPolyDesc P))
         (reifyLayer_typed P Q₁ x hx)
   | .sum Q₁ Q₂, .inr y, hy =>
-      HasQTypeM.inr (interpPoly_box_wf [] Q₁ P) (interpPoly_box_wf [] Q₂ P)
+      HasQTypeM.inr (interpPoly_box_wf [] (ofPolyDesc Q₁) (ofPolyDesc P)) (interpPoly_box_wf [] (ofPolyDesc Q₂) (ofPolyDesc P))
         (reifyLayer_typed P Q₂ y hy)
   | .prod Q₁ Q₂, (x, y), ⟨hx, hy⟩ => by
       have h1 := reifyLayer_typed P Q₁ x hx
-      have h2 : HasQType [] [] (reifyLayer Q₂ (fmap Q₂.toDesc (reifyMu P) y) (.box P))
-          (subst0 (reifyLayer Q₁ (fmap Q₁.toDesc (reifyMu P) x) (.box P))
-            (rename (· + 1) (interpPoly Q₂ (.box P)))) := by
+      have h2 : HasQType [] [] (reifyLayer Q₂ (fmap Q₂.toDesc (reifyMu P) y) (.box (ofPolyDesc P) .unitTy))
+          (subst0 (reifyLayer Q₁ (fmap Q₁.toDesc (reifyMu P) x) (.box (ofPolyDesc P) .unitTy))
+            (rename (· + 1) (interpPoly (ofPolyDesc Q₂) .unitTy (.box (ofPolyDesc P) .unitTy)))) := by
         rw [subst0_rename_one]; exact reifyLayer_typed P Q₂ y hy
       exact HasQTypeM.pair (σ := .one) (q := .one)
-        (interpPoly_box_wf [] Q₁ P) (hasQTypeM_weaken0 (interpPoly_box_wf [] Q₂ P)) h1 h2
+        (interpPoly_box_wf [] (ofPolyDesc Q₁) (ofPolyDesc P)) (hasQTypeM_weaken0 (interpPoly_box_wf [] (ofPolyDesc Q₂) (ofPolyDesc P))) h1 h2
 
 /-- Every `x : Mu P.toDesc` reifies to a closed well-typed `box P` inhabitant in `λ_GDS`. -/
 theorem reifyMu_typed (P : PolyDesc) (x : Mu P.toDesc) :
-    HasQType [] [] (reifyMu P x) (.box P) :=
-  (elimMu P.toDesc (P := fun y => PLift (HasQType [] [] (reifyMu P y) (.box P)))
+    HasQType [] [] (reifyMu P x) (.box (ofPolyDesc P) .unitTy) :=
+  (elimMu P.toDesc (P := fun y => PLift (HasQType [] [] (reifyMu P y) (.box (ofPolyDesc P) .unitTy)))
     (fun xs ih => ⟨by
       dsimp only [reifyMu]; rw [foldMu_beta]
-      exact HasQTypeM.roll (reifyLayer_typed P P xs ih)⟩)
+      exact HasQTypeM.roll HasQTypeM.unitTy (reifyLayer_typed P P xs ih)⟩)
     x).down
 
-@[simp] private theorem psubst_dupStep_eq (σ : Nat → Term) (P : PolyDesc) :
+@[simp] private theorem psubst_dupStep_eq (σ : Nat → Term) (P : PPolyDesc) :
     psubst σ (dupStep P) = dupStep P := by
   dsimp only [dupStep, pairBoxTy]
   simp [psubst, liftSub, rename, psubst_unzipPoly]
 
-@[simp] private theorem rename_dupStep_eq (ξ : Nat → Nat) (P : PolyDesc) :
+@[simp] private theorem rename_dupStep_eq (ξ : Nat → Nat) (P : PPolyDesc) :
     rename ξ (dupStep P) = dupStep P := by
   rw [rename_eq_psubst, psubst_dupStep_eq]
 
@@ -470,26 +473,26 @@ private theorem psubst_cons2_rename11 (a b w : Term) :
 private theorem unzipPoly_forgetLift_reifyLayer_steps (P : PolyDesc) :
     (Q : PolyDesc) → (ys : Interp Q.toDesc (Mu P.toDesc)) →
     AllP Q.toDesc (fun y => PLift
-      (PureSteps (.app .one (dupBox P) (reifyMu P y))
-        (.pair .one (.box P) (.box P) (reifyMu P y) (reifyMu P y)))) ys →
-    let t := reifyLayer Q (fmap Q.toDesc (reifyMu P) ys) (.box P)
+      (PureSteps (.app .one (dupBox (ofPolyDesc P)) (reifyMu P y))
+        (.pair .one (.box (ofPolyDesc P) .unitTy) (.box (ofPolyDesc P) .unitTy) (reifyMu P y) (reifyMu P y)))) ys →
+    let t := reifyLayer Q (fmap Q.toDesc (reifyMu P) ys) (.box (ofPolyDesc P) .unitTy)
     PureSteps
-      (unzipPoly P Q
-        (forgetAllPoly Q (.box P) (pairBoxTy P) t
-          (liftAllPoly Q (.box P) (rename (· + 1) (pairBoxTy P)) (dupBox P) t)))
-      (.pair .one (interpPoly Q (.box P)) (interpPoly Q (.box P)) t t)
+      (unzipPoly (ofPolyDesc P) (ofPolyDesc Q)
+        (forgetAllPoly (ofPolyDesc Q) .unitTy (.box (ofPolyDesc P) .unitTy) (pairBoxTy (ofPolyDesc P)) t
+          (liftAllPoly (ofPolyDesc Q) .unitTy (.box (ofPolyDesc P) .unitTy) (rename (· + 1) (pairBoxTy (ofPolyDesc P))) (dupBox (ofPolyDesc P)) t)))
+      (.pair .one (interpPoly (ofPolyDesc Q) .unitTy (.box (ofPolyDesc P) .unitTy)) (interpPoly (ofPolyDesc Q) .unitTy (.box (ofPolyDesc P) .unitTy)) t t)
   | .void, e, _ => PEmpty.elim e
   | .unit, ⟨⟩, _ =>
       PureSteps.trans
         (PureSteps.unitElimScrut
-          (forgetAllPoly_liftAllPoly_star (.box P) (pairBoxTy P) (dupBox P)))
+          (forgetAllPoly_liftAllPoly_star .unitTy (.box (ofPolyDesc P) .unitTy) (pairBoxTy (ofPolyDesc P)) (dupBox (ofPolyDesc P))))
         (PureSteps.single PureStep.unitElimBeta)
   | .recVar, _, ih => ih.down.down
   | .sum Q₁ Q₂, .inl x, hx => by
       dsimp only [fmap, reifyLayer, unzipPoly]
       refine PureSteps.trans
         (PureSteps.caseSumScrut
-          (forgetAllPoly_liftAllPoly_inl Q₁ Q₂ (.box P) (pairBoxTy P) (dupBox P) _ _ _)) ?_
+          (forgetAllPoly_liftAllPoly_inl (ofPolyDesc Q₁) (ofPolyDesc Q₂) .unitTy (.box (ofPolyDesc P) .unitTy) (pairBoxTy (ofPolyDesc P)) (dupBox (ofPolyDesc P)) _ _ _)) ?_
       refine PureSteps.step PureStep.caseSumInl ?_
       simp only [subst0, psubst, liftSub, consSub, rename, psubst_unzipPoly, psubst_interpPoly_box]
       refine PureSteps.trans (PureSteps.letPairScrut (unzipPoly_forgetLift_reifyLayer_steps P Q₁ x hx)) ?_
@@ -500,7 +503,7 @@ private theorem unzipPoly_forgetLift_reifyLayer_steps (P : PolyDesc) :
       dsimp only [fmap, reifyLayer, unzipPoly]
       refine PureSteps.trans
         (PureSteps.caseSumScrut
-          (forgetAllPoly_liftAllPoly_inr Q₁ Q₂ (.box P) (pairBoxTy P) (dupBox P) _ _ _)) ?_
+          (forgetAllPoly_liftAllPoly_inr (ofPolyDesc Q₁) (ofPolyDesc Q₂) .unitTy (.box (ofPolyDesc P) .unitTy) (pairBoxTy (ofPolyDesc P)) (dupBox (ofPolyDesc P)) _ _ _)) ?_
       refine PureSteps.step PureStep.caseSumInr ?_
       simp only [subst0, psubst, liftSub, consSub, rename, psubst_unzipPoly, psubst_interpPoly_box]
       refine PureSteps.trans (PureSteps.letPairScrut (unzipPoly_forgetLift_reifyLayer_steps P Q₂ y hy)) ?_
@@ -511,7 +514,7 @@ private theorem unzipPoly_forgetLift_reifyLayer_steps (P : PolyDesc) :
       dsimp only [fmap, reifyLayer, unzipPoly]
       refine PureSteps.trans
         (PureSteps.letPairScrut
-          (forgetAllPoly_liftAllPoly_pair Q₁ Q₂ (.box P) (pairBoxTy P) (dupBox P) _ _ _ _)) ?_
+          (forgetAllPoly_liftAllPoly_pair (ofPolyDesc Q₁) (ofPolyDesc Q₂) .unitTy (.box (ofPolyDesc P) .unitTy) (pairBoxTy (ofPolyDesc P)) (dupBox (ofPolyDesc P)) _ _ _ _)) ?_
       refine PureSteps.step PureStep.letPairBeta ?_
       simp only [subst2, psubst, liftSub, consSub, rename, rename_rename, psubst_unzipPoly,
         psubst_interpPoly_box, rename_interpPoly_box]
@@ -526,27 +529,28 @@ private theorem unzipPoly_forgetLift_reifyLayer_steps (P : PolyDesc) :
 
 /-- **Semantic Adequacy of Linear Catamorphic Duplication (`dupBox_reifyMu_pureSteps`)**:
 For every polynomial description `P : PolyDesc` and every inhabitant `x : Mu P.toDesc`,
-applying `dupBox P` to `reifyMu P x` reduces via small-step `PureSteps` to the exact syntactic
+applying `dupBox (ofPolyDesc P)` to `reifyMu P x` reduces via small-step `PureSteps` to the exact syntactic
 pair `(reifyMu P x, reifyMu P x)`. -/
 theorem dupBox_reifyMu_pureSteps (P : PolyDesc) (x : Mu P.toDesc) :
-    PureSteps (.app .one (dupBox P) (reifyMu P x))
-      (.pair .one (.box P) (.box P) (reifyMu P x) (reifyMu P x)) :=
+    PureSteps (.app .one (dupBox (ofPolyDesc P)) (reifyMu P x))
+      (.pair .one (.box (ofPolyDesc P) .unitTy) (.box (ofPolyDesc P) .unitTy) (reifyMu P x) (reifyMu P x)) :=
   elimMuSort P.toDesc
-    (P := fun y => PureSteps (.app .one (dupBox P) (reifyMu P y))
-      (.pair .one (.box P) (.box P) (reifyMu P y) (reifyMu P y)))
+    (P := fun y => PureSteps (.app .one (dupBox (ofPolyDesc P)) (reifyMu P y))
+      (.pair .one (.box (ofPolyDesc P) .unitTy) (.box (ofPolyDesc P) .unitTy) (reifyMu P y) (reifyMu P y)))
     (fun xs ih => by
       rw [reifyMu_mk]
       refine PureSteps.step (by dsimp only [dupBox]; exact PureStep.appBeta) ?_
-      have hsub : subst0 (.roll P (reifyLayer P (fmap P.toDesc (reifyMu P) xs) (.box P)))
-          (foldBox P (pairBoxTy P) (dupStep P) (.var 0)) =
-          foldBox P (pairBoxTy P) (dupStep P)
-            (.roll P (reifyLayer P (fmap P.toDesc (reifyMu P) xs) (.box P))) := by
+      have hsub : subst0 (.roll (ofPolyDesc P) .unitTy (reifyLayer P (fmap P.toDesc (reifyMu P) xs) (.box (ofPolyDesc P) .unitTy)))
+          (foldBox (ofPolyDesc P) .unitTy (pairBoxTy (ofPolyDesc P)) (dupStep (ofPolyDesc P)) (.var 0)) =
+          foldBox (ofPolyDesc P) .unitTy (pairBoxTy (ofPolyDesc P)) (dupStep (ofPolyDesc P))
+            (.roll (ofPolyDesc P) .unitTy (reifyLayer P (fmap P.toDesc (reifyMu P) xs) (.box (ofPolyDesc P) .unitTy))) := by
         simp [subst0, psubst, consSub, pairBoxTy]
       rw [hsub]
-      refine PureSteps.trans (foldBox_roll_pureSteps P (pairBoxTy P) (dupStep P) _) ?_
-      have hdup_rec : Term.lam .one (.box P)
-          (foldBox P (rename (· + 1) (pairBoxTy P)) (rename (· + 1) (dupStep P)) (.var 0)) =
-          dupBox P := by
+      refine PureSteps.trans (foldBox_roll_pureSteps (ofPolyDesc P) .unitTy .unitTy (pairBoxTy (ofPolyDesc P)) (dupStep (ofPolyDesc P)) _) ?_
+      have hdup_rec : Term.lam .one (.box (ofPolyDesc P) .unitTy)
+          (foldBox (ofPolyDesc P) (rename (· + 1) .unitTy) (rename (· + 1) (pairBoxTy (ofPolyDesc P)))
+            (rename (· + 1) (dupStep (ofPolyDesc P))) (.var 0)) =
+          dupBox (ofPolyDesc P) := by
         rw [rename_dupStep_eq]; rfl
       rw [hdup_rec]
       refine PureSteps.step (by dsimp only [dupStep]; exact PureStep.appBeta) ?_
@@ -557,16 +561,16 @@ theorem dupBox_reifyMu_pureSteps (P : PolyDesc) (x : Mu P.toDesc) :
       exact PureSteps.refl _) x
 
 theorem dupBox_reifyMu_steps (P : PolyDesc) (x : Mu P.toDesc) :
-    Steps (.app .one (dupBox P) (reifyMu P x))
-      (.pair .one (.box P) (.box P) (reifyMu P x) (reifyMu P x)) :=
+    Steps (.app .one (dupBox (ofPolyDesc P)) (reifyMu P x))
+      (.pair .one (.box (ofPolyDesc P) .unitTy) (.box (ofPolyDesc P) .unitTy) (reifyMu P x) (reifyMu P x)) :=
   pureSteps_to_steps (dupBox_reifyMu_pureSteps P x)
 
-/-! ### Canonical Numerals in `box polyNat` (`boxNatLit = natLit`) -/
+/-! ### Canonical Numerals in `box ppolyNat` (`boxNatLit = natLit`) -/
 
-/-- Canonical unary numerals inside `box polyNat` (definitionally `natLit`). -/
+/-- Canonical unary numerals inside `box ppolyNat` (definitionally `natLit`). -/
 abbrev boxNatLit : Nat → Term := natLit
 
-theorem boxNatLit_typed (n : Nat) : HasQType [] [] (boxNatLit n) (.box polyNat) :=
+theorem boxNatLit_typed (n : Nat) : HasQType [] [] (boxNatLit n) (.box ppolyNat .unitTy) :=
   HasQTypeM.natLit_typed n
 
 private def polyNatZeroLayer : Interp polyNat.toDesc (Mu polyNat.toDesc) := .inl PUnit.unit
@@ -586,29 +590,30 @@ theorem reifyMu_muPolyNat (n : Nat) : reifyMu polyNat (muPolyNat n) = boxNatLit 
   | succ n ih =>
     change foldMu polyNat.toDesc _ (Mu.mk (polyNatSuccLayer (muPolyNat n))) = boxNatLit (n + 1)
     rw [foldMu_beta]
-    change Term.roll polyNat (.inr .unitTy (.box polyNat) (reifyMu polyNat (muPolyNat n))) =
+    change Term.roll ppolyNat .unitTy (.inr .unitTy (.box ppolyNat .unitTy) (reifyMu polyNat (muPolyNat n))) =
       boxNatLit (n + 1)
     rw [ih]; rfl
 
 /-- Operational evaluation of `dupBox polyNat` on every `boxNatLit n`. -/
 theorem dupBox_polyNat_steps (n : Nat) :
-    Steps (.app .one (dupBox polyNat) (boxNatLit n))
-      (.pair .one (.box polyNat) (.box polyNat) (boxNatLit n) (boxNatLit n)) := by
+    Steps (.app .one (dupBox ppolyNat) (boxNatLit n))
+      (.pair .one (.box ppolyNat .unitTy) (.box ppolyNat .unitTy) (boxNatLit n) (boxNatLit n)) := by
   rw [← reifyMu_muPolyNat n]
   exact dupBox_reifyMu_steps polyNat (muPolyNat n)
 
 /-! ## 4. Open-Variable Displayed-Algebra Induction (`internal_displayed_induction`) -/
 
-/-- Closed dependent eliminator `λ (x :^1 box P). indBox P M↑ step↑ x` over any polynomial
-initial algebra `box P`, motive `M : [.box P] ⊢^0 U_l`, and displayed algebra
-`step : indBoxStepTy P M`. -/
-def elimBoxTerm (P : PolyDesc) (M step : Term) : Term :=
-  .lam .one (.box P) (.indBox P (rename (liftRen (· + 1)) M) (rename (· + 1) step) (.var 0))
+/-- Closed dependent eliminator `λ (x :^1 box P Pa). indBox P Pa↑ M↑ step↑ x` over any polynomial
+initial algebra `box P`, motive `M : [.box P Pa] ⊢^0 U_l`, and displayed algebra
+`step : indBoxStepTy P Pa M`. -/
+def elimBoxTerm (P : PPolyDesc) (Pa M step : Term) : Term :=
+  .lam .one (.box P Pa)
+    (.indBox P (rename (· + 1) Pa) (rename (liftRen (· + 1)) M) (rename (· + 1) step) (.var 0))
 
 /-- Zero-overhead runtime erasure of `elimBoxTerm`: the motive `M` erases completely,
 leaving only the recursive eliminator on `erase step`. -/
-theorem erase_elimBoxTerm (P : PolyDesc) (M step : Term) :
-    erase (elimBoxTerm P M step) =
+theorem erase_elimBoxTerm (P : PPolyDesc) (Pa M step : Term) :
+    erase (elimBoxTerm P Pa M step) =
       .rLam (.rIndBox P (rRename (· + 1) (erase step)) (.rVar 0)) := by
   simp [elimBoxTerm, erase, erase_rename]
 
@@ -622,115 +627,124 @@ private theorem subst0_var0_rename_liftRen1 (M : Term) :
 
 /-- Displayed induction in an arbitrary ambient context and either typing mode.
 The algebra may capture promoted resources, and the scrutinee binder is linear. -/
-theorem internal_displayed_induction_open (P : PolyDesc) {σ : Mode} {Γ : Ctx} {γ : Usage} {M step : Term} {l : Nat}
-    (hM : HasZeroType (.box P :: Γ) M (.univ l))
-    (hstep : HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ) step (indBoxStepTy P M)) :
+theorem internal_displayed_induction_open (P : PPolyDesc) {σ : Mode} {Γ : Ctx} {γ : Usage}
+    {Pa M step : Term} {lp l : Nat}
+    (hPa : HasZeroType Γ Pa (.univ lp))
+    (hM : HasZeroType (.box P Pa :: Γ) M (.univ l))
+    (hstep : HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ) step (indBoxStepTy P Pa M)) :
     HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ)
-      (elimBoxTerm P M step) (.pi .one (.box P) M) := by
+      (elimBoxTerm P Pa M step) (.pi .one (.box P Pa) M) := by
   have len : γ.length = Γ.length := by simpa only [scaleVec_length] using hasQTypeM_length hstep
-  have hM' : HasZeroType (.box P :: .box P :: Γ) (rename (liftRen (· + 1)) M) (.univ l) :=
-    hasQTypeM_weaken_under1 (W := .box P) hM
-  have hw := hasQTypeM_weaken0 (W := .box P) hstep
+  have hM' : HasZeroType (.box P (rename (· + 1) Pa) :: .box P Pa :: Γ)
+      (rename (liftRen (· + 1)) M) (.univ l) :=
+    hasQTypeM_weaken_under1 (W := .box P Pa) hM
+  have hw := hasQTypeM_weaken0 (W := .box P Pa) hstep
   rw [rename_indBoxStepTy] at hw
-  have hv : HasQTypeM σ (.box P :: Γ) (σ.toGrade :: zeroVec Γ.length) (.var 0) (.box P) :=
-    HasQTypeM.var (i := 0) (A₀ := .box P) rfl HasQTypeM.box
-  have hi := HasQTypeM.indBox (σ := σ) (Γ := .box P :: Γ) (γ_s := .zero :: γ) (congrArg Nat.succ len) hM'
+  have hv : HasQTypeM σ (.box P Pa :: Γ) (σ.toGrade :: zeroVec Γ.length) (.var 0)
+      (.box P (rename (· + 1) Pa)) :=
+    HasQTypeM.var (i := 0) (A₀ := .box P Pa) rfl (HasQTypeM.box (hasQTypeM_weaken0 hPa))
+  have hi := HasQTypeM.indBox (σ := σ) (Γ := .box P Pa :: Γ) (γ_s := .zero :: γ) (congrArg Nat.succ len)
+    (hasQTypeM_weaken0 (W := .box P Pa) hPa) hM'
     (by simpa only [scaleVec, Grade.mul_zero] using hw) hv
   rw [subst0_var0_rename_liftRen1] at hi
-  apply HasQTypeM.lam HasQTypeM.box hM
+  apply HasQTypeM.lam (HasQTypeM.box hPa) hM
   simpa only [scaleVec, Grade.mul_zero, addVec, Grade.zero_add, Grade.mul_one,
     ← len, ← scaleVec_length (Grade.mul σ.toGrade .omega) γ, addVec_zero] using hi
 
 /-- Closed specialization with no captured resources. -/
-theorem internal_displayed_induction (P : PolyDesc) {M step : Term} {l : Nat}
-    (hM : HasZeroType [.box P] M (.univ l)) (hstep : HasQType [] [] step (indBoxStepTy P M)) :
-    HasQType [] [] (elimBoxTerm P M step) (.pi .one (.box P) M) :=
-  internal_displayed_induction_open P (σ := .one) (γ := []) hM hstep
+theorem internal_displayed_induction (P : PPolyDesc) {Pa M step : Term} {lp l : Nat}
+    (hPa : HasZeroType [] Pa (.univ lp))
+    (hM : HasZeroType [.box P Pa] M (.univ l)) (hstep : HasQType [] [] step (indBoxStepTy P Pa M)) :
+    HasQType [] [] (elimBoxTerm P Pa M step) (.pi .one (.box P Pa) M) :=
+  internal_displayed_induction_open P (σ := .one) (γ := []) hPa hM hstep
 
 /-- Open roll β-computation law for `elimBoxTerm`: works for arbitrary `M`, `step`, `v` in two
 pure WHNF steps (`PureSteps`), yielding both operational `Steps` and definitional `Conv`. -/
-theorem elimBox_roll_beta (P : PolyDesc) (M step v : Term) :
-    PureSteps (.app .one (elimBoxTerm P M step) (.roll P v))
-      (.app .one (.app .zero step v) (liftAllPoly P (.box P) M (elimBoxTerm P M step) v)) := by
+theorem elimBox_roll_beta (P : PPolyDesc) (Pa Pb M step v : Term) :
+    PureSteps (.app .one (elimBoxTerm P Pa M step) (.roll P Pb v))
+      (.app .one (.app .zero step v)
+        (liftAllPoly P Pa (.box P Pa) M (elimBoxTerm P Pa M step) v)) := by
   refine PureSteps.step PureStep.appBeta ?_
-  have hsub : subst0 (.roll P v)
-      (.indBox P (rename (liftRen (· + 1)) M) (rename (· + 1) step) (.var 0)) =
-      .indBox P M step (.roll P v) := by
+  have hsub : subst0 (.roll P Pb v)
+      (.indBox P (rename (· + 1) Pa) (rename (liftRen (· + 1)) M) (rename (· + 1) step) (.var 0)) =
+      .indBox P Pa M step (.roll P Pb v) := by
     dsimp only [subst0, psubst, consSub]
-    rw [psubst_lift_cons_rename_one]
-    exact congrArg (Term.indBox P M · (.roll P v)) (subst0_rename_one (.roll P v) step)
+    rw [psubst_lift_cons_rename_one, psubst_cons_rename_one, psubst_cons_rename_one]
   rw [hsub]
   exact PureSteps.single PureStep.indBoxBeta
 
-theorem elimBox_roll_steps (P : PolyDesc) (M step v : Term) :
-    Steps (.app .one (elimBoxTerm P M step) (.roll P v))
-      (.app .one (.app .zero step v) (liftAllPoly P (.box P) M (elimBoxTerm P M step) v)) :=
-  pureSteps_to_steps (elimBox_roll_beta P M step v)
+theorem elimBox_roll_steps (P : PPolyDesc) (Pa Pb M step v : Term) :
+    Steps (.app .one (elimBoxTerm P Pa M step) (.roll P Pb v))
+      (.app .one (.app .zero step v)
+        (liftAllPoly P Pa (.box P Pa) M (elimBoxTerm P Pa M step) v)) :=
+  pureSteps_to_steps (elimBox_roll_beta P Pa Pb M step v)
 
-theorem elimBox_roll_conv (P : PolyDesc) (M step v : Term) :
-    Conv (.app .one (elimBoxTerm P M step) (.roll P v))
-      (.app .one (.app .zero step v) (liftAllPoly P (.box P) M (elimBoxTerm P M step) v)) :=
-  pureSteps_to_conv (elimBox_roll_beta P M step v)
+theorem elimBox_roll_conv (P : PPolyDesc) (Pa Pb M step v : Term) :
+    Conv (.app .one (elimBoxTerm P Pa M step) (.roll P Pb v))
+      (.app .one (.app .zero step v)
+        (liftAllPoly P Pa (.box P Pa) M (elimBoxTerm P Pa M step) v)) :=
+  pureSteps_to_conv (elimBox_roll_beta P Pa Pb M step v)
 
 /-! ## 5. WHNF Canonicity & Direct `indBox` Large-Elimination Discrimination -/
 
 /-- Weak-head normality and the linear identity on a box.
-Every `.box P` is already a normal form (`¬ Step (.box P) t'`), requiring `0` unfolding steps in
-definitional conversion, and `λ (x :^1 box polyUnit). x` typechecks immediately. -/
+Every `.box P .unitTy` is already a normal form (`¬ Step (.box P .unitTy) t'`), requiring `0` unfolding steps in
+definitional conversion, and `λ (x :^1 box ppolyUnit). x` typechecks immediately. -/
 theorem box_is_whnf_and_unit_id_checks :
-    (∀ (P : PolyDesc) (t' : Term), ¬ Step (.box P) t') ∧
-    HasQType [] [] (.lam .one (.box polyUnit) (.var 0))
-      (.pi .one (.box polyUnit) (.box polyUnit)) := by
+    (∀ (P : PPolyDesc) (t' : Term), ¬ Step (.box P .unitTy) t') ∧
+    HasQType [] [] (.lam .one (.box ppolyUnit .unitTy) (.var 0))
+      (.pi .one (.box ppolyUnit .unitTy) (.box ppolyUnit .unitTy)) := by
   constructor
   · intro P t' h; cases h
-  · exact HasQTypeM.lam HasQTypeM.box HasQTypeM.box
-      (HasQTypeM.var (σ := .one) (Γ := [.box polyUnit]) (i := 0) (A₀ := .box polyUnit)
-        rfl HasQTypeM.box)
+  · exact HasQTypeM.lam (HasQTypeM.box HasQTypeM.unitTy) (HasQTypeM.box HasQTypeM.unitTy)
+      (HasQTypeM.var (σ := .one) (Γ := [.box ppolyUnit .unitTy]) (i := 0) (A₀ := .box ppolyUnit .unitTy)
+        rfl (HasQTypeM.box HasQTypeM.unitTy))
 
-/-- Displayed step for direct `indBox polyNat (.univ 0)` large elimination into `U₀`,
+/-- Displayed step for direct `indBox ppolyNat (.univ 0)` large elimination into `U₀`,
 mapping the `zeroNat` summand to `.unitTy` and the `succNat` summand to `.empty`. -/
 def directIndStep : Term :=
-  let S := Term.sumTy .unitTy (.box polyNat)
+  let S := Term.sumTy .unitTy (.box ppolyNat .unitTy)
   let L_all := Term.sigma .zero .unitTy
     (.sigma .zero
-      (.eqTy S (.inl .unitTy (.box polyNat) (.var 0)) (.var 1))
+      (.eqTy S (.inl .unitTy (.box ppolyNat .unitTy) (.var 0)) (.var 1))
       (.sigma .zero (.eqTy .unitTy .star (.var 1)) .unitTy))
-  let R_all := Term.sigma .zero (.box polyNat)
+  let R_all := Term.sigma .zero (.box ppolyNat .unitTy)
     (.sigma .zero
-      (.eqTy S (.inr .unitTy (.box polyNat) (.var 0)) (.var 1))
+      (.eqTy S (.inr .unitTy (.box ppolyNat .unitTy) (.var 0)) (.var 1))
       (.univ 0))
   .lam .zero S
     (.lam .one (.sumTy L_all R_all)
       (.caseSum .one (.univ 0) (rename (· + 1) L_all) (rename (· + 1) R_all)
         (.var 0) .unitTy .empty))
 
-/-- Direct `indBox` large-elimination motive over `x : box polyNat` into `U₀`. -/
+/-- Direct `indBox` large-elimination motive over `x : box ppolyNat` into `U₀`. -/
 def directBoxMotive : Term :=
-  .indBox polyNat (.univ 0) directIndStep (.var 0)
+  .indBox ppolyNat .unitTy (.univ 0) directIndStep (.var 0)
 
-/-- Closed proof term `directBoxZeroNeOne : Π (p :^ω Eq (box polyNat) (boxNatLit 0) (boxNatLit 1)), Empty`. -/
+/-- Closed proof term `directBoxZeroNeOne : Π (p :^ω Eq (box ppolyNat) (boxNatLit 0) (boxNatLit 1)), Empty`. -/
 def directBoxZeroNeOne : Term :=
-  .lam .omega (.eqTy (.box polyNat) (boxNatLit 0) (boxNatLit 1))
-    (.eqElim (.box polyNat) directBoxMotive .star (boxNatLit 0) (boxNatLit 1) (.var 0))
+  .lam .omega (.eqTy (.box ppolyNat .unitTy) (boxNatLit 0) (boxNatLit 1))
+    (.eqElim (.box ppolyNat .unitTy) directBoxMotive .star (boxNatLit 0) (boxNatLit 1) (.var 0))
 
 /-- **Direct `indBox` Large-Elimination Discrimination (`direct_indBox_zero_ne_one`)**:
-Proves `boxNatLit 0 ≠ boxNatLit 1` directly from `indBox polyNat (.univ 0)` + `eqElim`,
+Proves `boxNatLit 0 ≠ boxNatLit 1` directly from `indBox ppolyNat (.univ 0)` + `eqElim`,
 discharging the definitional motive reductions via kernel reflection (`conv_of_cdIter`). -/
 theorem direct_indBox_zero_ne_one :
     HasQType [] [] directBoxZeroNeOne
-      (.pi .omega (.eqTy (.box polyNat) (boxNatLit 0) (boxNatLit 1)) .empty) := by
-  let EqB := Term.eqTy (.box polyNat) (boxNatLit 0) (boxNatLit 1)
-  have hb0 : ∀ Δ, HasZeroType Δ (boxNatLit 0) (.box polyNat) := fun _ => HasQTypeM.natLit_typed 0
-  have hb1 : ∀ Δ, HasZeroType Δ (boxNatLit 1) (.box polyNat) := fun _ => HasQTypeM.natLit_typed 1
-  have hEqWf : HasZeroType [] EqB (.univ 0) := HasQTypeM.eqTy HasQTypeM.box (hb0 []) (hb1 [])
-  let Δ := [Term.box polyNat, EqB]
-  let S := Term.sumTy .unitTy (.box polyNat)
-  have hSWf : ∀ Ξ, HasZeroType Ξ S (.univ 0) := fun _ => HasQTypeM.sumTy HasQTypeM.unitTy HasQTypeM.box
+      (.pi .omega (.eqTy (.box ppolyNat .unitTy) (boxNatLit 0) (boxNatLit 1)) .empty) := by
+  let EqB := Term.eqTy (.box ppolyNat .unitTy) (boxNatLit 0) (boxNatLit 1)
+  have hb0 : ∀ Δ, HasZeroType Δ (boxNatLit 0) (.box ppolyNat .unitTy) := fun _ => HasQTypeM.natLit_typed 0
+  have hb1 : ∀ Δ, HasZeroType Δ (boxNatLit 1) (.box ppolyNat .unitTy) := fun _ => HasQTypeM.natLit_typed 1
+  have hEqWf : HasZeroType [] EqB (.univ 0) := HasQTypeM.eqTy (HasQTypeM.box HasQTypeM.unitTy) (hb0 []) (hb1 [])
+  let Δ := [Term.box ppolyNat .unitTy, EqB]
+  let S := Term.sumTy .unitTy (.box ppolyNat .unitTy)
+  have hSWf : ∀ Ξ, HasZeroType Ξ S (.univ 0) := fun _ => HasQTypeM.sumTy HasQTypeM.unitTy (HasQTypeM.box HasQTypeM.unitTy)
   have hv0_S : HasZeroType (S :: Δ) (.var 0) S :=
     HasQTypeM.var (σ := .zero) (Γ := S :: Δ) (i := 0) (A₀ := S) rfl (hSWf _)
-  let AllTy := allPoly polyNat (.box polyNat) (.univ 0) (.var 0)
+  let AllTy := allPoly ppolyNat .unitTy (.box ppolyNat .unitTy) (.univ 0) (.var 0)
   have hAllWf : HasZeroType (S :: Δ) AllTy (.univ 1) :=
-    allPoly_wf polyNat HasQTypeM.box (HasQTypeM.univ 0) hv0_S
+    allPoly_wf ppolyNat (HasQTypeM.cumul_zero 1 HasQTypeM.unitTy)
+      (HasQTypeM.cumul_zero 1 (HasQTypeM.box HasQTypeM.unitTy)) (HasQTypeM.univ 0) hv0_S
   obtain ⟨_, _, hL_wf, hR_wf⟩ := sumTy_type_inv hAllWf
   have hv0_All : HasZeroType (AllTy :: S :: Δ) (.var 0) (rename (· + 1) AllTy) :=
     HasQTypeM.var (σ := .zero) (Γ := AllTy :: S :: Δ) (i := 0) (A₀ := AllTy) rfl
@@ -743,13 +757,14 @@ theorem direct_indBox_zero_ne_one :
       simpa [HasZeroType, Mode.toGrade, Grade.mul, scaleVec_zero, zeroVec_length, addVec_zeroVec,
         subst0, psubst] using hc : HasZeroType (AllTy :: S :: Δ) _ (.univ 0))
   have hlam1 := HasQTypeM.lam (σ := .zero) (q := .one) hAllWf (HasQTypeM.univ 0) hcase
-  have hstep : HasZeroType Δ directIndStep (indBoxStepTy polyNat (.univ 0)) :=
+  have hstep : HasZeroType Δ directIndStep (indBoxStepTy ppolyNat .unitTy (.univ 0)) :=
     HasQTypeM.lam (σ := .zero) (q := .zero) (hSWf Δ) (HasQTypeM.pi hAllWf (HasQTypeM.univ 0)) hlam1
-  have hv0_Δ : HasZeroType Δ (.var 0) (.box polyNat) :=
-    HasQTypeM.var (σ := .zero) (Γ := Δ) (i := 0) (A₀ := .box polyNat) rfl HasQTypeM.box
+  have hv0_Δ : HasZeroType Δ (.var 0) (.box ppolyNat .unitTy) :=
+    HasQTypeM.var (σ := .zero) (Γ := Δ) (i := 0) (A₀ := .box ppolyNat .unitTy) rfl (HasQTypeM.box HasQTypeM.unitTy)
   have hC_dir : HasZeroType Δ directBoxMotive (.univ 0) := by
     have hi := HasQTypeM.indBox (σ := .zero) (γ_s := zeroVec Δ.length) rfl
-      (HasQTypeM.univ 0) (by simpa [Mode.toGrade, Grade.mul, scaleVec_zero] using hstep) hv0_Δ
+      HasQTypeM.unitTy (HasQTypeM.univ 0)
+      (by simpa [Mode.toGrade, Grade.mul, scaleVec_zero] using hstep) hv0_Δ
     simpa [HasZeroType, directBoxMotive, Mode.toGrade, Grade.mul, scaleVec_zero,
       addVec_zeroVec, subst0, psubst] using hi
   have hMot0 : Conv .unitTy (subst0 (boxNatLit 0) directBoxMotive) :=
@@ -760,9 +775,9 @@ theorem direct_indBox_zero_ne_one :
     HasQTypeM.conv HasQTypeM.star (qtt_type_subst_zero hC_dir (hb0 [EqB])) hMot0
   have hp : HasZeroType [EqB] (.var 0) EqB :=
     HasQTypeM.var (σ := .zero) (Γ := [EqB]) (i := 0) (A₀ := EqB) rfl (hasQTypeM_weaken0 hEqWf)
-  have heqElim := HasQTypeM.eqElim HasQTypeM.box hC_dir hrefl (hb0 [EqB]) (hb1 [EqB]) hp
+  have heqElim := HasQTypeM.eqElim (HasQTypeM.box HasQTypeM.unitTy) hC_dir hrefl (hb0 [EqB]) (hb1 [EqB]) hp
   have hbody : HasQType [EqB] [.omega]
-      (.eqElim (.box polyNat) directBoxMotive .star (boxNatLit 0) (boxNatLit 1) (.var 0)) .empty :=
+      (.eqElim (.box ppolyNat .unitTy) directBoxMotive .star (boxNatLit 0) (boxNatLit 1) (.var 0)) .empty :=
     HasQTypeM.subUsage (HasQTypeM.conv heqElim HasQTypeM.emptyTy hMot1)
       (SubUsage.cons Grade.SubGrade.zero_omega SubUsage.nil)
   exact HasQTypeM.lam hEqWf HasQTypeM.emptyTy hbody

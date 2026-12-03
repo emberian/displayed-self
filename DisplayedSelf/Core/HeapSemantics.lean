@@ -44,7 +44,6 @@ open DisplayedSelf.Core.Grades
 open DisplayedSelf.Core
 open DisplayedSelf.Core.FunctorialBox (dupBox boxNatLit linear_dup_box boxNatLit_typed)
 open DisplayedSelf.Core.Safety (IsValue CanonicalForm closed_canonical_values closed_value_type_whnf)
-open DisplayedSelf.Functorial.Dilemma (PolyDesc polyNat)
 
 /-! ## 1. Graded Runtime Heap, Physical Addresses, & Grade Consumption -/
 
@@ -229,7 +228,9 @@ inductive EvalFrame where
   | absurdScrut (A : Term)
   | unitElimScrut (C body : Term)
   | caseSumScrut (r : Grade) (C A B leftBody rightBody : Term)
-  | indBoxScrut (P : PolyDesc) (M step : Term)
+  | indBoxScrut (P : PPolyDesc) (Pa M step : Term)
+  | outNuScrut (P : PPolyDesc) (Pa : Term)
+  | indIBoxScrut (I : PPolyDesc) (D : IPolyDesc) (Pa M step idx : Term)
   | isectBaseCong
   | isectFiberCong
   | retCong
@@ -245,7 +246,9 @@ def plug : EvalFrame → Term → Term
   | .absurdScrut A,             u => .absurd A u
   | .unitElimScrut C body,      u => .unitElim C u body
   | .caseSumScrut r C A B l b,  u => .caseSum r C A B u l b
-  | .indBoxScrut P M step,      u => .indBox P M step u
+  | .indBoxScrut P Pa M step,   u => .indBox P Pa M step u
+  | .outNuScrut P Pa,           u => .outNu P Pa u
+  | .indIBoxScrut I D Pa M step idx, u => .indIBox I D Pa M step idx u
   | .isectBaseCong,             u => .isectBase u
   | .isectFiberCong,            u => .isectFiber u
   | .retCong,                   u => .ret u
@@ -269,8 +272,12 @@ def shift (k : Nat) : EvalFrame → EvalFrame
   | .caseSumScrut r C A B l b =>
       .caseSumScrut r (rename (liftRen (· + k)) C) (rename (· + k) A) (rename (· + k) B)
         (rename (liftRen (· + k)) l) (rename (liftRen (· + k)) b)
-  | .indBoxScrut P M step =>
-      .indBoxScrut P (rename (liftRen (· + k)) M) (rename (· + k) step)
+  | .indBoxScrut P Pa M step =>
+      .indBoxScrut P (rename (· + k) Pa) (rename (liftRen (· + k)) M) (rename (· + k) step)
+  | .outNuScrut P Pa => .outNuScrut P (rename (· + k) Pa)
+  | .indIBoxScrut I D Pa M step idx =>
+      .indIBoxScrut I D (rename (· + k) Pa) (rename (liftRen (liftRen (· + k))) M)
+        (rename (· + k) step) (rename (· + k) idx)
   | .isectBaseCong => .isectBaseCong
   | .isectFiberCong => .isectFiberCong
   | .retCong => .retCong
@@ -345,12 +352,27 @@ inductive HeadHeapStep (p : Grade) : Heap → Term → HeapEvent → Heap → Te
   | caseSumInr {H : Heap} {r : Grade} {C A B A₀ B₀ a l b : Term} :
       HeadHeapStep p H (.caseSum r C A B (.inr A₀ B₀ a) l b) (.alloc 1)
         ({ val := a, grade := Grade.mul p r } :: H) b
-  | indBoxBeta {H : Heap} {P : PolyDesc} {M step v : Term} :
-      HeadHeapStep p H (.indBox P M step (.roll P v)) .silent H
+  | indBoxBeta {H : Heap} {P : PPolyDesc} {Pa Pb M step v : Term} :
+      HeadHeapStep p H (.indBox P Pa M step (.roll P Pb v)) .silent H
         (.app .one (.app .zero step v)
-          (liftAllPoly P (.box P) M
-            (.lam .one (.box P)
-              (.indBox P (rename (liftRen (· + 1)) M) (rename (· + 1) step) (.var 0))) v))
+          (liftAllPoly P Pa (.box P Pa) M
+            (.lam .one (.box P Pa)
+              (.indBox P (rename (· + 1) Pa) (rename (liftRen (· + 1)) M) (rename (· + 1) step)
+                (.var 0))) v))
+  | outNuBeta {H : Heap} {P : PPolyDesc} {Pa Pb S coalg seed : Term} :
+      HeadHeapStep p H (.outNu P Pa (.unfoldNu P Pb S coalg seed)) .silent H
+        (mapPoly P Pa S (.nuBox P Pa)
+          (.lam .one S (.unfoldNu P (rename (· + 1) Pa) (rename (· + 1) S) (rename (· + 1) coalg)
+            (.var 0)))
+          (.app .one coalg seed))
+  | indIBoxBeta {H : Heap} {I : PPolyDesc} {D : IPolyDesc} {Pa Pb M step idx idx' v : Term} :
+      HeadHeapStep p H (.indIBox I D Pa M step idx (.iroll I D Pb idx' v)) .silent H
+        (.app .one (.app .zero (.app .zero step idx') v)
+          (liftAllIPoly I D D Pa [idx'] M
+            (.lam .zero (.box I .unitTy)
+              (.lam .one (.ibox I D (rename (· + 1) Pa) (.var 0))
+                (.indIBox I D (rename (· + 2) Pa) (rename (liftRen (liftRen (· + 2))) M)
+                  (rename (· + 2) step) (.var 1) (.var 0)))) v))
   | isectBaseBeta {H : Heap} {A B w u : Term} :
       HeadHeapStep p H (.isectBase (.isectIntro A B w u)) .silent H w
   | isectFiberBeta {H : Heap} {A B w u : Term} :
@@ -520,7 +542,8 @@ theorem headHeapStep_heapSub_shift {p : Grade} {H H' : Heap} {t t' : Term} {ev :
   | letPairBeta =>
     have hdiff : ∀ n : Nat, n + 2 - n = 2 := fun _ => by omega
     simp [hdiff, heapSub]
-  | eqElimBeta | unitElimBeta | indBoxBeta | isectBaseBeta | isectFiberBeta =>
+  | eqElimBeta | unitElimBeta | indBoxBeta | outNuBeta | indIBoxBeta | isectBaseBeta
+  | isectFiberBeta =>
     simp
 
 theorem heapStepAt_heapSub_shift {p : Grade} {cfg cfg' : HeapConfig} {ev : HeapEvent}
@@ -570,7 +593,9 @@ private def EvalFrame.scrutHead : EvalFrame → Option TypeHeadTag
   | .absurdScrut _        => some .empty
   | .unitElimScrut _ _    => some .unitTy
   | .caseSumScrut ..      => some .sumTy
-  | .indBoxScrut P _ _    => some (.box P)
+  | .indBoxScrut P _ _ _  => some (.box P)
+  | .outNuScrut P _       => some (.nuBox P)
+  | .indIBoxScrut I D _ _ _ _ => some (.ibox I D)
   | .isectBaseCong        => some .isect
   | .isectFiberCong       => some .isect
   | .retCong              => none
@@ -585,10 +610,11 @@ private theorem evalFrame_closed_hole_typed (F : EvalFrame) {H : Heap} {u A : Te
   generalize hΓ : ([] : Ctx) = Γ at ht
   generalize htm : substHeap H (F.plug u) = tm at ht
   induction ht with
-  | subUsage _ _ ih | conv _ _ _ ih _ | cumul _ ih =>
+  | subUsage _ _ ih | subType _ _ _ ih _ =>
     exact ih hσ hΓ htm
   | app hu _ _ _ | letPair _ _ _ _ hu _ _ _ _ _ _ | absurd _ hu _ _ | unitElim _ hu _ _ _ _
-  | caseSum _ _ _ _ hu _ _ _ _ _ _ _ _ | indBox _ _ _ hu _ _ _ | isectBase hu _
+  | caseSum _ _ _ _ hu _ _ _ _ _ _ _ _ | indBox _ _ _ _ hu _ _ _ _ | outNu _ hu _ _
+  | indIBox _ _ _ _ _ _ hu _ _ _ _ _ | isectBase hu _
   | isectFiber hu _ | ret _ hu _ _ | bindComp _ _ _ hu _ _ _ _ _ =>
     subst hσ; subst hΓ
     cases F <;> simp only [EvalFrame.plug, substHeap, psubst] at htm <;> try cases htm
@@ -605,7 +631,7 @@ private theorem eqElim_closed_proof_typed {A₀ C r x y pf T : Term} {γ : Usage
   generalize hΓ : ([] : Ctx) = Γ at ht
   generalize htm : Term.eqElim A₀ C r x y pf = tm at ht
   induction ht with
-  | subUsage _ _ ih | conv _ _ _ ih _ | cumul _ ih => exact ih hσ hΓ htm
+  | subUsage _ _ ih | subType _ _ _ ih _ => exact ih hσ hΓ htm
   | eqElim _ _ _ _ _ hp =>
     subst hΓ; cases htm; exact ⟨_, _, _, hp⟩
   | _ => cases htm
@@ -660,22 +686,9 @@ theorem headHeapStep_simulates_steps {p : Grade} {H H' : Heap} {t t' A : Term} {
     simp only [substHeap, psubst]
     rw [psubst_subst0_comm]
     exact Steps.single Step.caseSumInr
-  | @indBoxBeta P M step v =>
-    have hshift1 : ∀ u, psubst (liftSub (heapSub H)) (rename (· + 1) u) =
-        rename (· + 1) (psubst (heapSub H) u) := by
-      intro u; rw [psubst_rename]; dsimp only [liftSub]; rw [← rename_psubst]
-    have hshiftM : psubst (liftSub (liftSub (heapSub H))) (rename (liftRen (· + 1)) M) =
-        rename (liftRen (· + 1)) (psubst (liftSub (heapSub H)) M) := by
-      rw [psubst_rename, rename_psubst]
-      apply psubst_ext; intro i
-      cases i with
-      | zero => rfl
-      | succ j =>
-        dsimp only [liftRen, liftSub]
-        rw [rename_rename, rename_rename]
-        rfl
-    simp only [substHeap, psubst, psubst_liftAllPoly, liftSub, hshift1, hshiftM]
-    exact Steps.single Step.indBoxBeta
+  | indBoxBeta => exact Steps.single (Step.psubst Step.indBoxBeta (heapSub H))
+  | outNuBeta => exact Steps.single (Step.psubst Step.outNuBeta (heapSub H))
+  | indIBoxBeta => exact Steps.single (Step.psubst Step.indIBoxBeta (heapSub H))
   | isectBaseBeta =>
     simp only [substHeap, psubst]
     exact Steps.single Step.isectBaseBeta
@@ -725,10 +738,19 @@ theorem heapStepAt_simulates_steps {p : Grade} {cfg cfg' : HeapConfig} {A : Term
       rw [psubst_shift1_eq hσ C, psubst_shift0_eq hσ A, psubst_shift0_eq hσ B,
         psubst_shift1_eq hσ l, psubst_shift1_eq hσ b]
       exact Steps.caseSumScrut ih'
-    | indBoxScrut P M step =>
+    | indBoxScrut P Pa M step =>
       simp only [EvalFrame.shift, EvalFrame.plug, substHeap, psubst]
-      rw [psubst_shift1_eq hσ M, psubst_shift0_eq hσ step]
+      rw [psubst_shift0_eq hσ Pa, psubst_shift1_eq hσ M, psubst_shift0_eq hσ step]
       exact Steps.indBoxScrut ih'
+    | outNuScrut P Pa =>
+      simp only [EvalFrame.shift, EvalFrame.plug, substHeap, psubst]
+      rw [psubst_shift0_eq hσ Pa]
+      exact Steps.outNuScrut ih'
+    | indIBoxScrut I D Pa M step idx =>
+      simp only [EvalFrame.shift, EvalFrame.plug, substHeap, psubst]
+      rw [psubst_shift0_eq hσ Pa, psubst_shift2_eq hσ M, psubst_shift0_eq hσ step,
+        psubst_shift0_eq hσ idx]
+      exact Steps.indIBoxScrut ih'
     | isectBaseCong => exact steps_lift Step.isectBaseCong ih'
     | isectFiberCong => exact steps_lift Step.isectFiberCong ih'
     | retCong => exact Steps.retCong ih'
@@ -767,7 +789,7 @@ simulates directly on untyped erased `RTerm`s via `RSteps`. -/
 theorem heap_erasure_adequacy {cfg cfg' : HeapConfig} {A : Term}
     (ht : HasQType [] [] (substHeap cfg.heap cfg.term) A)
     (hsteps : HeapSteps cfg cfg') :
-    RSteps (erase (substHeap cfg.heap cfg.term)) (erase (substHeap cfg'.heap cfg'.term)) :=
+    RFullConv (erase (substHeap cfg.heap cfg.term)) (erase (substHeap cfg'.heap cfg'.term)) :=
   erase_simulation ht (heap_adequacy ht hsteps)
 
 /-! ## 4. Runtime Graded Usage (`HasUsage`), `WellTypedHeap`, `heap_preservation`, & `heap_no_zero_deref` -/
@@ -782,7 +804,8 @@ inductive HasUsage : Nat → Usage → Term → Prop where
   | zeroForm {n : Nat} {t : Term} :
       (match t with
        | .univ _ | .pi _ _ _ | .sigma _ _ _ | .eqTy _ _ _ | .refl _
-       | .empty | .unitTy | .star | .sumTy _ _ | .box _ | .isect _ _ | .comp _ => True
+       | .empty | .unitTy | .star | .sumTy _ _ | .box _ _ | .nuBox _ _ | .ibox _ _ _ _
+       | .isect _ _ | .comp _ => True
        | _ => False) →
       HasUsage n (zeroVec n) t
   | lam {n : Nat} {γ : Usage} {q : Grade} {A body : Term} :
@@ -831,14 +854,31 @@ inductive HasUsage : Nat → Usage → Term → Prop where
       HasUsage (n + 1) (r :: γ_br) leftBody →
       HasUsage (n + 1) (r :: γ_br) rightBody →
       HasUsage n (addVec (scaleVec r γ_s) γ_br) (.caseSum r C A B scrut leftBody rightBody)
-  | roll {n : Nat} {γ : Usage} {P : PolyDesc} {arg : Term} :
+  | roll {n : Nat} {γ : Usage} {P : PPolyDesc} {Pa arg : Term} :
       HasUsage n γ arg →
-      HasUsage n γ (.roll P arg)
-  | indBox {n : Nat} {γ_s γ_n : Usage} {P : PolyDesc} {M step scrut : Term} :
+      HasUsage n γ (.roll P Pa arg)
+  | indBox {n : Nat} {γ_s γ_n : Usage} {P : PPolyDesc} {Pa M step scrut : Term} :
       γ_s.length = n →
       HasUsage n (scaleVec .omega γ_s) step →
       HasUsage n γ_n scrut →
-      HasUsage n (addVec (scaleVec .omega γ_s) γ_n) (.indBox P M step scrut)
+      HasUsage n (addVec (scaleVec .omega γ_s) γ_n) (.indBox P Pa M step scrut)
+  | unfoldNu {n : Nat} {γ_c γ_s : Usage} {P : PPolyDesc} {Pa S coalg seed : Term} :
+      γ_c.length = n →
+      HasUsage n (scaleVec .omega γ_c) coalg →
+      HasUsage n γ_s seed →
+      HasUsage n (addVec (scaleVec .omega γ_c) γ_s) (.unfoldNu P Pa S coalg seed)
+  | outNu {n : Nat} {γ : Usage} {P : PPolyDesc} {Pa t : Term} :
+      HasUsage n γ t →
+      HasUsage n γ (.outNu P Pa t)
+  | iroll {n : Nat} {γ : Usage} {I : PPolyDesc} {D : IPolyDesc} {Pa idx arg : Term} :
+      HasUsage n γ arg →
+      HasUsage n γ (.iroll I D Pa idx arg)
+  | indIBox {n : Nat} {γ_s γ_n : Usage} {I : PPolyDesc} {D : IPolyDesc}
+      {Pa M step idx scrut : Term} :
+      γ_s.length = n →
+      HasUsage n (scaleVec .omega γ_s) step →
+      HasUsage n γ_n scrut →
+      HasUsage n (addVec (scaleVec .omega γ_s) γ_n) (.indIBox I D Pa M step idx scrut)
   | isectIntro {n : Nat} {γ : Usage} {A B w p : Term} :
       HasUsage n γ w →
       HasUsage n γ p →
@@ -878,13 +918,13 @@ theorem hasUsage_length {n : Nat} {γ : Usage} {t : Term} (h : HasUsage n γ t) 
   | letPair _ _ _ ihs ihb =>
       simp only [List.length_cons, Nat.succ.injEq] at ihb
       exact (addVec_length (by simp [ihs, ihb])).trans (by simp [ihs])
-  | eqElim _ ih | absurd _ ih | inl _ ih | inr _ ih | roll _ ih
+  | eqElim _ ih | absurd _ ih | inl _ ih | inr _ ih | roll _ ih | outNu _ ih | iroll _ ih
   | isectBase _ ih | isectFiber _ ih | ret _ ih => exact ih
   | unitElim _ _ ihu ihb => exact (addVec_length (ihu.trans ihb.symm)).trans ihu
   | caseSum _ _ _ _ ihs ihl _ =>
       simp only [List.length_cons, Nat.succ.injEq] at ihl
       exact (addVec_length (by simp [ihs, ihl])).trans (by simp [ihs])
-  | indBox hlen_s _ _ _ ihn =>
+  | indBox hlen_s _ _ _ ihn | unfoldNu hlen_s _ _ _ ihn | indIBox hlen_s _ _ _ ihn =>
       exact (addVec_length (by simp [hlen_s, ihn])).trans (by simp [hlen_s])
   | isectIntro _ _ ihw _ => exact ihw
   | bindComp _ _ _ ihm ihk =>
@@ -901,8 +941,8 @@ theorem hasQType_to_usage {Γ : Ctx} {γ : Usage} {t A : Term}
   induction ht with
   | var hlk _ _ => subst hm; exact HasUsage.var (lookupCtx_some_lt hlk)
   | univ _ | pi _ _ | sigma _ _ | eqTy _ _ _ | refl _ _ | emptyTy | unitTy | star
-  | sumTy _ _ | box | isect _ _ | compTy _ => exact HasUsage.zeroForm trivial
-  | cumul _ ih => exact ih hm
+  | sumTy _ _ | box _ _ | nuBox _ _ | ibox _ _ _ _ _ | isect _ _ | compTy _ =>
+    exact HasUsage.zeroForm trivial
   | lam _ _ _ _ _ ihb =>
       subst hm
       have ihb' := ihb rfl
@@ -956,8 +996,20 @@ theorem hasQType_to_usage {Γ : Ctx} {γ : Usage} {t A : Term}
       have ihr' := ihr rfl
       simp only [Mode.toGrade, Grade.one_mul] at ihl' ihr' ⊢
       exact HasUsage.caseSum hr (ihs rfl) ihl' ihr'
-  | roll _ iha => subst hm; exact HasUsage.roll (iha rfl)
-  | indBox hlen_s _ _ _ _ ihst ihs =>
+  | roll _ _ _ iha => subst hm; exact HasUsage.roll (iha rfl)
+  | outNu _ _ _ iht => subst hm; exact HasUsage.outNu (iht rfl)
+  | iroll _ _ _ _ _ _ iha => subst hm; exact HasUsage.iroll (iha rfl)
+  | unfoldNu hlen _ _ _ _ _ _ ihc ihs =>
+      subst hm
+      have ihc' := ihc rfl
+      simp only [Mode.toGrade, Grade.one_mul] at ihc' ⊢
+      exact HasUsage.unfoldNu hlen ihc' (ihs rfl)
+  | indIBox hlen_s _ _ _ _ _ _ _ _ ihst _ ihs =>
+      subst hm
+      have ihst' := ihst rfl
+      simp only [Mode.toGrade, Grade.one_mul] at ihst' ⊢
+      exact HasUsage.indIBox hlen_s ihst' (ihs rfl)
+  | indBox hlen_s _ _ _ _ _ _ ihst ihs =>
       subst hm
       have ihst' := ihst rfl
       simp only [Mode.toGrade, Grade.one_mul] at ihst' ⊢
@@ -977,7 +1029,7 @@ theorem hasQType_to_usage {Γ : Ctx} {γ : Usage} {t A : Term}
       simp only [Mode.toGrade, Grade.one_mul] at ihb' ⊢
       exact HasUsage.fixComp hlen ihb'
   | subUsage _ hsub ih => exact HasUsage.subUsage (ih rfl) hsub
-  | conv _ _ _ iht _ => exact iht hm
+  | subType _ _ _ iht _ => exact iht hm
 
 /-! ### Binder-Lifted Weakening on `HasUsage` -/
 
@@ -1152,7 +1204,7 @@ theorem hasUsage_liftRen_add {m : Nat} {γ : Usage} {t : Term}
     rw [show (d + 1) + (k + n) = (d + (k + n)) + 1 by omega] at hl' hr'
     rw [hvec]
     exact HasUsage.caseSum hr (ihs d n α₁ α₂ k rfl rfl hα₁) hl' hr'
-  | @indBox _ _ _ _ _ _ _ hlen_s _ hs ihst ihs =>
+  | @indBox _ _ _ _ _ _ _ _ hlen_s _ hs ihst ihs =>
     intro d n γ₁ γ₂ k hm hγ hlen₁; subst hm
     obtain ⟨σ₁, σ₂, ν₁, ν₂, rfl, rfl, hσ₁, hν₁, hσ₂, _, hvec⟩ :=
       split_scale_addVec (k := k) hlen_s (hasUsage_length hs) hγ hlen₁
@@ -1163,6 +1215,28 @@ theorem hasUsage_liftRen_add {m : Nat} {γ : Usage} {t : Term}
       rw [scaleVec_append, scaleVec_append, scaleVec_zeroVec]] at hst'
     rw [hvec]
     exact HasUsage.indBox (by simp [hσ₁, hσ₂]) hst' (ihs d n ν₁ ν₂ k rfl rfl hν₁)
+  | @unfoldNu _ _ _ _ _ _ _ _ hlen_s _ hs ihst ihs =>
+    intro d n γ₁ γ₂ k hm hγ hlen₁; subst hm
+    obtain ⟨σ₁, σ₂, ν₁, ν₂, rfl, rfl, hσ₁, hν₁, hσ₂, _, hvec⟩ :=
+      split_scale_addVec (k := k) hlen_s (hasUsage_length hs) hγ hlen₁
+    have hst' := ihst d n (scaleVec .omega σ₁) (scaleVec .omega σ₂) k rfl
+      (scaleVec_append .omega σ₁ σ₂) (by simp [hσ₁])
+    rw [show scaleVec .omega σ₁ ++ zeroVec k ++ scaleVec .omega σ₂ =
+        scaleVec .omega (σ₁ ++ zeroVec k ++ σ₂) by
+      rw [scaleVec_append, scaleVec_append, scaleVec_zeroVec]] at hst'
+    rw [hvec]
+    exact HasUsage.unfoldNu (by simp [hσ₁, hσ₂]) hst' (ihs d n ν₁ ν₂ k rfl rfl hν₁)
+  | @indIBox _ _ _ _ _ _ _ _ _ _ hlen_s _ hs ihst ihs =>
+    intro d n γ₁ γ₂ k hm hγ hlen₁; subst hm
+    obtain ⟨σ₁, σ₂, ν₁, ν₂, rfl, rfl, hσ₁, hν₁, hσ₂, _, hvec⟩ :=
+      split_scale_addVec (k := k) hlen_s (hasUsage_length hs) hγ hlen₁
+    have hst' := ihst d n (scaleVec .omega σ₁) (scaleVec .omega σ₂) k rfl
+      (scaleVec_append .omega σ₁ σ₂) (by simp [hσ₁])
+    rw [show scaleVec .omega σ₁ ++ zeroVec k ++ scaleVec .omega σ₂ =
+        scaleVec .omega (σ₁ ++ zeroVec k ++ σ₂) by
+      rw [scaleVec_append, scaleVec_append, scaleVec_zeroVec]] at hst'
+    rw [hvec]
+    exact HasUsage.indIBox (by simp [hσ₁, hσ₂]) hst' (ihs d n ν₁ ν₂ k rfl rfl hν₁)
   | @bindComp _ _ _ q _ _ hq hm_u hk_u ihm ihk =>
     intro d n γ₁ γ₂ k hm hγ hlen₁; subst hm
     obtain ⟨α₁, α₂, β₁, β₂, rfl, rfl, hα₁, hβ₁, _, _, hvec⟩ :=
@@ -1196,7 +1270,7 @@ theorem hasUsage_liftRen_add {m : Nat} {γ : Usage} {t : Term}
     intro d n γ₁ γ₂ k hm hγ hlen₁
     exact HasUsage.isectIntro (ihw d n γ₁ γ₂ k hm hγ hlen₁) (ihp d n γ₁ γ₂ k hm hγ hlen₁)
   | appZero _ ih | pairZero _ ih | eqElim _ ih | absurd _ ih | inl _ ih | inr _ ih
-  | roll _ ih | isectBase _ ih | isectFiber _ ih | ret _ ih =>
+  | roll _ ih | outNu _ ih | iroll _ ih | isectBase _ ih | isectFiber _ ih | ret _ ih =>
     intro d n γ₁ γ₂ k hm hγ hlen₁
     constructor!; exact ih d n γ₁ γ₂ k hm hγ hlen₁
 
@@ -1221,17 +1295,23 @@ theorem hasUsage_weaken_lift2 {n : Nat} {q₀ q₁ : Grade} {γ : Usage} {t : Te
   have hadd : 2 + (k + n) = (k + n) + 2 := by omega
   rw [hadd] at h; exact h
 
-theorem liftAllPoly_usage (Q : PolyDesc) (X M : Term) {n : Nat} {γ_f γ_v : Usage} {f v : Term}
+theorem liftAllPoly_usage (Q : PPolyDesc) (Pa X M : Term) {n : Nat} {γ_f γ_v : Usage} {f v : Term}
     (hlen_f : γ_f.length = n)
     (hf : HasUsage n (scaleVec .omega γ_f) f)
     (hv : HasUsage n γ_v v) :
-    HasUsage n (addVec (scaleVec .omega γ_f) γ_v) (liftAllPoly Q X M f v) := by
-  induction Q generalizing n γ_f γ_v X M f v with
+    HasUsage n (addVec (scaleVec .omega γ_f) γ_v) (liftAllPoly Q Pa X M f v) := by
+  induction Q generalizing n γ_f γ_v Pa X M f v with
   | void =>
     dsimp only [liftAllPoly]
     have hz : SubUsage (zeroVec γ_v.length) (scaleVec .omega γ_f) := by
       rw [hasUsage_length hv, ← hlen_f]; exact zeroVec_subUsage_omega_scale γ_f
     exact HasUsage.subUsage hv (subUsage_addVec_of_zero_sub hz)
+  | param =>
+    dsimp only [liftAllPoly]
+    have hz : SubUsage (zeroVec γ_v.length) (scaleVec .omega γ_f) := by
+      rw [hasUsage_length hv, ← hlen_f]; exact zeroVec_subUsage_omega_scale γ_f
+    exact HasUsage.subUsage (HasUsage.isectIntro hv (HasUsage.pairZero hv))
+      (subUsage_addVec_of_zero_sub hz)
   | unit =>
     dsimp only [liftAllPoly]
     have hz : SubUsage (zeroVec γ_v.length) (scaleVec .omega γ_f) := by
@@ -1258,8 +1338,8 @@ theorem liftAllPoly_usage (Q : PolyDesc) (X M : Term) {n : Nat} {γ_f γ_v : Usa
         .one :: scaleVec .omega γ_f := by
       simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
       congr 1; rw [← hlen_f, ← scaleVec_length .omega γ_f]; exact addVec_zero
-    have hl1 := ih₁ (rename (· + 1) X) (rename (liftRen (· + 1)) M) (by simp [hlen_f]) hf1 hv0
-    have hr1 := ih₂ (rename (· + 1) X) (rename (liftRen (· + 1)) M) (by simp [hlen_f]) hf1 hv0
+    have hl1 := ih₁ (rename (· + 1) Pa) (rename (· + 1) X) (rename (liftRen (· + 1)) M) (by simp [hlen_f]) hf1 hv0
+    have hr1 := ih₂ (rename (· + 1) Pa) (rename (· + 1) X) (rename (liftRen (· + 1)) M) (by simp [hlen_f]) hf1 hv0
     rw [hvec1] at hl1 hr1
     rw [addVec_comm (by simp [hasUsage_length hv, hlen_f]), ← scaleVec_one γ_v]
     exact HasUsage.caseSum (by decide : Grade.one ≠ .zero) hv
@@ -1276,8 +1356,8 @@ theorem liftAllPoly_usage (Q : PolyDesc) (X M : Term) {n : Nat} {γ_f γ_v : Usa
       simpa [unitVec] using HasUsage.var (n := n + 2) (i := 1) (by omega)
     have hv0 : HasUsage (n + 2) (.one :: .zero :: zeroVec n) (.var 0) := by
       simpa [unitVec, zeroVec] using HasUsage.var (n := n + 2) (i := 0) (by omega)
-    have hl1 := ih₁ (rename (· + 2) X) (rename (liftRen (· + 2)) M) (by simp [hlen_f]) hf2 hv1
-    have hl2 := ih₂ (rename (· + 2) X) (rename (liftRen (· + 2)) M) (by simp [hlen_f]) hf2 hv0
+    have hl1 := ih₁ (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) M) (by simp [hlen_f]) hf2 hv1
+    have hl2 := ih₂ (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) M) (by simp [hlen_f]) hf2 hv0
     have hm1 : addVec (scaleVec .omega (.zero :: .zero :: γ_f)) (.zero :: .one :: zeroVec n) =
         .zero :: .one :: scaleVec .omega γ_f := by
       simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
@@ -1298,6 +1378,206 @@ theorem liftAllPoly_usage (Q : PolyDesc) (X M : Term) {n : Nat} {γ_f γ_v : Usa
       simp [scaleVec, addVec, omega_addVec_idem]
     rw [hpvec]
     exact HasUsage.pairPos (by decide : Grade.one ≠ .zero) hl1 hl2
+
+theorem mapPoly_usage (Q : PPolyDesc) (Pa X Y : Term) {n : Nat} {γ_f γ_v : Usage} {f v : Term}
+    (hlen_f : γ_f.length = n)
+    (hf : HasUsage n (scaleVec .omega γ_f) f)
+    (hv : HasUsage n γ_v v) :
+    HasUsage n (addVec (scaleVec .omega γ_f) γ_v) (mapPoly Q Pa X Y f v) := by
+  induction Q generalizing n γ_f γ_v Pa X Y f v with
+  | void =>
+    dsimp only [mapPoly]
+    have hz : SubUsage (zeroVec γ_v.length) (scaleVec .omega γ_f) := by
+      rw [hasUsage_length hv, ← hlen_f]; exact zeroVec_subUsage_omega_scale γ_f
+    exact HasUsage.subUsage hv (subUsage_addVec_of_zero_sub hz)
+  | unit | param =>
+    dsimp only [mapPoly]
+    have hz : SubUsage (zeroVec γ_v.length) (scaleVec .omega γ_f) := by
+      rw [hasUsage_length hv, ← hlen_f]; exact zeroVec_subUsage_omega_scale γ_f
+    exact HasUsage.subUsage hv (subUsage_addVec_of_zero_sub hz)
+  | recVar =>
+    dsimp only [mapPoly]
+    have ha := HasUsage.appPos (by decide : Grade.one ≠ .zero) hf hv
+    simpa [scaleVec_one] using ha
+  | sum Q₁ Q₂ ih₁ ih₂ =>
+    dsimp only [mapPoly]
+    have hf1 : HasUsage (n + 1) (scaleVec .omega (.zero :: γ_f)) (rename (· + 1) f) := by
+      have hw := hasUsage_weaken_prefix 1 hf
+      have hadd : 1 + n = n + 1 := by omega
+      rw [hadd] at hw
+      simpa [zeroVec, scaleVec] using hw
+    have hv0 : HasUsage (n + 1) (.one :: zeroVec n) (.var 0) := by
+      simpa [unitVec] using HasUsage.var (n := n + 1) (i := 0) (by omega)
+    have hvec1 : addVec (scaleVec .omega (.zero :: γ_f)) (.one :: zeroVec n) =
+        .one :: scaleVec .omega γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 1; rw [← hlen_f, ← scaleVec_length .omega γ_f]; exact addVec_zero
+    have hl1 := ih₁ (rename (· + 1) Pa) (rename (· + 1) X) (rename (· + 1) Y) (by simp [hlen_f]) hf1 hv0
+    have hr1 := ih₂ (rename (· + 1) Pa) (rename (· + 1) X) (rename (· + 1) Y) (by simp [hlen_f]) hf1 hv0
+    rw [hvec1] at hl1 hr1
+    rw [addVec_comm (by simp [hasUsage_length hv, hlen_f]), ← scaleVec_one γ_v]
+    exact HasUsage.caseSum (by decide : Grade.one ≠ .zero) hv
+      (HasUsage.inl hl1)
+      (HasUsage.inr hr1)
+  | prod Q₁ Q₂ ih₁ ih₂ =>
+    dsimp only [mapPoly]
+    have hf2 : HasUsage (n + 2) (scaleVec .omega (.zero :: .zero :: γ_f)) (rename (· + 2) f) := by
+      have hw := hasUsage_weaken_prefix 2 hf
+      have hadd : 2 + n = n + 2 := by omega
+      rw [hadd] at hw
+      simpa [zeroVec, scaleVec] using hw
+    have hv1 : HasUsage (n + 2) (.zero :: .one :: zeroVec n) (.var 1) := by
+      simpa [unitVec] using HasUsage.var (n := n + 2) (i := 1) (by omega)
+    have hv0 : HasUsage (n + 2) (.one :: .zero :: zeroVec n) (.var 0) := by
+      simpa [unitVec, zeroVec] using HasUsage.var (n := n + 2) (i := 0) (by omega)
+    have hl1 := ih₁ (rename (· + 2) Pa) (rename (· + 2) X) (rename (· + 2) Y) (by simp [hlen_f]) hf2 hv1
+    have hl2 := ih₂ (rename (· + 2) Pa) (rename (· + 2) X) (rename (· + 2) Y) (by simp [hlen_f]) hf2 hv0
+    have hm1 : addVec (scaleVec .omega (.zero :: .zero :: γ_f)) (.zero :: .one :: zeroVec n) =
+        .zero :: .one :: scaleVec .omega γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_f, ← scaleVec_length .omega γ_f]; exact addVec_zero
+    have hm2 : addVec (scaleVec .omega (.zero :: .zero :: γ_f)) (.one :: .zero :: zeroVec n) =
+        .one :: .zero :: scaleVec .omega γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_f, ← scaleVec_length .omega γ_f]; exact addVec_zero
+    rw [hm1] at hl1; rw [hm2] at hl2
+    rw [addVec_comm (by simp [hasUsage_length hv, hlen_f]), ← scaleVec_one γ_v]
+    refine HasUsage.letPair (by decide : Grade.one ≠ .zero) hv ?_
+    have hpvec : Grade.one :: Grade.mul .one .one :: scaleVec .omega γ_f =
+        addVec (scaleVec .one (.zero :: .one :: scaleVec .omega γ_f))
+          (.one :: .zero :: scaleVec .omega γ_f) := by
+      simp [scaleVec, addVec, omega_addVec_idem]
+    rw [hpvec]
+    exact HasUsage.pairPos (by decide : Grade.one ≠ .zero) hl1 hl2
+
+
+theorem liftAllIPoly_usage (I : PPolyDesc) (D_root D : IPolyDesc) (Pa : Term) (env : List Term) (M : Term)
+    {n : Nat} {γ_f γ_v : Usage} {f v : Term}
+    (hlen_f : γ_f.length = n)
+    (hf : HasUsage n (scaleVec .omega γ_f) f)
+    (hv : HasUsage n γ_v v) :
+    HasUsage n (addVec (scaleVec .omega γ_f) γ_v) (liftAllIPoly I D_root D Pa env M f v) := by
+  induction D generalizing n γ_f γ_v Pa env M f v with
+  | void =>
+    dsimp only [liftAllIPoly]
+    have hz : SubUsage (zeroVec γ_v.length) (scaleVec .omega γ_f) := by
+      rw [hasUsage_length hv, ← hlen_f]; exact zeroVec_subUsage_omega_scale γ_f
+    exact HasUsage.subUsage hv (subUsage_addVec_of_zero_sub hz)
+  | constBox Q | param =>
+    dsimp only [liftAllIPoly]
+    have hz : SubUsage (zeroVec γ_v.length) (scaleVec .omega γ_f) := by
+      rw [hasUsage_length hv, ← hlen_f]; exact zeroVec_subUsage_omega_scale γ_f
+    exact HasUsage.subUsage (HasUsage.isectIntro hv (HasUsage.pairZero hv))
+      (subUsage_addVec_of_zero_sub hz)
+  | unit =>
+    dsimp only [liftAllIPoly]
+    have hz : SubUsage (zeroVec γ_v.length) (scaleVec .omega γ_f) := by
+      rw [hasUsage_length hv, ← hlen_f]; exact zeroVec_subUsage_omega_scale γ_f
+    apply HasUsage.subUsage _ (subUsage_addVec_of_zero_sub hz)
+    have hadd0 : γ_v = addVec γ_v (zeroVec n) := by
+      rw [← hasUsage_length hv]; exact addVec_zero.symm
+    rw [hadd0]
+    exact HasUsage.unitElim hv (HasUsage.pairZero (HasUsage.zeroForm trivial))
+  | recVar idx =>
+    dsimp only [liftAllIPoly]
+    have ha := HasUsage.appPos (by decide : Grade.one ≠ .zero) (HasUsage.appZero (a := evalPolyValExpr env I idx) hf) hv
+    simpa [scaleVec_one] using ha
+  | existsIdx P_k D ih =>
+    dsimp only [liftAllIPoly]
+    have hf2 : HasUsage (n + 2) (scaleVec .omega (.zero :: .zero :: γ_f)) (rename (· + 2) f) := by
+      have hw := hasUsage_weaken_prefix 2 hf
+      have hadd : 2 + n = n + 2 := by omega
+      rw [hadd] at hw
+      simpa [zeroVec, scaleVec] using hw
+    have hv0 : HasUsage (n + 2) (.one :: .zero :: zeroVec n) (.var 0) := by
+      simpa [unitVec, zeroVec] using HasUsage.var (n := n + 2) (i := 0) (by omega)
+    have hm2 : addVec (scaleVec .omega (.zero :: .zero :: γ_f)) (.one :: .zero :: zeroVec n) =
+        .one :: .zero :: scaleVec .omega γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_f, ← scaleVec_length .omega γ_f]; exact addVec_zero
+    rw [addVec_comm (by simp [hasUsage_length hv, hlen_f]), ← scaleVec_one γ_v]
+    refine HasUsage.letPair (by decide : Grade.one ≠ .zero) hv ?_
+    apply HasUsage.pairZero
+    apply HasUsage.pairZero
+    apply HasUsage.pairZero
+    have hl := ih (rename (· + 2) Pa) (.var 1 :: shiftEnv 2 env) (rename (liftRen (liftRen (· + 2))) M) (by simp [hlen_f]) hf2 hv0
+    rw [hm2] at hl
+    exact hl
+  | guardEq lhs rhs D ih =>
+    dsimp only [liftAllIPoly]
+    have hf2 : HasUsage (n + 2) (scaleVec .omega (.zero :: .zero :: γ_f)) (rename (· + 2) f) := by
+      have hw := hasUsage_weaken_prefix 2 hf
+      have hadd : 2 + n = n + 2 := by omega
+      rw [hadd] at hw
+      simpa [zeroVec, scaleVec] using hw
+    have hv0 : HasUsage (n + 2) (.one :: .zero :: zeroVec n) (.var 0) := by
+      simpa [unitVec, zeroVec] using HasUsage.var (n := n + 2) (i := 0) (by omega)
+    have hm2 : addVec (scaleVec .omega (.zero :: .zero :: γ_f)) (.one :: .zero :: zeroVec n) =
+        .one :: .zero :: scaleVec .omega γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_f, ← scaleVec_length .omega γ_f]; exact addVec_zero
+    rw [addVec_comm (by simp [hasUsage_length hv, hlen_f]), ← scaleVec_one γ_v]
+    refine HasUsage.letPair (by decide : Grade.one ≠ .zero) hv ?_
+    apply HasUsage.pairZero
+    apply HasUsage.pairZero
+    apply HasUsage.pairZero
+    have hl := ih (rename (· + 2) Pa) (shiftEnv 2 env) (rename (liftRen (liftRen (· + 2))) M) (by simp [hlen_f]) hf2 hv0
+    rw [hm2] at hl
+    exact hl
+  | sum D₁ D₂ ih₁ ih₂ =>
+    dsimp only [liftAllIPoly]
+    have hf1 : HasUsage (n + 1) (scaleVec .omega (.zero :: γ_f)) (rename (· + 1) f) := by
+      have hw := hasUsage_weaken_prefix 1 hf
+      have hadd : 1 + n = n + 1 := by omega
+      rw [hadd] at hw
+      simpa [zeroVec, scaleVec] using hw
+    have hv0 : HasUsage (n + 1) (.one :: zeroVec n) (.var 0) := by
+      simpa [unitVec] using HasUsage.var (n := n + 1) (i := 0) (by omega)
+    have hvec1 : addVec (scaleVec .omega (.zero :: γ_f)) (.one :: zeroVec n) =
+        .one :: scaleVec .omega γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 1; rw [← hlen_f, ← scaleVec_length .omega γ_f]; exact addVec_zero
+    have hl1 := ih₁ (rename (· + 1) Pa) (shiftEnv 1 env) (rename (liftRen (liftRen (· + 1))) M) (by simp [hlen_f]) hf1 hv0
+    have hr1 := ih₂ (rename (· + 1) Pa) (shiftEnv 1 env) (rename (liftRen (liftRen (· + 1))) M) (by simp [hlen_f]) hf1 hv0
+    rw [hvec1] at hl1 hr1
+    rw [addVec_comm (by simp [hasUsage_length hv, hlen_f]), ← scaleVec_one γ_v]
+    exact HasUsage.caseSum (by decide : Grade.one ≠ .zero) hv
+      (HasUsage.inl (HasUsage.pairZero (HasUsage.pairZero hl1)))
+      (HasUsage.inr (HasUsage.pairZero (HasUsage.pairZero hr1)))
+  | prod D₁ D₂ ih₁ ih₂ =>
+    dsimp only [liftAllIPoly]
+    have hf2 : HasUsage (n + 2) (scaleVec .omega (.zero :: .zero :: γ_f)) (rename (· + 2) f) := by
+      have hw := hasUsage_weaken_prefix 2 hf
+      have hadd : 2 + n = n + 2 := by omega
+      rw [hadd] at hw
+      simpa [zeroVec, scaleVec] using hw
+    have hv1 : HasUsage (n + 2) (.zero :: .one :: zeroVec n) (.var 1) := by
+      simpa [unitVec] using HasUsage.var (n := n + 2) (i := 1) (by omega)
+    have hv0 : HasUsage (n + 2) (.one :: .zero :: zeroVec n) (.var 0) := by
+      simpa [unitVec, zeroVec] using HasUsage.var (n := n + 2) (i := 0) (by omega)
+    have hl1 := ih₁ (rename (· + 2) Pa) (shiftEnv 2 env) (rename (liftRen (liftRen (· + 2))) M) (by simp [hlen_f]) hf2 hv1
+    have hl2 := ih₂ (rename (· + 2) Pa) (shiftEnv 2 env) (rename (liftRen (liftRen (· + 2))) M) (by simp [hlen_f]) hf2 hv0
+    have hm1 : addVec (scaleVec .omega (.zero :: .zero :: γ_f)) (.zero :: .one :: zeroVec n) =
+        .zero :: .one :: scaleVec .omega γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_f, ← scaleVec_length .omega γ_f]; exact addVec_zero
+    have hm2 : addVec (scaleVec .omega (.zero :: .zero :: γ_f)) (.one :: .zero :: zeroVec n) =
+        .one :: .zero :: scaleVec .omega γ_f := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_f, ← scaleVec_length .omega γ_f]; exact addVec_zero
+    rw [hm1] at hl1; rw [hm2] at hl2
+    rw [addVec_comm (by simp [hasUsage_length hv, hlen_f]), ← scaleVec_one γ_v]
+    refine HasUsage.letPair (by decide : Grade.one ≠ .zero) hv ?_
+    apply HasUsage.pairZero
+    apply HasUsage.pairZero
+    apply HasUsage.pairZero
+    have hpvec : Grade.one :: Grade.mul .one .one :: scaleVec .omega γ_f =
+        addVec (scaleVec .one (.zero :: .one :: scaleVec .omega γ_f))
+          (.one :: .zero :: scaleVec .omega γ_f) := by
+      simp [scaleVec, addVec, omega_addVec_idem]
+    rw [hpvec]
+    exact HasUsage.pairPos (by decide : Grade.one ≠ .zero) hl1 hl2
+
 
 /-! ### Syntax-Directed Inversion Lemmas for `HasUsage` -/
 
@@ -1321,8 +1601,14 @@ private def HasUsageRoot (n : Nat) (γ : Usage) : Term → Prop
   | .inr _ _ b => HasUsage n γ b
   | .caseSum r _ _ _ s l b => r ≠ .zero ∧ ∃ γ_s γ_br, γ = addVec (scaleVec r γ_s) γ_br ∧
       HasUsage n γ_s s ∧ HasUsage (n + 1) (r :: γ_br) l ∧ HasUsage (n + 1) (r :: γ_br) b
-  | .roll _ a => HasUsage n γ a
-  | .indBox _ _ step s => ∃ γ_s γ_n, γ_s.length = n ∧ γ = addVec (scaleVec .omega γ_s) γ_n ∧
+  | .roll _ _ a => HasUsage n γ a
+  | .indBox _ _ _ step s => ∃ γ_s γ_n, γ_s.length = n ∧ γ = addVec (scaleVec .omega γ_s) γ_n ∧
+      HasUsage n (scaleVec .omega γ_s) step ∧ HasUsage n γ_n s
+  | .unfoldNu _ _ _ c s => ∃ γ_c γ_s, γ_c.length = n ∧ γ = addVec (scaleVec .omega γ_c) γ_s ∧
+      HasUsage n (scaleVec .omega γ_c) c ∧ HasUsage n γ_s s
+  | .outNu _ _ t => HasUsage n γ t
+  | .iroll _ _ _ _ a => HasUsage n γ a
+  | .indIBox _ _ _ _ step _ s => ∃ γ_s γ_n, γ_s.length = n ∧ γ = addVec (scaleVec .omega γ_s) γ_n ∧
       HasUsage n (scaleVec .omega γ_s) step ∧ HasUsage n γ_n s
   | .isectIntro _ _ w p => HasUsage n γ w ∧ HasUsage n γ p
   | .isectBase m => HasUsage n γ m
@@ -1350,7 +1636,9 @@ private theorem hasUsage_root_inv {n : Nat} {γ : Usage} {t : Term} (h : HasUsag
   | @letPair _ _ _ _ _ _ _ _ hr hs hb => exact ⟨_, subUsage_refl _, hr, _, _, rfl, hs, hb⟩
   | @unitElim _ _ _ _ _ _ hu hb => exact ⟨_, subUsage_refl _, _, _, rfl, hu, hb⟩
   | @caseSum _ _ _ _ _ _ _ _ _ _ hr hs hl hb => exact ⟨_, subUsage_refl _, hr, _, _, rfl, hs, hl, hb⟩
-  | @indBox _ _ _ _ _ _ _ hlen hst hs => exact ⟨_, subUsage_refl _, _, _, hlen, rfl, hst, hs⟩
+  | @indBox _ _ _ _ _ _ _ _ hlen hst hs => exact ⟨_, subUsage_refl _, _, _, hlen, rfl, hst, hs⟩
+  | @unfoldNu _ _ _ _ _ _ _ _ hlen hst hs => exact ⟨_, subUsage_refl _, _, _, hlen, rfl, hst, hs⟩
+  | @indIBox _ _ _ _ _ _ _ _ _ _ hlen hst hs => exact ⟨_, subUsage_refl _, _, _, hlen, rfl, hst, hs⟩
   | @isectIntro _ _ _ _ _ _ hw hp => exact ⟨_, subUsage_refl _, hw, hp⟩
   | @bindComp _ _ _ _ _ _ hq hm hk => exact ⟨_, subUsage_refl _, hq, _, _, rfl, hm, hk⟩
   | @fixComp _ _ _ _ hlen hb => exact ⟨_, subUsage_refl _, _, hlen, rfl, hb⟩
@@ -1428,12 +1716,41 @@ theorem caseSum_usage_inv {n : Nat} {γ : Usage} {r : Grade} {C A B s l b : Term
   obtain ⟨_, hs, hr, γ_s, γ_br, rfl, h1, h2, h3⟩ := hasUsage_root_inv h
   exact ⟨hr, γ_s, γ_br, hs, h1, h2, h3⟩
 
-theorem roll_usage_inv {n : Nat} {γ : Usage} {P : PolyDesc} {v : Term}
-    (h : HasUsage n γ (.roll P v)) : HasUsage n γ v := by
+theorem roll_usage_inv {n : Nat} {γ : Usage} {P : PPolyDesc} {Pa v : Term}
+    (h : HasUsage n γ (.roll P Pa v)) : HasUsage n γ v := by
   obtain ⟨_, hs, hv⟩ := hasUsage_root_inv h; exact .subUsage hv hs
 
-theorem indBox_usage_inv {n : Nat} {γ : Usage} {P : PolyDesc} {M step scrut : Term}
-    (h : HasUsage n γ (.indBox P M step scrut)) :
+theorem outNu_usage_inv {n : Nat} {γ : Usage} {P : PPolyDesc} {Pa t : Term}
+    (h : HasUsage n γ (.outNu P Pa t)) : HasUsage n γ t := by
+  obtain ⟨_, hs, ht⟩ := hasUsage_root_inv h; exact .subUsage ht hs
+
+theorem iroll_usage_inv {n : Nat} {γ : Usage} {I : PPolyDesc} {D : IPolyDesc} {Pa idx v : Term}
+    (h : HasUsage n γ (.iroll I D Pa idx v)) : HasUsage n γ v := by
+  obtain ⟨_, hs, hv⟩ := hasUsage_root_inv h; exact .subUsage hv hs
+
+theorem unfoldNu_usage_inv {n : Nat} {γ : Usage} {P : PPolyDesc} {Pa S coalg seed : Term}
+    (h : HasUsage n γ (.unfoldNu P Pa S coalg seed)) :
+    ∃ γ_c γ_s,
+      γ_c.length = n ∧
+      SubUsage (addVec (scaleVec .omega γ_c) γ_s) γ ∧
+      HasUsage n (scaleVec .omega γ_c) coalg ∧
+      HasUsage n γ_s seed := by
+  obtain ⟨_, hs, γ_c, γ_s, hl, rfl, h1, h2⟩ := hasUsage_root_inv h
+  exact ⟨γ_c, γ_s, hl, hs, h1, h2⟩
+
+theorem indIBox_usage_inv {n : Nat} {γ : Usage} {I : PPolyDesc} {D : IPolyDesc}
+    {Pa M step idx scrut : Term}
+    (h : HasUsage n γ (.indIBox I D Pa M step idx scrut)) :
+    ∃ γ_s γ_n,
+      γ_s.length = n ∧
+      SubUsage (addVec (scaleVec .omega γ_s) γ_n) γ ∧
+      HasUsage n (scaleVec .omega γ_s) step ∧
+      HasUsage n γ_n scrut := by
+  obtain ⟨_, hs, γ_s, γ_n, hl, rfl, h1, h2⟩ := hasUsage_root_inv h
+  exact ⟨γ_s, γ_n, hl, hs, h1, h2⟩
+
+theorem indBox_usage_inv {n : Nat} {γ : Usage} {P : PPolyDesc} {Pa M step scrut : Term}
+    (h : HasUsage n γ (.indBox P Pa M step scrut)) :
     ∃ γ_s γ_n,
       γ_s.length = n ∧
       SubUsage (addVec (scaleVec .omega γ_s) γ_n) γ ∧
@@ -1690,10 +2007,16 @@ inductive FrameSideUsage : Nat → Usage → EvalFrame → Prop where
       HasUsage (n + 1) (r :: γ_br) l →
       HasUsage (n + 1) (r :: γ_br) b →
       FrameSideUsage n γ_br (.caseSumScrut r C A B l b)
-  | indBoxScrut {n : Nat} {γ_s : Usage} {P : PolyDesc} {M step : Term} :
+  | indBoxScrut {n : Nat} {γ_s : Usage} {P : PPolyDesc} {Pa M step : Term} :
       γ_s.length = n →
       HasUsage n (scaleVec .omega γ_s) step →
-      FrameSideUsage n (scaleVec .omega γ_s) (.indBoxScrut P M step)
+      FrameSideUsage n (scaleVec .omega γ_s) (.indBoxScrut P Pa M step)
+  | outNuScrut {n : Nat} {P : PPolyDesc} {Pa : Term} :
+      FrameSideUsage n (zeroVec n) (.outNuScrut P Pa)
+  | indIBoxScrut {n : Nat} {γ_s : Usage} {I : PPolyDesc} {D : IPolyDesc} {Pa M step idx : Term} :
+      γ_s.length = n →
+      HasUsage n (scaleVec .omega γ_s) step →
+      FrameSideUsage n (scaleVec .omega γ_s) (.indIBoxScrut I D Pa M step idx)
   | isectBaseCong {n : Nat} :
       FrameSideUsage n (zeroVec n) .isectBaseCong
   | isectFiberCong {n : Nat} :
@@ -1708,14 +2031,15 @@ inductive FrameSideUsage : Nat → Usage → EvalFrame → Prop where
 theorem frameSideUsage_length {n : Nat} {γ_F : Usage} {F : EvalFrame}
     (h : FrameSideUsage n γ_F F) : γ_F.length = n := by
   cases h with
-  | appFunZero | absurdScrut | isectBaseCong | isectFiberCong | retCong => exact zeroVec_length n
+  | appFunZero | absurdScrut | isectBaseCong | isectFiberCong | retCong | outNuScrut =>
+    exact zeroVec_length n
   | appFunPos _ ha => simp [hasUsage_length ha]
   | letPairScrut _ hb =>
       have := hasUsage_length hb; simp only [List.length_cons, Nat.succ.injEq] at this; exact this
   | unitElimScrut hb => exact hasUsage_length hb
   | caseSumScrut _ hl _ =>
       have := hasUsage_length hl; simp only [List.length_cons, Nat.succ.injEq] at this; exact this
-  | indBoxScrut hlen_s _ => simp [hlen_s]
+  | indBoxScrut hlen_s _ | indIBoxScrut hlen_s _ => simp [hlen_s]
   | bindLeft _ hk =>
       have := hasUsage_length hk; simp only [List.length_cons, Nat.succ.injEq] at this; exact this
 
@@ -1748,9 +2072,18 @@ theorem evalFrame_usage_inv {n : Nat} {γ : Usage} (F : EvalFrame) {u : Term}
   case caseSumScrut r C A B l b =>
     obtain ⟨hr, γ_s, γ_br, hs, hu, hl, hb⟩ := caseSum_usage_inv h
     exact ⟨hr, γ_s, γ_br, hu, .caseSumScrut hr hl hb, hs⟩
-  case indBoxScrut P M step =>
+  case indBoxScrut P Pa M step =>
     obtain ⟨γ_s, γ_n, hlen_s, hs, hst, hu⟩ := indBox_usage_inv h
     refine ⟨by decide, γ_n, scaleVec .omega γ_s, hu, .indBoxScrut hlen_s hst, ?_⟩
+    rw [scaleVec_one, addVec_comm (by simp [hasUsage_length hu, hlen_s])]
+    exact hs
+  case outNuScrut P Pa =>
+    have ht := outNu_usage_inv h
+    exact ⟨by decide, γ, zeroVec n, ht, .outNuScrut,
+      by rw [addVec_scaleOne_zero (hasUsage_length ht)]; exact subUsage_refl γ⟩
+  case indIBoxScrut I D Pa M step idx =>
+    obtain ⟨γ_s, γ_n, hlen_s, hs, hst, hu⟩ := indIBox_usage_inv h
+    refine ⟨by decide, γ_n, scaleVec .omega γ_s, hu, .indIBoxScrut hlen_s hst, ?_⟩
     rw [scaleVec_one, addVec_comm (by simp [hasUsage_length hu, hlen_s])]
     exact hs
   case isectBaseCong =>
@@ -1773,7 +2106,7 @@ theorem frameSideUsage_shift (k : Nat) {n : Nat} {γ_F : Usage} {F : EvalFrame}
     (h : FrameSideUsage n γ_F F) :
     FrameSideUsage (k + n) (zeroVec k ++ γ_F) (F.shift k) := by
   cases h with
-  | appFunZero | absurdScrut | isectBaseCong | isectFiberCong | retCong =>
+  | appFunZero | absurdScrut | isectBaseCong | isectFiberCong | retCong | outNuScrut =>
     rw [← zeroVec_append]; constructor
   | @appFunPos q γ_a _ hq ha =>
     rw [show zeroVec k ++ scaleVec q γ_a = scaleVec q (zeroVec k ++ γ_a) by
@@ -1783,18 +2116,23 @@ theorem frameSideUsage_shift (k : Nat) {n : Nat} {γ_F : Usage} {F : EvalFrame}
   | unitElimScrut hb => exact .unitElimScrut (hasUsage_weaken_prefix k hb)
   | caseSumScrut hr hl hb =>
     exact .caseSumScrut hr (hasUsage_weaken_lift1 k hl) (hasUsage_weaken_lift1 k hb)
-  | @indBoxScrut γ_s _ _ _ hlen_s hst =>
+  | @indBoxScrut γ_s _ _ _ _ hlen_s hst =>
     have hsc : zeroVec k ++ scaleVec .omega γ_s = scaleVec .omega (zeroVec k ++ γ_s) := by
       rw [scaleVec_append, scaleVec_zeroVec]
     rw [hsc]
     exact .indBoxScrut (by simp [hlen_s]) (hsc ▸ hasUsage_weaken_prefix k hst)
+  | @indIBoxScrut γ_s _ _ _ _ _ _ hlen_s hst =>
+    have hsc : zeroVec k ++ scaleVec .omega γ_s = scaleVec .omega (zeroVec k ++ γ_s) := by
+      rw [scaleVec_append, scaleVec_zeroVec]
+    rw [hsc]
+    exact .indIBoxScrut (by simp [hlen_s]) (hsc ▸ hasUsage_weaken_prefix k hst)
   | bindLeft hq hk => exact .bindLeft hq (hasUsage_weaken_lift1 k hk)
 
 theorem evalFrame_plug_usage {n : Nat} {γ_u γ_F : Usage} {F : EvalFrame} {u : Term}
     (hu : HasUsage n γ_u u) (hF : FrameSideUsage n γ_F F) :
     HasUsage n (addVec (scaleVec F.holeGrade γ_u) γ_F) (F.plug u) := by
   cases hF with
-  | appFunZero | absurdScrut | isectBaseCong | isectFiberCong | retCong =>
+  | appFunZero | absurdScrut | isectBaseCong | isectFiberCong | retCong | outNuScrut =>
     dsimp only [EvalFrame.holeGrade, EvalFrame.plug]
     rw [addVec_scaleOne_zero (hasUsage_length hu)]; constructor!; exact hu
   | appFunPos hq ha =>
@@ -1803,10 +2141,14 @@ theorem evalFrame_plug_usage {n : Nat} {γ_u γ_F : Usage} {F : EvalFrame} {u : 
   | unitElimScrut hb =>
     dsimp only [EvalFrame.holeGrade, EvalFrame.plug]; rw [scaleVec_one]; exact .unitElim hu hb
   | caseSumScrut hr hl hb => exact .caseSum hr hu hl hb
-  | @indBoxScrut γ_s _ _ _ hlen_s hst =>
+  | @indBoxScrut γ_s _ _ _ _ hlen_s hst =>
     dsimp only [EvalFrame.holeGrade, EvalFrame.plug]
     rw [scaleVec_one, addVec_comm (by simp [hasUsage_length hu, hlen_s])]
     exact .indBox hlen_s hst hu
+  | @indIBoxScrut γ_s _ _ _ _ _ _ hlen_s hst =>
+    dsimp only [EvalFrame.holeGrade, EvalFrame.plug]
+    rw [scaleVec_one, addVec_comm (by simp [hasUsage_length hu, hlen_s])]
+    exact .indIBox hlen_s hst hu
   | bindLeft hq hk => exact .bindComp hq hu hk
 
 /-! ### Step-Preservation of `HasUsage` + `WellTypedHeap` -/
@@ -1993,7 +2335,7 @@ theorem headHeapStep_usage_preservation {p : Grade} {H H' : Heap} {u u' : Term}
         rw [← addVec_assoc_any, ← scaleVec_mul p r γ_s, ← scaleVec_addVec_any]]
       exact wellTypedHeap_subUsage
         (addVec_mono (scaleVec_mono (Grade.subGrade_refl p) hs_case) (subUsage_refl _)) hheap
-  | @indBoxBeta P M step v =>
+  | @indBoxBeta P Pa Pb M step v =>
     obtain ⟨γ_s, γ_n, hlen_s, hs_ind, hst, hroll⟩ := indBox_usage_inv hu
     have hv := roll_usage_inv hroll
     have hst_wk : HasUsage (H.length + 1) (scaleVec .omega (.zero :: γ_s)) (rename (· + 1) step) := by
@@ -2003,16 +2345,67 @@ theorem headHeapStep_usage_preservation {p : Grade} {H H' : Heap} {u u' : Term}
       simpa [zeroVec, scaleVec] using hw
     have hv0 : HasUsage (H.length + 1) (.one :: zeroVec H.length) (.var 0) := by
       simpa [unitVec] using HasUsage.var (n := H.length + 1) (i := 0) (by omega)
-    have hib := HasUsage.indBox (P := P) (M := rename (liftRen (· + 1)) M)
+    have hib := HasUsage.indBox (P := P) (Pa := rename (· + 1) Pa) (M := rename (liftRen (· + 1)) M)
       (by simp [hlen_s]) hst_wk hv0
     have hib_vec : addVec (scaleVec .omega (.zero :: γ_s)) (.one :: zeroVec H.length) =
         .one :: scaleVec .omega γ_s := by
       simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
       congr 1; rw [← hlen_s, ← scaleVec_length .omega γ_s]; exact addVec_zero
     rw [hib_vec] at hib
-    have hrec := HasUsage.lam (A := .box P) hib
-    have hlift := liftAllPoly_usage P (.box P) M hlen_s hrec hv
+    have hrec := HasUsage.lam (A := .box P Pa) hib
+    have hlift := liftAllPoly_usage P Pa (.box P Pa) M hlen_s hrec hv
     have happ0 := HasUsage.appZero (a := v) hst
+    have happ1 := HasUsage.appPos (by decide : Grade.one ≠ .zero) happ0 hlift
+    rw [scaleVec_one, ← addVec_assoc_any, omega_addVec_idem] at happ1
+    refine ⟨γ_u, HasUsage.subUsage happ1 hs_ind, ?_⟩
+    simpa [Nat.sub_self, zeroVec] using hheap
+  | @outNuBeta P Pa Pb S coalg seed =>
+    obtain ⟨hun⟩ : Nonempty (HasUsage H.length γ_u (.unfoldNu P Pb S coalg seed)) :=
+      ⟨outNu_usage_inv hu⟩
+    obtain ⟨γ_c, γ_s, hlen_c, hs_unf, hc, hs⟩ := unfoldNu_usage_inv hun
+    have hc_wk : HasUsage (H.length + 1) (scaleVec .omega (.zero :: γ_c)) (rename (· + 1) coalg) := by
+      have hw := hasUsage_weaken_prefix 1 hc
+      have hadd : 1 + H.length = H.length + 1 := by omega
+      rw [hadd] at hw
+      simpa [zeroVec, scaleVec] using hw
+    have hv0 : HasUsage (H.length + 1) (.one :: zeroVec H.length) (.var 0) := by
+      simpa [unitVec] using HasUsage.var (n := H.length + 1) (i := 0) (by omega)
+    have hun1 := HasUsage.unfoldNu (P := P) (Pa := rename (· + 1) Pa) (S := rename (· + 1) S)
+      (by simp [hlen_c]) hc_wk hv0
+    have hun_vec : addVec (scaleVec .omega (.zero :: γ_c)) (.one :: zeroVec H.length) =
+        .one :: scaleVec .omega γ_c := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 1; rw [← hlen_c, ← scaleVec_length .omega γ_c]; exact addVec_zero
+    rw [hun_vec] at hun1
+    have hrec := HasUsage.lam (A := S) hun1
+    have hv' := HasUsage.appPos (by decide : Grade.one ≠ .zero) hc hs
+    have hmap := mapPoly_usage P Pa S (.nuBox P Pa) hlen_c hrec hv'
+    rw [scaleVec_one, ← addVec_assoc_any, omega_addVec_idem] at hmap
+    refine ⟨γ_u, HasUsage.subUsage hmap hs_unf, ?_⟩
+    simpa [Nat.sub_self, zeroVec] using hheap
+  | @indIBoxBeta I D Pa Pb M step idx idx' v =>
+    obtain ⟨γ_s, γ_n, hlen_s, hs_ind, hst, hroll⟩ := indIBox_usage_inv hu
+    have hv := iroll_usage_inv hroll
+    have hst_wk : HasUsage (H.length + 2) (scaleVec .omega (.zero :: .zero :: γ_s))
+        (rename (· + 2) step) := by
+      have hw := hasUsage_weaken_prefix 2 hst
+      have hadd : 2 + H.length = H.length + 2 := by omega
+      rw [hadd] at hw
+      simpa [zeroVec, scaleVec] using hw
+    have hv0 : HasUsage (H.length + 2) (.one :: .zero :: zeroVec H.length) (.var 0) := by
+      simpa [unitVec, zeroVec] using HasUsage.var (n := H.length + 2) (i := 0) (by omega)
+    have hib := HasUsage.indIBox (I := I) (D := D) (Pa := rename (· + 2) Pa)
+      (M := rename (liftRen (liftRen (· + 2))) M) (idx := .var 1)
+      (by simp [hlen_s]) hst_wk hv0
+    have hib_vec : addVec (scaleVec .omega (.zero :: .zero :: γ_s)) (.one :: .zero :: zeroVec H.length) =
+        .one :: .zero :: scaleVec .omega γ_s := by
+      simp only [scaleVec, addVec, Grade.mul_zero, Grade.zero_add]
+      congr 2; rw [← hlen_s, ← scaleVec_length .omega γ_s]; exact addVec_zero
+    rw [hib_vec] at hib
+    have hrec₁ := HasUsage.lam (A := .ibox I D (rename (· + 1) Pa) (.var 0)) hib
+    have hrec := HasUsage.lam (A := .box I .unitTy) hrec₁
+    have hlift := liftAllIPoly_usage I D D Pa [idx'] M hlen_s hrec hv
+    have happ0 := HasUsage.appZero (a := v) (HasUsage.appZero (a := idx') hst)
     have happ1 := HasUsage.appPos (by decide : Grade.one ≠ .zero) happ0 hlift
     rw [scaleVec_one, ← addVec_assoc_any, omega_addVec_idem] at happ1
     refine ⟨γ_u, HasUsage.subUsage happ1 hs_ind, ?_⟩
@@ -2253,7 +2646,7 @@ private theorem isValue_psubst (σ : Nat → Term) {t : Term} (hv : IsValue t) :
   induction t with
   | ret e ih => exact ih hv
   | var | app | letPair | eqElim | absurd | unitElim | caseSum
-  | indBox | isectBase | isectFiber | bindComp | fixComp => exact hv.elim
+  | indBox | outNu | indIBox | isectBase | isectFiber | bindComp | fixComp => exact hv.elim
   | _ => trivial
 
 private theorem canonicalForm_of_psubst {σ : Nat → Term} {h : TypeHeadTag} {u : Term}
@@ -2272,6 +2665,7 @@ private theorem canonicalForm_of_psubst {σ : Nat → Term} {h : TypeHeadTag} {u
     | (rcases hc with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> cases h <;>
         first | exact .inl ⟨_, _, _, rfl⟩ | exact .inr ⟨_, _, _, rfl⟩)
     | (rcases hc with ⟨_, h, _⟩; cases h <;> exact ⟨_, rfl, hv⟩)
+    | (rcases hc with ⟨_, _, _, h⟩; cases h <;> exact ⟨_, _, _, rfl⟩)
 
 private theorem heap_progress_frame {p : Grade} {H : Heap} (F : EvalFrame) {u A : Term}
     {γ_u γ_ctx : Usage}
@@ -2310,7 +2704,9 @@ private theorem heap_progress_frame {p : Grade} {H : Heap} (F : EvalFrame) {u A 
       rcases hcan _ rfl with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩
       · exact .inr ⟨_, _, _, .head .caseSumInl⟩
       · exact .inr ⟨_, _, _, .head .caseSumInr⟩
-    | indBoxScrut _ _ _ => obtain ⟨_, rfl⟩ := hcan _ rfl; exact .inr ⟨_, _, _, .head .indBoxBeta⟩
+    | indBoxScrut _ _ _ _ => obtain ⟨_, _, rfl⟩ := hcan _ rfl; exact .inr ⟨_, _, _, .head .indBoxBeta⟩
+    | outNuScrut _ _ => obtain ⟨_, _, _, _, rfl⟩ := hcan _ rfl; exact .inr ⟨_, _, _, .head .outNuBeta⟩
+    | indIBoxScrut _ _ _ _ _ _ => obtain ⟨_, _, _, rfl⟩ := hcan _ rfl; exact .inr ⟨_, _, _, .head .indIBoxBeta⟩
     | isectBaseCong => obtain ⟨_, _, _, _, rfl⟩ := hcan _ rfl; exact .inr ⟨_, _, _, .head .isectBaseBeta⟩
     | isectFiberCong => obtain ⟨_, _, _, _, rfl⟩ := hcan _ rfl; exact .inr ⟨_, _, _, .head .isectFiberBeta⟩
     | bindLeft _ _ => obtain ⟨_, rfl, _⟩ := hcan _ rfl; exact .inr ⟨_, _, _, .head .bindRet⟩
@@ -2344,8 +2740,12 @@ theorem heap_progress_at {p : Grade} {H : Heap} {t A : Term} {γ_u γ_ctx : Usag
     exact heap_progress_frame (.unitElimScrut C body) hp ht hu hctx hheap ihu
   | caseSum r C A₀ B₀ s l b _ _ _ ihs _ _ =>
     exact heap_progress_frame (.caseSumScrut r C A₀ B₀ l b) hp ht hu hctx hheap ihs
-  | indBox P M step s _ _ ihs =>
-    exact heap_progress_frame (.indBoxScrut P M step) hp ht hu hctx hheap ihs
+  | indBox P Pa M step s _ _ _ ihs =>
+    exact heap_progress_frame (.indBoxScrut P Pa M step) hp ht hu hctx hheap ihs
+  | outNu P Pa t _ iht =>
+    exact heap_progress_frame (.outNuScrut P Pa) hp ht hu hctx hheap iht
+  | indIBox I D Pa M step idx s _ _ _ _ ihs =>
+    exact heap_progress_frame (.indIBoxScrut I D Pa M step idx) hp ht hu hctx hheap ihs
   | isectBase m ihm =>
     exact heap_progress_frame .isectBaseCong hp ht hu hctx hheap ihm
   | isectFiber m ihm =>
@@ -2624,8 +3024,20 @@ theorem erase_unused_of_zero_usage {n : Nat} {γ : Usage} {t : Term}
     have hi_s' := Grade.mul_eq_zero_of_ne_zero hr hi_s
     simp only [erase, rFreeIn]
     rw [ihs i hi_s', ihl (i + 1) hi_br, ihr (i + 1) hi_br]; rfl
-  | roll _ iha => intro i hi; exact iha i hi
-  | @indBox _ γ_s γ_n _ _ _ _ hlen_s _ hs ihst ihs =>
+  | roll _ iha | outNu _ iha | iroll _ iha => intro i hi; exact iha i hi
+  | @indBox _ γ_s γ_n _ _ _ _ _ hlen_s _ hs ihst ihs =>
+    intro i hi
+    have hl : (scaleVec .omega γ_s).length = γ_n.length := by simp [hlen_s, hasUsage_length hs]
+    rw [lookupGrade_addVec _ _ hl i] at hi
+    obtain ⟨hi_st, hi_s⟩ := Grade.add_eq_zero_iff.mp hi
+    simp only [erase, rFreeIn]; rw [ihst i hi_st, ihs i hi_s]; rfl
+  | @unfoldNu _ γ_s γ_n _ _ _ _ _ hlen_s _ hs ihst ihs =>
+    intro i hi
+    have hl : (scaleVec .omega γ_s).length = γ_n.length := by simp [hlen_s, hasUsage_length hs]
+    rw [lookupGrade_addVec _ _ hl i] at hi
+    obtain ⟨hi_st, hi_s⟩ := Grade.add_eq_zero_iff.mp hi
+    simp only [erase, rFreeIn]; rw [ihst i hi_st, ihs i hi_s]; rfl
+  | @indIBox _ γ_s γ_n _ _ _ _ _ _ _ hlen_s _ hs ihst ihs =>
     intro i hi
     have hl : (scaleVec .omega γ_s).length = γ_n.length := by simp [hlen_s, hasUsage_length hs]
     rw [lookupGrade_addVec _ _ hl i] at hi
@@ -2760,7 +3172,8 @@ theorem headHeapStep_noninterference {p : Grade} {H₁ H₂ H₁' : Heap} {t t' 
   | letPairBeta => exact ⟨_, HeadHeapStep.letPairBeta, (heq.cons_same _).cons_same _⟩
   | appBeta | caseSumInl | caseSumInr | bindRet | fixUnfold =>
     exact ⟨_, by constructor, heq.cons_same _⟩
-  | eqElimBeta | unitElimBeta | indBoxBeta | isectBaseBeta | isectFiberBeta =>
+  | eqElimBeta | unitElimBeta | indBoxBeta | outNuBeta | indIBoxBeta | isectBaseBeta
+  | isectFiberBeta =>
     exact ⟨H₂, by constructor, heq⟩
 
 theorem heapStepAt_noninterference {p : Grade} {H₁ H₂ H₁' : Heap} {t t' : Term} {ev : HeapEvent}
@@ -2930,7 +3343,8 @@ theorem headHeapStep_zero_addr_invariant {p : Grade} {H H' : Heap} {u u' : Term}
     have hlt1 : addr < (c₁ :: H).length := by simp; omega
     exact ⟨(cellAtAddr_cons_lt c₂ (c₁ :: H) hlt1).trans ((cellAtAddr_cons_lt c₁ H hlt).trans hcell),
       fun h => nomatch h⟩
-  | eqElimBeta | unitElimBeta | indBoxBeta | isectBaseBeta | isectFiberBeta =>
+  | eqElimBeta | unitElimBeta | indBoxBeta | outNuBeta | indIBoxBeta | isectBaseBeta
+  | isectFiberBeta =>
     exact ⟨hcell, fun h => nomatch h⟩
 
 theorem heapStepAt_zero_addr_invariant {p : Grade} {cfg cfg' : HeapConfig}
@@ -3026,13 +3440,34 @@ def headStepOpt (p : Grade) (H : Heap) : Term → Option (HeapEvent × Heap × T
       some (.alloc 1, { val := a, grade := Grade.mul p r } :: H, l)
   | .caseSum r _ _ _ (.inr _ _ a) _ b =>
       some (.alloc 1, { val := a, grade := Grade.mul p r } :: H, b)
-  | .indBox P M step (.roll P' v) =>
+  | .indBox P Pa M step (.roll P' _ v) =>
       if P' = P then
         some (.silent, H,
           .app .one (.app .zero step v)
-            (liftAllPoly P (.box P) M
-              (.lam .one (.box P)
-                (.indBox P (rename (liftRen (· + 1)) M) (rename (· + 1) step) (.var 0))) v))
+            (liftAllPoly P Pa (.box P Pa) M
+              (.lam .one (.box P Pa)
+                (.indBox P (rename (· + 1) Pa) (rename (liftRen (· + 1)) M) (rename (· + 1) step)
+                  (.var 0))) v))
+      else none
+  | .outNu P Pa (.unfoldNu P' _ S coalg seed) =>
+      if P' = P then
+        some (.silent, H,
+          mapPoly P Pa S (.nuBox P Pa)
+            (.lam .one S (.unfoldNu P (rename (· + 1) Pa) (rename (· + 1) S) (rename (· + 1) coalg)
+              (.var 0)))
+            (.app .one coalg seed))
+      else none
+  | .indIBox I D Pa M step _ (.iroll I' D' _ idx' v) =>
+      if I' = I then
+        if D' = D then
+          some (.silent, H,
+            .app .one (.app .zero (.app .zero step idx') v)
+              (liftAllIPoly I D D Pa [idx'] M
+                (.lam .zero (.box I .unitTy)
+                  (.lam .one (.ibox I D (rename (· + 1) Pa) (.var 0))
+                    (.indIBox I D (rename (· + 2) Pa) (rename (liftRen (liftRen (· + 2))) M)
+                      (rename (· + 2) step) (.var 1) (.var 0)))) v))
+        else none
       else none
   | .isectBase (.isectIntro _ _ w _)  => some (.silent, H, w)
   | .isectFiber (.isectIntro _ _ _ u) => some (.silent, H, u)
@@ -3048,6 +3483,7 @@ theorem headStepOpt_sound {p : Grade} {H H' : Heap} {t t' : Term} {ev : HeapEven
   unfold headStepOpt at h
   split at h
   all_goals try (cases h; done)
+  all_goals try (split at h <;> try (cases h; done))
   all_goals try (split at h <;> try (cases h; done))
   all_goals try (split at h <;> try (cases h; done))
   all_goals
@@ -3091,8 +3527,12 @@ def heapStepOptAt (p : Grade) (H : Heap) (t : Term) : Option (HeapEvent × Heap 
           mapFrameStep (.unitElimScrut C body) H (heapStepOptAt (Grade.mul p .one) H u)
       | .caseSum r C A B s l b =>
           mapFrameStep (.caseSumScrut r C A B l b) H (heapStepOptAt (Grade.mul p r) H s)
-      | .indBox P M step s =>
-          mapFrameStep (.indBoxScrut P M step) H (heapStepOptAt (Grade.mul p .one) H s)
+      | .indBox P Pa M step s =>
+          mapFrameStep (.indBoxScrut P Pa M step) H (heapStepOptAt (Grade.mul p .one) H s)
+      | .outNu P Pa t =>
+          mapFrameStep (.outNuScrut P Pa) H (heapStepOptAt (Grade.mul p .one) H t)
+      | .indIBox I D Pa M step idx s =>
+          mapFrameStep (.indIBoxScrut I D Pa M step idx) H (heapStepOptAt (Grade.mul p .one) H s)
       | .isectBase m =>
           mapFrameStep .isectBaseCong H (heapStepOptAt (Grade.mul p .one) H m)
       | .isectFiber m =>
@@ -3123,7 +3563,9 @@ theorem heapStepOptAt_sound {p : Grade} {H H' : Heap} {t t' : Term} {ev : HeapEv
          | exact .cong (.absurdScrut _) (by solve_by_elim)
          | exact .cong (.unitElimScrut _ _) (by solve_by_elim)
          | exact .cong (.caseSumScrut _ _ _ _ _ _) (by solve_by_elim)
-         | exact .cong (.indBoxScrut _ _ _) (by solve_by_elim)
+         | exact .cong (.indBoxScrut _ _ _ _) (by solve_by_elim)
+         | exact .cong (.outNuScrut _ _) (by solve_by_elim)
+         | exact .cong (.indIBoxScrut _ _ _ _ _ _) (by solve_by_elim)
          | exact .cong .isectBaseCong (by solve_by_elim)
          | exact .cong .isectFiberCong (by solve_by_elim)
          | exact .cong .retCong (by solve_by_elim)
@@ -3218,63 +3660,63 @@ theorem proofLinearUnpack_heap_witness :
   refine ⟨htyped₀, hs₁, hs₂, HeapTrace.cons hs₁ (HeapTrace.cons hs₂ (HeapTrace.nil _)),
     rfl, rfl, rfl, by decide⟩
 
-/-! ### 6.2 Concrete Witness 2: Full `dupBox polyNat` Execution with `1 ↦ 0` & Untouched `0`-Proof -/
+/-! ### 6.2 Concrete Witness 2: Full `dupBox ppolyNat` Execution with `1 ↦ 0` & Untouched `0`-Proof -/
 
 /-- Closed catamorphic duplication benchmark binding a `0`-graded equality proof cell
 `refl (boxNatLit 1)` at physical address `0` and a `1`-graded linear input cell `boxNatLit 1` at
-physical address `1`, then running `dupBox polyNat` to WHNF on the graded heap. -/
+physical address `1`, then running `dupBox ppolyNat` to WHNF on the graded heap. -/
 def dupBoxWithProofTerm : Term :=
-  let EqOne   := Term.eqTy (.box polyNat) (boxNatLit 1) (boxNatLit 1)
-  let linBody := Term.app .one (.lam .one (.box polyNat) (.app .one (dupBox polyNat) (.var 0)))
+  let EqOne   := Term.eqTy (.box ppolyNat .unitTy) (boxNatLit 1) (boxNatLit 1)
+  let linBody := Term.app .one (.lam .one (.box ppolyNat .unitTy) (.app .one (dupBox ppolyNat) (.var 0)))
                    (boxNatLit 1)
   .app .zero (.lam .zero EqOne linBody) (.refl (boxNatLit 1))
 
 theorem dupBoxWithProof_typed :
-    HasQType [] [] dupBoxWithProofTerm (.sigma .one (.box polyNat) (.box polyNat)) := by
-  let EqOne   := Term.eqTy (.box polyNat) (boxNatLit 1) (boxNatLit 1)
-  let OutPair := Term.sigma .one (.box polyNat) (.box polyNat)
+    HasQType [] [] dupBoxWithProofTerm (.sigma .one (.box ppolyNat .unitTy) (.box ppolyNat .unitTy)) := by
+  let EqOne   := Term.eqTy (.box ppolyNat .unitTy) (boxNatLit 1) (boxNatLit 1)
+  let OutPair := Term.sigma .one (.box ppolyNat .unitTy) (.box ppolyNat .unitTy)
   have hOutWf : ∀ Δ, HasZeroType Δ OutPair (.univ 0) :=
-    fun _ => HasQTypeM.sigma HasQTypeM.box HasQTypeM.box
+    fun _ => HasQTypeM.sigma HasQTypeM.natTy_wf HasQTypeM.natTy_wf
   have hEqWf : HasZeroType [] EqOne (.univ 0) :=
-    HasQTypeM.eqTy HasQTypeM.box (HasQTypeM.natLit_typed 1) (HasQTypeM.natLit_typed 1)
-  have hdup_cl : scopedBelow 0 (dupBox polyNat) = true := rfl
-  have hdup_wk : HasQType [.box polyNat, EqOne] [.zero, .zero] (dupBox polyNat)
-      (.pi .one (.box polyNat) OutPair) := by
-    have hw := hasQTypeM_weaken_prefix [.box polyNat, EqOne] (linear_dup_box polyNat)
+    HasQTypeM.eqTy HasQTypeM.natTy_wf (HasQTypeM.natLit_typed 1) (HasQTypeM.natLit_typed 1)
+  have hdup_cl : scopedBelow 0 (dupBox ppolyNat) = true := rfl
+  have hdup_wk : HasQType [.box ppolyNat .unitTy, EqOne] [.zero, .zero] (dupBox ppolyNat)
+      (.pi .one (.box ppolyNat .unitTy) OutPair) := by
+    have hw := hasQTypeM_weaken_prefix [.box ppolyNat .unitTy, EqOne] (linear_dup_box ppolyNat)
     rw [rename_closed _ hdup_cl] at hw
     exact hw
-  have hv0 : HasQType [.box polyNat, EqOne] [.one, .zero] (.var 0) (.box polyNat) :=
-    HasQTypeM.var (σ := .one) (Γ := [.box polyNat, EqOne]) (i := 0) (A₀ := .box polyNat)
-      rfl HasQTypeM.box
-  have happ_in : HasQType [.box polyNat, EqOne] [.one, .zero]
-      (.app .one (dupBox polyNat) (.var 0)) OutPair := by
+  have hv0 : HasQType [.box ppolyNat .unitTy, EqOne] [.one, .zero] (.var 0) (.box ppolyNat .unitTy) :=
+    HasQTypeM.var (σ := .one) (Γ := [.box ppolyNat .unitTy, EqOne]) (i := 0) (A₀ := .box ppolyNat .unitTy)
+      rfl HasQTypeM.natTy_wf
+  have happ_in : HasQType [.box ppolyNat .unitTy, EqOne] [.one, .zero]
+      (.app .one (dupBox ppolyNat) (.var 0)) OutPair := by
     have ha := HasQTypeM.app hdup_wk hv0
     simpa [Mode.toGrade, Grade.one_mul, scaleVec_one, addVec, OutPair, subst0, psubst] using ha
   have hlam1 : HasQType [EqOne] [.zero]
-      (.lam .one (.box polyNat) (.app .one (dupBox polyNat) (.var 0)))
-      (.pi .one (.box polyNat) OutPair) :=
-    HasQTypeM.lam HasQTypeM.box (hOutWf _) happ_in
-  have h1_eq : HasQType [EqOne] [.zero] (boxNatLit 1) (.box polyNat) := HasQTypeM.natLit_typed 1
+      (.lam .one (.box ppolyNat .unitTy) (.app .one (dupBox ppolyNat) (.var 0)))
+      (.pi .one (.box ppolyNat .unitTy) OutPair) :=
+    HasQTypeM.lam HasQTypeM.natTy_wf (hOutWf _) happ_in
+  have h1_eq : HasQType [EqOne] [.zero] (boxNatLit 1) (.box ppolyNat .unitTy) := HasQTypeM.natLit_typed 1
   have happ1 : HasQType [EqOne] [.zero]
-      (.app .one (.lam .one (.box polyNat) (.app .one (dupBox polyNat) (.var 0))) (boxNatLit 1))
+      (.app .one (.lam .one (.box ppolyNat .unitTy) (.app .one (dupBox ppolyNat) (.var 0))) (boxNatLit 1))
       OutPair := by
     have ha := HasQTypeM.app hlam1 h1_eq
     simpa [Mode.toGrade, Grade.one_mul, scaleVec_one, addVec, OutPair, subst0, psubst] using ha
   have hlam0 : HasQType [] []
-      (.lam .zero EqOne (.app .one (.lam .one (.box polyNat) (.app .one (dupBox polyNat) (.var 0)))
+      (.lam .zero EqOne (.app .one (.lam .one (.box ppolyNat .unitTy) (.app .one (dupBox ppolyNat) (.var 0)))
         (boxNatLit 1)))
       (.pi .zero EqOne OutPair) :=
     HasQTypeM.lam hEqWf (hOutWf _) happ1
   have hrefl : HasZeroType [] (.refl (boxNatLit 1)) EqOne :=
-    HasQTypeM.refl HasQTypeM.box (HasQTypeM.natLit_typed 1)
+    HasQTypeM.refl HasQTypeM.natTy_wf (HasQTypeM.natLit_typed 1)
   have happ0 := HasQTypeM.app hlam0 hrefl
   simpa [dupBoxWithProofTerm, EqOne, Mode.toGrade, Grade.mul, zeroVec, scaleVec_zero, addVec,
     OutPair, subst0, psubst] using happ0
 
-/-- **Concrete Graded Heap Execution of `dupBox polyNat` (`dupBox_polyNat_heap_witness`)**:
+/-- **Concrete Graded Heap Execution of `dupBox ppolyNat` (`dupBox_polyNat_heap_witness`)**:
 Running `dupBoxWithProofTerm` on the graded heap machine (`60` steps of fuel, terminating at WHNF):
 1. Verifies a complete `HeapTrace ⟨[], dupBoxWithProofTerm⟩ evs cfg_end` preserving
-   `HeapConfigTyped _ (box polyNat ⊗^1 box polyNat)`,
+   `HeapConfigTyped _ (box ppolyNat ⊗^1 box ppolyNat)`,
 2. Physical address `0` (`0`-graded proof cell `refl (boxNatLit 1)`) stays untouched at grade
    `.zero` throughout execution (`cellAtAddr cfg_end.heap 0 = some { val := .refl (boxNatLit 1), grade := .zero }`)
    and is never dereferenced (`.deref 0 ∉ evs`),
@@ -3282,20 +3724,20 @@ Running `dupBoxWithProofTerm` on the graded heap machine (`60` steps of fuel, te
    (`evs.count (.deref 1) = 1`) and transitions `.one ↦ .zero`
    (`cellAtAddr cfg_end.heap 1 = some { val := boxNatLit 1, grade := .zero }`), and
 4. Unfolding the final heap into `cfg_end.term` yields the exact duplicated pair
-   `(.pair .one (.box polyNat) (.box polyNat) (boxNatLit 1) (boxNatLit 1))`. -/
+   `(.pair .one (.box ppolyNat .unitTy) (.box ppolyNat .unitTy) (boxNatLit 1) (boxNatLit 1))`. -/
 theorem dupBox_polyNat_heap_witness :
     let run := runHeapTrace 60 ⟨[], dupBoxWithProofTerm⟩
     let evs := run.1
     let cfg_end := run.2
-    HeapConfigTyped ⟨[], dupBoxWithProofTerm⟩ (.sigma .one (.box polyNat) (.box polyNat)) ∧
+    HeapConfigTyped ⟨[], dupBoxWithProofTerm⟩ (.sigma .one (.box ppolyNat .unitTy) (.box ppolyNat .unitTy)) ∧
     HeapTrace ⟨[], dupBoxWithProofTerm⟩ evs cfg_end ∧
-    HeapConfigTyped cfg_end (.sigma .one (.box polyNat) (.box polyNat)) ∧
+    HeapConfigTyped cfg_end (.sigma .one (.box ppolyNat .unitTy) (.box ppolyNat .unitTy)) ∧
     cellAtAddr cfg_end.heap 0 = some { val := .refl (boxNatLit 1), grade := .zero } ∧
     .deref 0 ∉ evs ∧
     evs.count (.deref 1) = 1 ∧
     cellAtAddr cfg_end.heap 1 = some { val := boxNatLit 1, grade := .zero } ∧
     substHeap cfg_end.heap cfg_end.term =
-      .pair .one (.box polyNat) (.box polyNat) (boxNatLit 1) (boxNatLit 1) := by
+      .pair .one (.box ppolyNat .unitTy) (.box ppolyNat .unitTy) (boxNatLit 1) (boxNatLit 1) := by
   intro run evs cfg_end
   have htyped₀ := initHeapConfig_typed dupBoxWithProof_typed
   have htr : HeapTrace ⟨[], dupBoxWithProofTerm⟩ evs cfg_end :=

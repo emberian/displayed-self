@@ -27,7 +27,6 @@ This module mechanizes:
 namespace DisplayedSelf.Core
 
 open DisplayedSelf.Core.Grades
-open DisplayedSelf.Functorial.Dilemma (PolyDesc)
 
 /-! ## Untyped Runtime Small-Step Semantics (`RStep`, `RSteps`) -/
 
@@ -46,14 +45,14 @@ inductive RStep : RTerm → RTerm → Prop where
   | caseSumScrut {s s' l b : RTerm} : RStep s s' → RStep (.rCaseSum s l b) (.rCaseSum s' l b)
   | caseSumInl {a l b : RTerm} : RStep (.rCaseSum (.rInl a) l b) (rSubst0 a l)
   | caseSumInr {a l b : RTerm} : RStep (.rCaseSum (.rInr a) l b) (rSubst0 a b)
-  | indBoxScrut {P : PolyDesc} {step s s' : RTerm} :
+  | indBoxScrut {P : PPolyDesc} {step s s' : RTerm} :
       RStep s s' → RStep (.rIndBox P step s) (.rIndBox P step s')
-  | indBoxBeta {P : PolyDesc} {step v : RTerm} :
+  | indBoxBeta {P : PPolyDesc} {step v : RTerm} :
       RStep (.rIndBox P step v)
         (.rApp step (rLiftAllPoly P (.rLam (.rIndBox P (rRename (· + 1) step) (.rVar 0))) v))
-  | outNuScrut {P : PolyDesc} {t t' : RTerm} :
+  | outNuScrut {P : PPolyDesc} {t t' : RTerm} :
       RStep t t' → RStep (.rOutNu P t) (.rOutNu P t')
-  | outNuBeta {P : PolyDesc} {coalg seed : RTerm} :
+  | outNuBeta {P : PPolyDesc} {coalg seed : RTerm} :
       RStep (.rOutNu P (.rUnfoldNu P coalg seed))
         (rMapPoly P (.rLam (.rUnfoldNu P (rRename (· + 1) coalg) (.rVar 0))) (.rApp coalg seed))
   | indIBoxScrut {D : IPolyDesc} {step s s' : RTerm} :
@@ -493,8 +492,8 @@ theorem erase_unused_of_zero_grade {Γ : Ctx} {γ : Usage} {t A : Term}
     simp only [erase, rFreeIn]
     rw [ihs rfl i (Grade.mul_eq_zero_of_ne_zero hr_nz hi_s),
       ihl rfl (i + 1) hi_br, ihr rfl (i + 1) hi_br]; rfl
-  | roll _ iha => subst hm; intro i hi; exact iha rfl i hi
-  | @indBox _ _ γ_s γ_n _ _ _ _ _ hlen_s _ _ hs _ ihst ihs =>
+  | roll _ _ _ iha => subst hm; intro i hi; exact iha rfl i hi
+  | @indBox _ _ γ_s γ_n _ _ _ _ _ _ _ hlen_s _ _ _ hs _ _ ihst ihs =>
     subst hm; intro i hi
     have hl_eq : (scaleVec (Grade.mul Mode.one.toGrade .omega) γ_s).length = γ_n.length := by
       simp [hlen_s, hasQTypeM_length hs]
@@ -502,7 +501,7 @@ theorem erase_unused_of_zero_grade {Γ : Ctx} {γ : Usage} {t A : Term}
     obtain ⟨hi_st, hi_s⟩ := Grade.add_eq_zero_iff.mp hi
     simp only [erase, rFreeIn]
     rw [ihst rfl i hi_st, ihs rfl i hi_s]; rfl
-  | @unfoldNu _ _ γ_c γ_s _ _ _ _ _ hlen_c _ _ hs _ ihc ihs =>
+  | @unfoldNu _ _ γ_c γ_s _ _ _ _ _ _ _ hlen_c _ _ _ hs _ _ ihc ihs =>
     subst hm; intro i hi
     have hl_eq : (scaleVec (Grade.mul Mode.one.toGrade .omega) γ_c).length = γ_s.length := by
       simp [hlen_c, hasQTypeM_length hs]
@@ -510,9 +509,9 @@ theorem erase_unused_of_zero_grade {Γ : Ctx} {γ : Usage} {t A : Term}
     obtain ⟨hi_c, hi_s⟩ := Grade.add_eq_zero_iff.mp hi
     simp only [erase, rFreeIn]
     rw [ihc rfl i hi_c, ihs rfl i hi_s]; rfl
-  | outNu _ iht => subst hm; intro i hi; exact iht rfl i hi
-  | iroll _ _ _ _ iha => subst hm; intro i hi; exact iha rfl i hi
-  | @indIBox _ _ γ_s γ_n _ _ _ _ _ _ _ hlen_s _ _ _ _ hs _ ihst _ ihs =>
+  | outNu _ _ _ iht => subst hm; intro i hi; exact iht rfl i hi
+  | iroll _ _ _ _ _ _ iha => subst hm; intro i hi; exact iha rfl i hi
+  | @indIBox _ _ γ_s γ_n _ _ _ _ _ _ _ _ _ hlen_s _ _ _ _ _ hs _ _ ihst _ ihs =>
     subst hm; intro i hi
     have hl_eq : (scaleVec (Grade.mul Mode.one.toGrade .omega) γ_s).length = γ_n.length := by
       simp [hlen_s, hasQTypeM_length hs]
@@ -588,13 +587,13 @@ theorem RSteps.caseSumScrut {s s' l b : RTerm} (h : RSteps s s') :
   | refl _ => exact RSteps.refl _
   | step hs _ ih => exact RSteps.step (RStep.caseSumScrut hs) ih
 
-theorem RSteps.indBoxScrut {P : PolyDesc} {step s s' : RTerm} (h : RSteps s s') :
+theorem RSteps.indBoxScrut {P : PPolyDesc} {step s s' : RTerm} (h : RSteps s s') :
     RSteps (.rIndBox P step s) (.rIndBox P step s') := by
   induction h with
   | refl _ => exact RSteps.refl _
   | step hs _ ih => exact RSteps.step (RStep.indBoxScrut hs) ih
 
-theorem RSteps.outNuScrut {P : PolyDesc} {t t' : RTerm} (h : RSteps t t') :
+theorem RSteps.outNuScrut {P : PPolyDesc} {t t' : RTerm} (h : RSteps t t') :
     RSteps (.rOutNu P t) (.rOutNu P t') := by
   induction h with
   | refl _ => exact RSteps.refl _
@@ -654,17 +653,17 @@ inductive RFullParRed : RTerm → RTerm → Prop where
       RFullParRed a a' → RFullParRed l l' → RFullParRed (.rCaseSum (.rInl a) l b) (rSubst0 a' l')
   | rCaseSumInr {a a' l b b' : RTerm} :
       RFullParRed a a' → RFullParRed b b' → RFullParRed (.rCaseSum (.rInr a) l b) (rSubst0 a' b')
-  | rIndBoxCong {P : PolyDesc} {step step' s s' : RTerm} :
+  | rIndBoxCong {P : PPolyDesc} {step step' s s' : RTerm} :
       RFullParRed step step' → RFullParRed s s' → RFullParRed (.rIndBox P step s) (.rIndBox P step' s')
-  | rIndBoxBeta {P : PolyDesc} {step step' v v' : RTerm} :
+  | rIndBoxBeta {P : PPolyDesc} {step step' v v' : RTerm} :
       RFullParRed step step' → RFullParRed v v' →
       RFullParRed (.rIndBox P step v)
         (.rApp step' (rLiftAllPoly P (.rLam (.rIndBox P (rRename (· + 1) step') (.rVar 0))) v'))
-  | rUnfoldNuCong {P : PolyDesc} {c c' s s' : RTerm} :
+  | rUnfoldNuCong {P : PPolyDesc} {c c' s s' : RTerm} :
       RFullParRed c c' → RFullParRed s s' → RFullParRed (.rUnfoldNu P c s) (.rUnfoldNu P c' s')
-  | rOutNuCong {P : PolyDesc} {t t' : RTerm} :
+  | rOutNuCong {P : PPolyDesc} {t t' : RTerm} :
       RFullParRed t t' → RFullParRed (.rOutNu P t) (.rOutNu P t')
-  | rOutNuBeta {P : PolyDesc} {c c' s s' : RTerm} :
+  | rOutNuBeta {P : PPolyDesc} {c c' s s' : RTerm} :
       RFullParRed c c' → RFullParRed s s' →
       RFullParRed (.rOutNu P (.rUnfoldNu P c s))
         (rMapPoly P (.rLam (.rUnfoldNu P (rRename (· + 1) c') (.rVar 0))) (.rApp c' s'))
@@ -806,11 +805,11 @@ theorem RFullParRed.rSubst2 {a a' b b' r r' : RTerm}
     RFullParRed (Core.rSubst2 a b r) (Core.rSubst2 a' b' r') :=
   RFullParRed.rPsubst (fun | 0 => hb | 1 => ha | i + 2 => .rVar i) hr
 
-theorem RFullParRed.rMapPoly (P : PolyDesc) {f f' v v' : RTerm}
+theorem RFullParRed.rMapPoly (P : PPolyDesc) {f f' v v' : RTerm}
     (hf : RFullParRed f f') (hv : RFullParRed v v') :
     RFullParRed (Core.rMapPoly P f v) (Core.rMapPoly P f' v') := by
   induction P generalizing f f' v v' with
-  | void | unit => exact hv
+  | void | unit | param => exact hv
   | recVar => exact .rAppCong hf hv
   | sum P₁ P₂ ih₁ ih₂ =>
     exact .rCaseSumCong hv
@@ -822,11 +821,11 @@ theorem RFullParRed.rMapPoly (P : PolyDesc) {f f' v v' : RTerm}
         (ih₁ (RFullParRed.rRename (· + 2) hf) (.rVar 1))
         (ih₂ (RFullParRed.rRename (· + 2) hf) (.rVar 0)))
 
-theorem RFullParRed.rLiftAllPoly (P : PolyDesc) {f f' v v' : RTerm}
+theorem RFullParRed.rLiftAllPoly (P : PPolyDesc) {f f' v v' : RTerm}
     (hf : RFullParRed f f') (hv : RFullParRed v v') :
     RFullParRed (Core.rLiftAllPoly P f v) (Core.rLiftAllPoly P f' v') := by
   induction P generalizing f f' v v' with
-  | void => exact hv
+  | void | param => exact hv
   | unit => exact .rLetUnitCong hv .rUnit
   | recVar => exact .rAppCong hf hv
   | sum P₁ P₂ ih₁ ih₂ =>
@@ -843,7 +842,7 @@ theorem RFullParRed.rLiftAllIPoly (D : IPolyDesc) {f f' v v' : RTerm}
     (hf : RFullParRed f f') (hv : RFullParRed v v') :
     RFullParRed (Core.rLiftAllIPoly D f v) (Core.rLiftAllIPoly D f' v') := by
   induction D generalizing f f' v v' with
-  | void | constBox _ => exact hv
+  | void | constBox _ | param => exact hv
   | unit => exact .rLetUnitCong hv .rUnit
   | recVar _ => exact .rAppCong hf hv
   | existsIdx _ D ih | guardEq _ _ D ih =>
@@ -1246,21 +1245,21 @@ theorem erase_step_simulation {Γ : Ctx} {γ : Usage} {t t' A : Term}
       simp only [erase]; rw [erase_subst0]; exact .par (.rCaseSumInl (.refl _) (.refl _))
     | caseSumInr =>
       simp only [erase]; rw [erase_subst0]; exact .par (.rCaseSumInr (.refl _) (.refl _))
-  | indBox _ _ _ _ _ _ ihs =>
+  | indBox _ _ _ _ _ _ _ _ ihs =>
     subst hm
     cases hstep with
     | indBoxScrut hss => exact RFullConv.map (fun h => .rIndBoxCong (.refl _) h) (ihs hss rfl)
     | indBoxBeta =>
       simp only [erase, erase_liftAllPoly, erase_rename]
       exact .par (.rIndBoxBeta (.refl _) (.refl _))
-  | outNu _ iht =>
+  | outNu _ _ _ iht =>
     subst hm
     cases hstep with
     | outNuScrut hts => exact RFullConv.map (fun h => .rOutNuCong h) (iht hts rfl)
     | outNuBeta =>
       simp only [erase, erase_mapPoly, erase_rename]
       exact .par (.rOutNuBeta (.refl _) (.refl _))
-  | indIBox _ _ _ _ _ _ _ _ _ ihs =>
+  | indIBox _ _ _ _ _ _ _ _ _ _ _ ihs =>
     subst hm
     cases hstep with
     | indIBoxScrut hss => exact RFullConv.map (fun h => .rIndIBoxCong (.refl _) h) (ihs hss rfl)

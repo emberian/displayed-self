@@ -14,7 +14,6 @@ This module proves context shifting and the general QTT weakening theorem (`hasQ
 namespace DisplayedSelf.Core
 
 open DisplayedSelf.Core.Grades
-open DisplayedSelf.Functorial.Dilemma (PolyDesc)
 
 /-! ## Context Shifting & Reusable Weakening Combinators -/
 
@@ -531,17 +530,18 @@ theorem hasQTypeM_weaken_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
     dsimp only [shiftAt, rename]
     simp only [shiftAt_liftRen, shiftAt_def]
     exact HasQTypeM.caseSum hr (ihZeroWk0 ihA) (ihZeroWk0 ihB) hC' hs' ihl' ihr'
-  | box =>
+  | box _ ihPa =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
-    rw [zeroVec_weaken_eq Γ₁ Γ₂ W hγ hlen₁]; exact HasQTypeM.box
-  | @roll _ _ _ P _ _ iha =>
-    intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁
-    have ha' := iha Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁
-    have hpoly : shiftAt Γ₁.length (interpPoly P (.box P)) = interpPoly P (.box P) := by
-      simp [shiftAt, rename_interpPoly, rename]
+    rw [zeroVec_weaken_eq Γ₁ Γ₂ W hγ hlen₁]; exact HasQTypeM.box (ihZeroWk0 ihPa)
+  | @roll _ _ _ P Pa _ _ _ _ ihPa iha =>
+    intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
+    have ha' := iha Γ₁ Γ₂ γ₁ γ₂ W rfl hγ hlen₁
+    have hpoly : shiftAt Γ₁.length (interpPoly P Pa (.box P Pa)) =
+        interpPoly P (shiftAt Γ₁.length Pa) (.box P (shiftAt Γ₁.length Pa)) :=
+      rename_interpPoly (shiftRen Γ₁.length) P Pa _
     rw [hpoly] at ha'
-    exact HasQTypeM.roll ha'
-  | @indBox σ' _ γ_s _ P M step scrut _ hlen_s _ _ hs ihM ihst ihs =>
+    exact HasQTypeM.roll (ihZeroWk0 ihPa) ha'
+  | @indBox σ' _ γ_s _ P Pa M step scrut _ _ hlen_s _ _ _ hs ihPa ihM ihst ihs =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
     obtain ⟨σ₁, σ₂, rfl, hσ₁, hσ₂⟩ := splitUsageAt (hlen_s.trans (List.length_append ..))
     obtain ⟨ν₁, ν₂, rfl, hν₁, _⟩ := splitUsageAt (hasQTypeM_length hs |>.trans (List.length_append ..))
@@ -566,11 +566,12 @@ theorem hasQTypeM_weaken_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
     rw [hvec, shiftAt_subst0_comm]
     dsimp only [shiftAt, rename]
     simp only [shiftAt_liftRen, shiftAt_def]
-    exact HasQTypeM.indBox (by simp [hσ₁, hσ₂]) (ihZeroWk1 ihM) hst' (ihs Γ₁ Γ₂ ν₁ ν₂ W rfl rfl hν₁)
-  | nuBox =>
+    exact HasQTypeM.indBox (by simp [hσ₁, hσ₂]) (ihZeroWk0 ihPa) (ihZeroWk1 ihM) hst'
+      (ihs Γ₁ Γ₂ ν₁ ν₂ W rfl rfl hν₁)
+  | nuBox _ ihPa =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
-    rw [zeroVec_weaken_eq Γ₁ Γ₂ W hγ hlen₁]; exact HasQTypeM.nuBox
-  | @unfoldNu σ' _ γ_c _ P S coalg seed _ hlen_c _ _ hs ihS ihc ihs =>
+    rw [zeroVec_weaken_eq Γ₁ Γ₂ W hγ hlen₁]; exact HasQTypeM.nuBox (ihZeroWk0 ihPa)
+  | @unfoldNu σ' _ γ_c _ P Pa S coalg seed _ _ hlen_c _ _ _ hs ihPa ihS ihc ihs =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
     obtain ⟨σ₁, σ₂, rfl, hσ₁, hσ₂⟩ := splitUsageAt (hlen_c.trans (List.length_append ..))
     obtain ⟨ν₁, ν₂, rfl, hν₁, _⟩ := splitUsageAt (hasQTypeM_length hs |>.trans (List.length_append ..))
@@ -588,35 +589,38 @@ theorem hasQTypeM_weaken_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
     rw [hc_vec] at hc'
     dsimp only [shiftAt, rename] at hc'
     rw [shiftAt_liftRen, shiftAt_def, shiftAt_rename_one] at hc'
-    have hpi : shiftAt Γ₁.length (interpPoly P S) = interpPoly P (shiftAt Γ₁.length S) :=
-      rename_interpPoly (shiftRen Γ₁.length) P S
+    have hpi : shiftAt Γ₁.length (interpPoly P Pa S) =
+        interpPoly P (shiftAt Γ₁.length Pa) (shiftAt Γ₁.length S) :=
+      rename_interpPoly (shiftRen Γ₁.length) P Pa S
     rw [hpi] at hc'
     have hvec : addVec (scaleVec p σ₁) ν₁ ++ .zero :: addVec (scaleVec p σ₂) ν₂ =
         addVec (scaleVec p (σ₁ ++ .zero :: σ₂)) (ν₁ ++ .zero :: ν₂) := by
       rw [scaleVec_append, addVec_append (by simp [hσ₁, hν₁])]
       simp [scaleVec, addVec]
     rw [hvec]
-    exact HasQTypeM.unfoldNu (by simp [hσ₁, hσ₂]) (ihZeroWk0 ihS) hc' (ihs Γ₁ Γ₂ ν₁ ν₂ W rfl rfl hν₁)
-  | @outNu _ _ _ P _ _ iht =>
-    intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁
-    have ht' := iht Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁
-    have hpoly : shiftAt Γ₁.length (interpPoly P (.nuBox P)) = interpPoly P (.nuBox P) := by
-      simp [shiftAt, rename_interpPoly, rename]
+    exact HasQTypeM.unfoldNu (by simp [hσ₁, hσ₂]) (ihZeroWk0 ihPa) (ihZeroWk0 ihS) hc'
+      (ihs Γ₁ Γ₂ ν₁ ν₂ W rfl rfl hν₁)
+  | @outNu _ _ _ P Pa _ _ _ _ ihPa iht =>
+    intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
+    have ht' := iht Γ₁ Γ₂ γ₁ γ₂ W rfl hγ hlen₁
+    have hpoly : shiftAt Γ₁.length (interpPoly P Pa (.nuBox P Pa)) =
+        interpPoly P (shiftAt Γ₁.length Pa) (.nuBox P (shiftAt Γ₁.length Pa)) :=
+      rename_interpPoly (shiftRen Γ₁.length) P Pa _
     rw [hpoly]
-    exact HasQTypeM.outNu ht'
-  | ibox hwf _ ihidx =>
+    exact HasQTypeM.outNu (ihZeroWk0 ihPa) ht'
+  | ibox hwf _ _ ihPa ihidx =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
     rw [zeroVec_weaken_eq Γ₁ Γ₂ W hγ hlen₁]
-    exact HasQTypeM.ibox hwf (ihZeroWk0 ihidx)
-  | @iroll _ _ _ I D idx _ hwf _ _ ihidx iha =>
+    exact HasQTypeM.ibox hwf (ihZeroWk0 ihPa) (ihZeroWk0 ihidx)
+  | @iroll _ _ _ I D Pa idx _ _ hwf _ _ _ ihPa ihidx iha =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
     have ha' := iha Γ₁ Γ₂ γ₁ γ₂ W rfl hγ hlen₁
-    have hipi : shiftAt Γ₁.length (interpIPoly I D D [idx]) =
-        interpIPoly I D D [shiftAt Γ₁.length idx] := by
+    have hipi : shiftAt Γ₁.length (interpIPoly I D D Pa [idx]) =
+        interpIPoly I D D (shiftAt Γ₁.length Pa) [shiftAt Γ₁.length idx] := by
       dsimp only [shiftAt]; rw [rename_interpIPoly]; rfl
     rw [hipi] at ha'
-    exact HasQTypeM.iroll hwf (ihZeroWk0 ihidx) ha'
-  | @indIBox σ' _ γ_s _ I D M step idx scrut _ hlen_s hwf _ _ _ hs ihM ihst ihidx ihs =>
+    exact HasQTypeM.iroll hwf (ihZeroWk0 ihPa) (ihZeroWk0 ihidx) ha'
+  | @indIBox σ' _ γ_s _ I D Pa M step idx scrut _ _ hlen_s hwf _ _ _ _ hs ihPa ihM ihst ihidx ihs =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ
     obtain ⟨σ₁, σ₂, rfl, hσ₁, hσ₂⟩ := splitUsageAt (hlen_s.trans (List.length_append ..))
     obtain ⟨ν₁, ν₂, rfl, hν₁, _⟩ := splitUsageAt (hasQTypeM_length hs |>.trans (List.length_append ..))
@@ -628,8 +632,11 @@ theorem hasQTypeM_weaken_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
       ((addVec_length (by simp [hσ₁, hν₁])).trans ((scaleVec_length _ _).trans (hσ₁.trans hlen₁.symm)))
       (happ.symm.trans hγ)
     have hM' := ihZeroWk2 (W := W) ihM
-    have h0 : shiftAt (Γ₁.length + 1) (.ibox I D (.var 0)) = .ibox I D (.var 0) := by
-      simp [shiftAt, rename, shiftRen]
+    have h0 : shiftAt (Γ₁.length + 1) (.ibox I D (rename (· + 1) Pa) (.var 0)) =
+        .ibox I D (rename (· + 1) (shiftAt Γ₁.length Pa)) (.var 0) := by
+      have h1 := shiftAt_rename_one Γ₁.length Pa
+      simp only [shiftAt] at h1
+      simp [shiftAt, rename, shiftRen, h1]
     rw [h0] at hM'
     have hst' := ihst Γ₁ Γ₂ (scaleVec p σ₁) (scaleVec p σ₂) W rfl
       (scaleVec_append p σ₁ σ₂) (by simp [hσ₁])
@@ -645,7 +652,7 @@ theorem hasQTypeM_weaken_aux {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
     rw [hvec, shiftAt_subst2_comm]
     dsimp only [shiftAt, rename]
     simp only [shiftAt_liftRen2, shiftAt_def]
-    exact HasQTypeM.indIBox (by simp [hσ₁, hσ₂]) hwf hM' hst' (ihZeroWk0 ihidx)
+    exact HasQTypeM.indIBox (by simp [hσ₁, hσ₂]) hwf (ihZeroWk0 ihPa) hM' hst' (ihZeroWk0 ihidx)
       (ihs Γ₁ Γ₂ ν₁ ν₂ W rfl rfl hν₁)
   | isect _ _ ihA ihB =>
     intro Γ₁ Γ₂ γ₁ γ₂ W hΓ hγ hlen₁; subst hΓ

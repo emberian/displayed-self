@@ -24,7 +24,6 @@ namespace DisplayedSelf.Mixin.Telescope
 
 open DisplayedSelf.Core.Grades
 open DisplayedSelf.Core
-open DisplayedSelf.Functorial.Dilemma (PolyDesc)
 
 /-! ## Parallel Prefix Environment Instantiation -/
 
@@ -42,7 +41,8 @@ def instEnv (env : List Term) (t : Term) : Term := psubst (envSub env) t
     instEnv (v :: vs) (.var (i + 1)) = instEnv vs (.var i) := rfl
 @[simp] theorem instEnv_app (env : List Term) (q : Grade) (f a : Term) :
     instEnv env (.app q f a) = .app q (instEnv env f) (instEnv env a) := rfl
-@[simp] theorem instEnv_box (env : List Term) (P : PolyDesc) : instEnv env (.box P) = .box P := rfl
+@[simp] theorem instEnv_box (env : List Term) (P : PPolyDesc) (Pa : Term) :
+    instEnv env (.box P Pa) = .box P (instEnv env Pa) := rfl
 @[simp] theorem instEnv_natLit (env : List Term) (n : Nat) :
     instEnv env (natLit n) = natLit n := psubst_natLit (envSub env) n
 @[simp] theorem instEnv_refl_trueB (env : List Term) : instEnv env (.refl trueB) = .refl trueB := rfl
@@ -53,7 +53,7 @@ theorem subst0_lift_envSub (v : Term) (env : List Term) (t : Term) :
   exact psubst_ext t fun | 0 => rfl | j + 1 => subst0_rename_one v (envSub env j)
 
 theorem refl_typing_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {x T : Term}
-    (h : HasQTypeM σ Γ γ (.refl x) T) : ∃ A₀ : Term, Conv (.eqTy A₀ x x) T :=
+    (h : HasQTypeM σ Γ γ (.refl x) T) : ∃ A₀ : Term, SubType (.eqTy A₀ x x) T :=
   let ⟨A₀, _, _, _, _, hconv⟩ := refl_typing_invM h; ⟨A₀, hconv⟩
 
 /-! ## Graded Dependent Telescopes (`Tele`) -/
@@ -598,11 +598,11 @@ theorem eraseEvaluatedFields_correct {target : String} {q : Grade} {v A : Term} 
             fun hqnz => by simp [eraseEvaluatedFields, lookupRObj, heq, ih_nz hqnz]⟩
 
 /-- Zero-graded fields are completely absent from `eraseObj T obj`, whereas `1`/`ω`-graded fields
-erase in place and simulate operational `Steps` via `RSteps`. -/
+erase in place and simulate operational `Steps` up to `RFullConv`. -/
 theorem erased_fields_absent_at_runtime {T : Tele} {obj : ObjVal} {lbl : String} {q : Grade} {v A : Term}
     (hwt : WellTypedObj T obj) (hlk : lookupInstField T obj lbl = some (q, v, A)) :
     (q = .zero → lookupRObj (eraseObj T obj) lbl = none ∧ lbl ∉ (eraseObj T obj).map Prod.fst) ∧
-    (q ≠ .zero → lookupRObj (eraseObj T obj) lbl = some (erase v) ∧ ∀ v', Steps v v' → RSteps (erase v) (erase v')) := by
+    (q ≠ .zero → lookupRObj (eraseObj T obj) lbl = some (erase v) ∧ ∀ v', Steps v v' → RFullConv (erase v) (erase v')) := by
   obtain ⟨hz, hnz⟩ := eraseEvaluatedFields_correct
     (evalFields_labels_eq (env := []) (wellTypedObjAux_length hwt.2.2)) hwt.2.1 hlk
   refine ⟨hz, fun hqnz => ⟨hnz hqnz, fun _ hsteps => ?_⟩⟩
@@ -1046,7 +1046,7 @@ theorem wellTypedObj_reifies_to_sigma_open {Γ : Ctx} {γ : Usage} {T : Tele} {o
 
 /-- **Open-Context Runtime Erasure (`erased_fields_absent_at_runtime_open`)**:
 `0`-graded fields are completely absent from `eraseObj T obj`; `1`/`ω`-graded runtime fields
-erase in place, simulate operational `Steps` via `RSteps`, and never reference any `0`-graded
+erase in place, simulate operational `Steps` up to `RFullConv`, and never reference any `0`-graded
 ambient variable of `γ` in their erased runtime code (`rFreeIn i (erase v) = false`). -/
 theorem erased_fields_absent_at_runtime_open {Γ : Ctx} {γ : Usage} {T : Tele} {obj : ObjVal}
     {lbl : String} {q : Grade} {v A : Term}
@@ -1054,7 +1054,7 @@ theorem erased_fields_absent_at_runtime_open {Γ : Ctx} {γ : Usage} {T : Tele} 
     (q = .zero → lookupRObj (eraseObj T obj) lbl = none ∧ lbl ∉ (eraseObj T obj).map Prod.fst) ∧
     (q ≠ .zero →
       lookupRObj (eraseObj T obj) lbl = some (erase v) ∧
-      (∀ v', Steps v v' → RSteps (erase v) (erase v')) ∧
+      (∀ v', Steps v v' → RFullConv (erase v) (erase v')) ∧
       (∀ i : Nat, lookupGrade γ i = .zero → rFreeIn i (erase v) = false)) := by
   obtain ⟨hz, hnz⟩ := eraseEvaluatedFields_correct
     (evalFields_labels_eq (env := []) (wellTypedObjAuxIn_length hwt.2.2)) hwt.2.1 hlk

@@ -94,7 +94,7 @@ def coreSummary : List (String × String) :=
   , ( "Core.qtt_substitution & Core.qtt_type_regularity"
     , "General quantitative substitution over {0, 1, ω} across countable cumulative universes U_l (l : Nat) and zero-grade type regularity." )
   , ( "Core.subject_reduction & Core.linear_capture_in_fixComp_rejected_any"
-    , "Full subject reduction and exact linear usage conservation across all 31 term formers (including indBox), plus general rejection of linear capture in fixComp." )
+    , "Full subject reduction and exact linear usage conservation across all 37 term formers (including the parameterized box, coinductive nuBox and indexed ibox families), plus general rejection of linear capture in fixComp." )
   , ( "Core.zero_sigma_unboxed_erasure & Core.erasure_soundness & Core.erasure_soundness_comp"
     , "0-graded variables and 0-graded Σ-pairs erase unboxed without tuple allocation; runtime evaluation simulates pure and Comp programs." )
   , ( "Core.steps_of_runSteps & Core.foldBox_typed & Core.ifBool_typed"

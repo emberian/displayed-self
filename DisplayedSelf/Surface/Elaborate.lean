@@ -122,15 +122,15 @@ def elabTerm (defs : List (String × Term)) (env : List String) : STerm → Exce
       let l'     ← elabTerm defs (xl :: env) l
       let b'     ← elabTerm defs (xr :: env) b
       pure (.caseSum r c' aTy bTy scrut' l' b')
-  | .box P => .ok (.box P)
+  | .box P => .ok (.box (ofPolyDesc P) .unitTy)
   | .roll P arg => do
       let a' ← elabTerm defs env arg
-      pure (.roll P a')
+      pure (.roll (ofPolyDesc P) .unitTy a')
   | .indBox P z M step scrut => do
       let m'     ← elabTerm defs (z :: env) M
       let step'  ← elabTerm defs env step
       let scrut' ← elabTerm defs env scrut
-      pure (.indBox P m' step' scrut')
+      pure (.indBox (ofPolyDesc P) .unitTy m' step' scrut')
   | .isect x A B => do
       let a' ← elabTerm defs env A
       let b' ← elabTerm defs (x :: env) B
@@ -170,12 +170,12 @@ def elabTerm (defs : List (String × Term)) (env : List String) : STerm → Exce
   | .succNat n => do
       let n' ← elabTerm defs env n
       pure (succNat n')
-  | .dupBox P => .ok (dupBox P)
+  | .dupBox P => .ok (dupBox (ofPolyDesc P))
   | .foldBox P R step scrut => do
       let r'     ← elabTerm defs env R
       let step'  ← elabTerm defs env step
       let scrut' ← elabTerm defs env scrut
-      pure (foldBox P r' step' scrut')
+      pure (foldBox (ofPolyDesc P) .unitTy r' step' scrut')
   | .ifBool R cond t f => do
       let r' ← elabTerm defs env R
       let c' ← elabTerm defs env cond

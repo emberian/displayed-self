@@ -16,7 +16,6 @@ conversion embedding of all non-`Comp` operational steps (`nonComp_step_to_conv`
 namespace DisplayedSelf.Core
 
 open DisplayedSelf.Core.Grades
-open DisplayedSelf.Functorial.Dilemma (PolyDesc polyBool polyNat)
 
 /-! ## Quantitative + Lax-Partiality Typing (`HasQTypeM`) -/
 
@@ -125,52 +124,63 @@ inductive HasQTypeM : Mode → Ctx → Usage → Term → Term → Prop where
       HasQTypeM σ (B :: Γ) (Grade.mul σ.toGrade r :: γ_br) rightBody (inrMotive A B C) →
       HasQTypeM σ Γ (addVec (scaleVec (Grade.mul σ.toGrade r) γ_s) γ_br)
         (.caseSum r C A B scrut leftBody rightBody) (subst0 scrut C)
-  | box {σ : Mode} {Γ : Ctx} {P : PolyDesc} :
-      HasQTypeM σ Γ (zeroVec Γ.length) (.box P) (.univ 0)
-  | roll {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PolyDesc} {arg : Term} :
-      HasQTypeM σ Γ γ arg (interpPoly P (.box P)) →
-      HasQTypeM σ Γ γ (.roll P arg) (.box P)
-  | indBox {σ : Mode} {Γ : Ctx} {γ_s γ_n : Usage} {P : PolyDesc}
-      {M step scrut : Term} {l : Nat} :
+  | box {σ : Mode} {Γ : Ctx} {P : PPolyDesc} {Pa : Term} {l : Nat} :
+      HasQTypeM .zero Γ (zeroVec Γ.length) Pa (.univ l) →
+      HasQTypeM σ Γ (zeroVec Γ.length) (.box P Pa) (.univ l)
+  | roll {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PPolyDesc} {Pa arg : Term} {l : Nat} :
+      HasQTypeM .zero Γ (zeroVec Γ.length) Pa (.univ l) →
+      HasQTypeM σ Γ γ arg (interpPoly P Pa (.box P Pa)) →
+      HasQTypeM σ Γ γ (.roll P Pa arg) (.box P Pa)
+  | indBox {σ : Mode} {Γ : Ctx} {γ_s γ_n : Usage} {P : PPolyDesc}
+      {Pa M step scrut : Term} {lp l : Nat} :
       γ_s.length = Γ.length →
-      HasQTypeM .zero (.box P :: Γ) (.zero :: zeroVec Γ.length) M (.univ l) →
-      HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_s) step (indBoxStepTy P M) →
-      HasQTypeM σ Γ γ_n scrut (.box P) →
+      HasQTypeM .zero Γ (zeroVec Γ.length) Pa (.univ lp) →
+      HasQTypeM .zero (.box P Pa :: Γ) (.zero :: zeroVec Γ.length) M (.univ l) →
+      HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_s) step (indBoxStepTy P Pa M) →
+      HasQTypeM σ Γ γ_n scrut (.box P Pa) →
       HasQTypeM σ Γ (addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_s) γ_n)
-        (.indBox P M step scrut) (subst0 scrut M)
-  | nuBox {σ : Mode} {Γ : Ctx} {P : PolyDesc} :
-      HasQTypeM σ Γ (zeroVec Γ.length) (.nuBox P) (.univ 0)
-  | unfoldNu {σ : Mode} {Γ : Ctx} {γ_c γ_s : Usage} {P : PolyDesc} {S coalg seed : Term} {l : Nat} :
+        (.indBox P Pa M step scrut) (subst0 scrut M)
+  | nuBox {σ : Mode} {Γ : Ctx} {P : PPolyDesc} {Pa : Term} {l : Nat} :
+      HasQTypeM .zero Γ (zeroVec Γ.length) Pa (.univ l) →
+      HasQTypeM σ Γ (zeroVec Γ.length) (.nuBox P Pa) (.univ l)
+  | unfoldNu {σ : Mode} {Γ : Ctx} {γ_c γ_s : Usage} {P : PPolyDesc} {Pa S coalg seed : Term}
+      {lp l : Nat} :
       γ_c.length = Γ.length →
+      HasQTypeM .zero Γ (zeroVec Γ.length) Pa (.univ lp) →
       HasQTypeM .zero Γ (zeroVec Γ.length) S (.univ l) →
       HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_c) coalg
-        (.pi .one S (rename (· + 1) (interpPoly P S))) →
+        (.pi .one S (rename (· + 1) (interpPoly P Pa S))) →
       HasQTypeM σ Γ γ_s seed S →
       HasQTypeM σ Γ (addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_c) γ_s)
-        (.unfoldNu P S coalg seed) (.nuBox P)
-  | outNu {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PolyDesc} {t : Term} :
-      HasQTypeM σ Γ γ t (.nuBox P) →
-      HasQTypeM σ Γ γ (.outNu P t) (interpPoly P (.nuBox P))
-  | ibox {σ : Mode} {Γ : Ctx} {I : PolyDesc} {D : IPolyDesc} {idx : Term} :
+        (.unfoldNu P Pa S coalg seed) (.nuBox P Pa)
+  | outNu {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PPolyDesc} {Pa t : Term} {l : Nat} :
+      HasQTypeM .zero Γ (zeroVec Γ.length) Pa (.univ l) →
+      HasQTypeM σ Γ γ t (.nuBox P Pa) →
+      HasQTypeM σ Γ γ (.outNu P Pa t) (interpPoly P Pa (.nuBox P Pa))
+  | ibox {σ : Mode} {Γ : Ctx} {I : PPolyDesc} {D : IPolyDesc} {Pa idx : Term} {l : Nat} :
       wfIPolyDesc I [I] D = true →
-      HasQTypeM .zero Γ (zeroVec Γ.length) idx (.box I) →
-      HasQTypeM σ Γ (zeroVec Γ.length) (.ibox I D idx) (.univ 0)
-  | iroll {σ : Mode} {Γ : Ctx} {γ : Usage} {I : PolyDesc} {D : IPolyDesc} {idx arg : Term} :
+      HasQTypeM .zero Γ (zeroVec Γ.length) Pa (.univ l) →
+      HasQTypeM .zero Γ (zeroVec Γ.length) idx (.box I .unitTy) →
+      HasQTypeM σ Γ (zeroVec Γ.length) (.ibox I D Pa idx) (.univ l)
+  | iroll {σ : Mode} {Γ : Ctx} {γ : Usage} {I : PPolyDesc} {D : IPolyDesc} {Pa idx arg : Term}
+      {l : Nat} :
       wfIPolyDesc I [I] D = true →
-      HasQTypeM .zero Γ (zeroVec Γ.length) idx (.box I) →
-      HasQTypeM σ Γ γ arg (interpIPoly I D D [idx]) →
-      HasQTypeM σ Γ γ (.iroll I D idx arg) (.ibox I D idx)
-  | indIBox {σ : Mode} {Γ : Ctx} {γ_s γ_n : Usage} {I : PolyDesc} {D : IPolyDesc}
-      {M step idx scrut : Term} {l : Nat} :
+      HasQTypeM .zero Γ (zeroVec Γ.length) Pa (.univ l) →
+      HasQTypeM .zero Γ (zeroVec Γ.length) idx (.box I .unitTy) →
+      HasQTypeM σ Γ γ arg (interpIPoly I D D Pa [idx]) →
+      HasQTypeM σ Γ γ (.iroll I D Pa idx arg) (.ibox I D Pa idx)
+  | indIBox {σ : Mode} {Γ : Ctx} {γ_s γ_n : Usage} {I : PPolyDesc} {D : IPolyDesc}
+      {Pa M step idx scrut : Term} {lp l : Nat} :
       γ_s.length = Γ.length →
       wfIPolyDesc I [I] D = true →
-      HasQTypeM .zero (.ibox I D (.var 0) :: .box I :: Γ)
+      HasQTypeM .zero Γ (zeroVec Γ.length) Pa (.univ lp) →
+      HasQTypeM .zero (.ibox I D (rename (· + 1) Pa) (.var 0) :: .box I .unitTy :: Γ)
         (.zero :: .zero :: zeroVec Γ.length) M (.univ l) →
-      HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_s) step (indIBoxStepTy I D M) →
-      HasQTypeM .zero Γ (zeroVec Γ.length) idx (.box I) →
-      HasQTypeM σ Γ γ_n scrut (.ibox I D idx) →
+      HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_s) step (indIBoxStepTy I D Pa M) →
+      HasQTypeM .zero Γ (zeroVec Γ.length) idx (.box I .unitTy) →
+      HasQTypeM σ Γ γ_n scrut (.ibox I D Pa idx) →
       HasQTypeM σ Γ (addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_s) γ_n)
-        (.indIBox I D M step idx scrut) (subst2 idx scrut M)
+        (.indIBox I D Pa M step idx scrut) (subst2 idx scrut M)
   | isect {σ : Mode} {Γ : Ctx} {A B : Term} {l₁ l₂ : Nat} :
       HasQTypeM .zero Γ (zeroVec Γ.length) A (.univ l₁) →
       HasQTypeM .zero (A :: Γ) (.zero :: zeroVec Γ.length) B (.univ l₂) →
@@ -257,28 +267,28 @@ theorem HasQTypeM.cumul_zero {σ : Mode} {Γ : Ctx} {γ : Usage} {A : Term} (l :
 
 theorem HasQTypeM.boolTy_wf {σ : Mode} {Γ : Ctx} :
     HasQTypeM σ Γ (zeroVec Γ.length) boolTy (.univ 0) :=
-  HasQTypeM.box
+  HasQTypeM.box HasQTypeM.unitTy
 
 theorem HasQTypeM.trueB_typed {σ : Mode} {Γ : Ctx} :
     HasQTypeM σ Γ (zeroVec Γ.length) trueB boolTy :=
-  HasQTypeM.roll (HasQTypeM.inl HasQTypeM.unitTy HasQTypeM.unitTy HasQTypeM.star)
+  HasQTypeM.roll HasQTypeM.unitTy (HasQTypeM.inl HasQTypeM.unitTy HasQTypeM.unitTy HasQTypeM.star)
 
 theorem HasQTypeM.falseB_typed {σ : Mode} {Γ : Ctx} :
     HasQTypeM σ Γ (zeroVec Γ.length) falseB boolTy :=
-  HasQTypeM.roll (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.unitTy HasQTypeM.star)
+  HasQTypeM.roll HasQTypeM.unitTy (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.unitTy HasQTypeM.star)
 
 theorem HasQTypeM.natTy_wf {σ : Mode} {Γ : Ctx} :
     HasQTypeM σ Γ (zeroVec Γ.length) natTy (.univ 0) :=
-  HasQTypeM.box
+  HasQTypeM.box HasQTypeM.unitTy
 
 theorem HasQTypeM.zeroNat_typed {σ : Mode} {Γ : Ctx} :
     HasQTypeM σ Γ (zeroVec Γ.length) zeroNat natTy :=
-  HasQTypeM.roll (HasQTypeM.inl HasQTypeM.unitTy HasQTypeM.box HasQTypeM.star)
+  HasQTypeM.roll HasQTypeM.unitTy (HasQTypeM.inl HasQTypeM.unitTy (HasQTypeM.box HasQTypeM.unitTy) HasQTypeM.star)
 
 theorem HasQTypeM.succNat_typed {σ : Mode} {Γ : Ctx} {γ : Usage} {n : Term}
     (hn : HasQTypeM σ Γ γ n natTy) :
     HasQTypeM σ Γ γ (succNat n) natTy :=
-  HasQTypeM.roll (HasQTypeM.inr HasQTypeM.unitTy HasQTypeM.box hn)
+  HasQTypeM.roll HasQTypeM.unitTy (HasQTypeM.inr HasQTypeM.unitTy (HasQTypeM.box HasQTypeM.unitTy) hn)
 
 theorem HasQTypeM.natLit_typed {σ : Mode} {Γ : Ctx} (n : Nat) :
     HasQTypeM σ Γ (zeroVec Γ.length) (natLit n) natTy := by
@@ -347,18 +357,18 @@ theorem hasQTypeM_length {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
       simp only [List.length_cons, Nat.succ.injEq] at ihl
       have hlen : (scaleVec (Grade.mul σ'.toGrade r) γ_s).length = γ_br.length := by simp [ihs, ihl]
       exact (addVec_length hlen).trans (by simp [ihs])
-  | roll _ iha => exact iha
-  | @indBox σ' _ γ_s γ_n _ _ _ _ _ hlen_s _ _ _ _ _ ihn =>
+  | roll _ _ _ iha => exact iha
+  | @indBox σ' _ γ_s γ_n _ _ _ _ _ _ _ hlen_s _ _ _ _ _ _ _ ihn =>
       have hlen : (scaleVec (Grade.mul σ'.toGrade .omega) γ_s).length = γ_n.length := by
         simp [hlen_s, ihn]
       exact (addVec_length hlen).trans (by simp [hlen_s])
-  | @unfoldNu σ' _ γ_c γ_s _ _ _ _ _ hlen_c _ _ _ _ _ ihs =>
+  | @unfoldNu σ' _ γ_c γ_s _ _ _ _ _ _ _ hlen_c _ _ _ _ _ _ _ ihs =>
       have hlen : (scaleVec (Grade.mul σ'.toGrade .omega) γ_c).length = γ_s.length := by
         simp [hlen_c, ihs]
       exact (addVec_length hlen).trans (by simp [hlen_c])
-  | outNu _ iht => exact iht
-  | iroll _ _ _ _ iha => exact iha
-  | @indIBox σ' _ γ_s γ_n _ _ _ _ _ _ _ hlen_s _ _ _ _ _ _ _ _ ihn =>
+  | outNu _ _ _ iht => exact iht
+  | iroll _ _ _ _ _ _ iha => exact iha
+  | @indIBox σ' _ γ_s γ_n _ _ _ _ _ _ _ _ _ hlen_s _ _ _ _ _ _ _ _ _ _ ihn =>
       have hlen : (scaleVec (Grade.mul σ'.toGrade .omega) γ_s).length = γ_n.length := by
         simp [hlen_s, ihn]
       exact (addVec_length hlen).trans (by simp [hlen_s])
@@ -417,18 +427,18 @@ theorem zero_mode_usage {Γ : Ctx} {γ : Usage} {t A : Term}
       have hl := ihl rfl
       cases hl
       simp [Mode.toGrade, Grade.mul]
-  | roll _ iha => exact iha hm
-  | indBox hlen_s _ _ _ _ _ ihn =>
+  | roll _ _ _ iha => exact iha hm
+  | indBox hlen_s _ _ _ _ _ _ _ ihn =>
       subst hm
       rw [ihn rfl]
       simp [Mode.toGrade, Grade.mul, scaleVec_zero, hlen_s]
-  | unfoldNu hlen_c _ _ _ _ _ ihs =>
+  | unfoldNu hlen_c _ _ _ _ _ _ _ ihs =>
       subst hm
       rw [ihs rfl]
       simp [Mode.toGrade, Grade.mul, scaleVec_zero, hlen_c]
-  | outNu _ iht => exact iht hm
-  | iroll _ _ _ _ iha => exact iha hm
-  | indIBox hlen_s _ _ _ _ _ _ _ _ ihn =>
+  | outNu _ _ _ iht => exact iht hm
+  | iroll _ _ _ _ _ _ iha => exact iha hm
+  | indIBox hlen_s _ _ _ _ _ _ _ _ _ _ ihn =>
       subst hm
       rw [ihn rfl]
       simp [Mode.toGrade, Grade.mul, scaleVec_zero, hlen_s]
@@ -501,42 +511,42 @@ theorem demote_to_zero {σ : Mode} {Γ : Ctx} {γ : Usage} {t A : Term}
       dsimp only [HasZeroType] at ihs ihl ihr ⊢
       rw [← h0]
       exact HasQTypeM.caseSum hr hA hB hC ihs ihl ihr
-  | box => exact HasQTypeM.box
-  | roll _ iha => exact HasQTypeM.roll iha
-  | @indBox _ Δ _ _ P M step _ _ _ hM _ _ _ ihst ihs =>
+  | box hPa => exact HasQTypeM.box hPa
+  | roll hPa _ _ iha => exact HasQTypeM.roll hPa iha
+  | @indBox _ Δ _ _ P Pa M step _ _ _ _ hPa hM _ _ _ _ ihst ihs =>
       have hst' : HasQTypeM .zero Δ
           (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length)) step
-          (indBoxStepTy P M) := by
+          (indBoxStepTy P Pa M) := by
         simpa [Mode.toGrade, Grade.mul] using ihst
       have h0 : addVec (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length))
           (zeroVec Δ.length) = zeroVec Δ.length := by simp
       dsimp only [HasZeroType] at ihs ⊢
       rw [← h0]
-      exact HasQTypeM.indBox (zeroVec_length _) hM hst' ihs
-  | nuBox => exact HasQTypeM.nuBox
-  | @unfoldNu _ Δ _ _ P S coalg _ _ _ hS _ _ _ ihc ihs =>
+      exact HasQTypeM.indBox (zeroVec_length _) hPa hM hst' ihs
+  | nuBox hPa => exact HasQTypeM.nuBox hPa
+  | @unfoldNu _ Δ _ _ P Pa S coalg _ _ _ _ hPa hS _ _ _ _ ihc ihs =>
       have hc' : HasQTypeM .zero Δ
           (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length)) coalg
-          (.pi .one S (rename (· + 1) (interpPoly P S))) := by
+          (.pi .one S (rename (· + 1) (interpPoly P Pa S))) := by
         simpa [Mode.toGrade, Grade.mul] using ihc
       have h0 : addVec (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length))
           (zeroVec Δ.length) = zeroVec Δ.length := by simp
       dsimp only [HasZeroType] at ihs ⊢
       rw [← h0]
-      exact HasQTypeM.unfoldNu (zeroVec_length _) hS hc' ihs
-  | outNu _ iht => exact HasQTypeM.outNu iht
-  | ibox hwf hidx => exact HasQTypeM.ibox hwf hidx
-  | iroll hwf hidx _ _ iha => exact HasQTypeM.iroll hwf hidx iha
-  | @indIBox _ Δ _ _ I D M step idx _ _ _ hwf hM _ hidx _ _ ihst _ ihs =>
+      exact HasQTypeM.unfoldNu (zeroVec_length _) hPa hS hc' ihs
+  | outNu hPa _ _ iht => exact HasQTypeM.outNu hPa iht
+  | ibox hwf hPa hidx => exact HasQTypeM.ibox hwf hPa hidx
+  | iroll hwf hPa hidx _ _ _ iha => exact HasQTypeM.iroll hwf hPa hidx iha
+  | @indIBox _ Δ _ _ I D Pa M step idx _ _ _ _ hwf hPa hM _ hidx _ _ _ ihst _ ihs =>
       have hst' : HasQTypeM .zero Δ
           (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length)) step
-          (indIBoxStepTy I D M) := by
+          (indIBoxStepTy I D Pa M) := by
         simpa [Mode.toGrade, Grade.mul] using ihst
       have h0 : addVec (scaleVec (Grade.mul Mode.zero.toGrade .omega) (zeroVec Δ.length))
           (zeroVec Δ.length) = zeroVec Δ.length := by simp
       dsimp only [HasZeroType] at ihs ⊢
       rw [← h0]
-      exact HasQTypeM.indIBox (zeroVec_length _) hwf hM hst' hidx ihs
+      exact HasQTypeM.indIBox (zeroVec_length _) hwf hPa hM hst' hidx ihs
   | isect hA hB => exact HasQTypeM.isect hA hB
   | isectIntro hA hB _ _ her _ _ ihw ihp => exact HasQTypeM.isectIntro hA hB ihw ihp her
   | isectBase _ ihm => exact HasQTypeM.isectBase ihm
@@ -716,15 +726,39 @@ theorem comp_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {A T : Term}
   | subType _ _ _ ih _ => exact ih ht
   | _ => cases ht
 
-theorem ibox_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {I : PolyDesc} {D : IPolyDesc} {idx T : Term}
-    (h : HasQTypeM σ Γ γ (.ibox I D idx) T) :
-    wfIPolyDesc I [I] D = true ∧ HasZeroType Γ idx (.box I) := by
-  generalize ht : Term.ibox I D idx = tm at h
+theorem ibox_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {I : PPolyDesc} {D : IPolyDesc}
+    {Pa idx T : Term} (h : HasQTypeM σ Γ γ (.ibox I D Pa idx) T) :
+    wfIPolyDesc I [I] D = true ∧ ValidType Γ Pa ∧ HasZeroType Γ idx (.box I .unitTy) := by
+  generalize ht : Term.ibox I D Pa idx = tm at h
   induction h with
-  | ibox hwf hidx =>
-    injection ht with hI hD hi
-    subst hI; subst hD; subst hi
-    exact ⟨hwf, hidx⟩
+  | @ibox _ _ _ _ _ _ l hwf hPa hidx =>
+    injection ht with hI hD hP hi
+    subst hI; subst hD; subst hP; subst hi
+    exact ⟨hwf, ⟨l, hPa⟩, hidx⟩
+  | subUsage _ _ ih => exact ih ht
+  | subType _ _ _ ih _ => exact ih ht
+  | _ => cases ht
+
+theorem box_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PPolyDesc} {Pa T : Term}
+    (h : HasQTypeM σ Γ γ (.box P Pa) T) : ValidType Γ Pa := by
+  generalize ht : Term.box P Pa = tm at h
+  induction h with
+  | @box _ _ _ _ l hPa =>
+    injection ht with hP hA
+    subst hP; subst hA
+    exact ⟨l, hPa⟩
+  | subUsage _ _ ih => exact ih ht
+  | subType _ _ _ ih _ => exact ih ht
+  | _ => cases ht
+
+theorem nuBox_type_inv {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PPolyDesc} {Pa T : Term}
+    (h : HasQTypeM σ Γ γ (.nuBox P Pa) T) : ValidType Γ Pa := by
+  generalize ht : Term.nuBox P Pa = tm at h
+  induction h with
+  | @nuBox _ _ _ _ l hPa =>
+    injection ht with hP hA
+    subst hP; subst hA
+    exact ⟨l, hPa⟩
   | subUsage _ _ ih => exact ih ht
   | subType _ _ _ ih _ => exact ih ht
   | _ => cases ht
@@ -879,71 +913,76 @@ theorem refl_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {z T : Term}
     exact ⟨A₀, l, hsub', hA, hz, SubType.trans hst hst'⟩
   | _ => cases ht
 
-theorem roll_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PolyDesc} {v T : Term}
-    (h : HasQTypeM σ Γ γ (.roll P v) T) :
+theorem roll_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PPolyDesc} {Pa v T : Term}
+    (h : HasQTypeM σ Γ γ (.roll P Pa v) T) :
     ∃ γ_v : Usage,
       SubUsageM σ γ_v γ ∧
-      HasQTypeM σ Γ γ_v v (interpPoly P (.box P)) ∧
-      Conv (.box P) T := by
-  generalize ht : Term.roll P v = tm at h
+      ValidType Γ Pa ∧
+      HasQTypeM σ Γ γ_v v (interpPoly P Pa (.box P Pa)) ∧
+      Conv (.box P Pa) T := by
+  generalize ht : Term.roll P Pa v = tm at h
   induction h with
-  | @roll σ' _ γ_v _ _ hv _ =>
-    injection ht with hPeq hveq
-    subst hPeq; subst hveq
-    exact ⟨γ_v, SubUsageM.refl σ' γ_v, hv, Conv.refl _⟩
+  | @roll σ' _ γ_v _ _ _ l hPa hv _ _ =>
+    injection ht with hPeq hAeq hveq
+    subst hPeq; subst hAeq; subst hveq
+    exact ⟨γ_v, SubUsageM.refl σ' γ_v, ⟨l, hPa⟩, hv, Conv.refl _⟩
   | subUsage _ hsub ih =>
-    obtain ⟨γ_v, hsub', hv, hc⟩ := ih ht
-    exact ⟨γ_v, SubUsageM.trans hsub' hsub, hv, hc⟩
+    obtain ⟨γ_v, hsub', hPa, hv, hc⟩ := ih ht
+    exact ⟨γ_v, SubUsageM.trans hsub' hsub, hPa, hv, hc⟩
   | subType _ _ hst ih _ =>
-    obtain ⟨γ_v, hsub', hv, hc⟩ := ih ht
-    exact ⟨γ_v, hsub', hv, (subType_rigid_left hst rfl rfl hc.symm).symm⟩
+    obtain ⟨γ_v, hsub', hPa, hv, hc⟩ := ih ht
+    exact ⟨γ_v, hsub', hPa, hv, (subType_rigid_left hst rfl rfl hc.symm).symm⟩
   | _ => cases ht
 
-theorem unfoldNu_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PolyDesc} {S coalg seed T : Term}
-    (h : HasQTypeM σ Γ γ (.unfoldNu P S coalg seed) T) :
+theorem unfoldNu_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {P : PPolyDesc}
+    {Pa S coalg seed T : Term}
+    (h : HasQTypeM σ Γ γ (.unfoldNu P Pa S coalg seed) T) :
     ∃ (γ_c γ_s : Usage) (l : Nat),
       γ_c.length = Γ.length ∧
       SubUsageM σ (addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_c) γ_s) γ ∧
+      ValidType Γ Pa ∧
       HasZeroType Γ S (.univ l) ∧
       HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_c) coalg
-        (.pi .one S (rename (· + 1) (interpPoly P S))) ∧
+        (.pi .one S (rename (· + 1) (interpPoly P Pa S))) ∧
       HasQTypeM σ Γ γ_s seed S ∧
-      Conv (.nuBox P) T := by
-  generalize ht : Term.unfoldNu P S coalg seed = tm at h
+      Conv (.nuBox P Pa) T := by
+  generalize ht : Term.unfoldNu P Pa S coalg seed = tm at h
   induction h with
-  | @unfoldNu σ' _ γ_c γ_s _ _ _ _ l hlen hS hc hs _ _ _ =>
-    injection ht with hP hS' hc' hs'
-    subst hP; subst hS'; subst hc'; subst hs'
-    exact ⟨γ_c, γ_s, l, hlen, SubUsageM.refl σ' _, hS, hc, hs, Conv.refl _⟩
+  | @unfoldNu σ' _ γ_c γ_s _ _ _ _ _ lp l hlen hPa hS hc hs _ _ _ _ =>
+    injection ht with hP hA hS' hc' hs'
+    subst hP; subst hA; subst hS'; subst hc'; subst hs'
+    exact ⟨γ_c, γ_s, l, hlen, SubUsageM.refl σ' _, ⟨lp, hPa⟩, hS, hc, hs, Conv.refl _⟩
   | subUsage _ hsub ih =>
-    obtain ⟨γ_c, γ_s, l, hlen, hsub', hS, hc, hs, hconv⟩ := ih ht
-    exact ⟨γ_c, γ_s, l, hlen, SubUsageM.trans hsub' hsub, hS, hc, hs, hconv⟩
+    obtain ⟨γ_c, γ_s, l, hlen, hsub', hPa, hS, hc, hs, hconv⟩ := ih ht
+    exact ⟨γ_c, γ_s, l, hlen, SubUsageM.trans hsub' hsub, hPa, hS, hc, hs, hconv⟩
   | subType _ _ hst ih _ =>
-    obtain ⟨γ_c, γ_s, l, hlen, hsub', hS, hc, hs, hconv⟩ := ih ht
-    exact ⟨γ_c, γ_s, l, hlen, hsub', hS, hc, hs, (subType_rigid_left hst rfl rfl hconv.symm).symm⟩
+    obtain ⟨γ_c, γ_s, l, hlen, hsub', hPa, hS, hc, hs, hconv⟩ := ih ht
+    exact ⟨γ_c, γ_s, l, hlen, hsub', hPa, hS, hc, hs,
+      (subType_rigid_left hst rfl rfl hconv.symm).symm⟩
   | _ => cases ht
 
 theorem iroll_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage}
-    {I : PolyDesc} {D : IPolyDesc} {idx arg T : Term}
-    (h : HasQTypeM σ Γ γ (.iroll I D idx arg) T) :
+    {I : PPolyDesc} {D : IPolyDesc} {Pa idx arg T : Term}
+    (h : HasQTypeM σ Γ γ (.iroll I D Pa idx arg) T) :
     ∃ γ_a : Usage,
       SubUsageM σ γ_a γ ∧
       wfIPolyDesc I [I] D = true ∧
-      HasZeroType Γ idx (.box I) ∧
-      HasQTypeM σ Γ γ_a arg (interpIPoly I D D [idx]) ∧
-      Conv (.ibox I D idx) T := by
-  generalize ht : Term.iroll I D idx arg = tm at h
+      ValidType Γ Pa ∧
+      HasZeroType Γ idx (.box I .unitTy) ∧
+      HasQTypeM σ Γ γ_a arg (interpIPoly I D D Pa [idx]) ∧
+      Conv (.ibox I D Pa idx) T := by
+  generalize ht : Term.iroll I D Pa idx arg = tm at h
   induction h with
-  | @iroll σ' _ γ_a _ _ _ _ hwf hidx ha _ _ =>
-    injection ht with hI hD hi ha'
-    subst hI; subst hD; subst hi; subst ha'
-    exact ⟨γ_a, SubUsageM.refl σ' γ_a, hwf, hidx, ha, Conv.refl _⟩
+  | @iroll σ' _ γ_a _ _ _ _ _ l hwf hPa hidx ha _ _ _ =>
+    injection ht with hI hD hA hi ha'
+    subst hI; subst hD; subst hA; subst hi; subst ha'
+    exact ⟨γ_a, SubUsageM.refl σ' γ_a, hwf, ⟨l, hPa⟩, hidx, ha, Conv.refl _⟩
   | subUsage _ hsub ih =>
-    obtain ⟨γ_a, hsub', hwf, hidx, ha, hc⟩ := ih ht
-    exact ⟨γ_a, SubUsageM.trans hsub' hsub, hwf, hidx, ha, hc⟩
+    obtain ⟨γ_a, hsub', hwf, hPa, hidx, ha, hc⟩ := ih ht
+    exact ⟨γ_a, SubUsageM.trans hsub' hsub, hwf, hPa, hidx, ha, hc⟩
   | subType _ _ hst ih _ =>
-    obtain ⟨γ_a, hsub', hwf, hidx, ha, hc⟩ := ih ht
-    exact ⟨γ_a, hsub', hwf, hidx, ha, (subType_rigid_left hst rfl rfl hc.symm).symm⟩
+    obtain ⟨γ_a, hsub', hwf, hPa, hidx, ha, hc⟩ := ih ht
+    exact ⟨γ_a, hsub', hwf, hPa, hidx, ha, (subType_rigid_left hst rfl rfl hc.symm).symm⟩
   | _ => cases ht
 
 theorem isectIntro_typing_invM {σ : Mode} {Γ : Ctx} {γ : Usage} {A₀ B₀ w p T : Term}
@@ -1083,26 +1122,28 @@ theorem nonComp_step_to_parRed {σ : Mode} {Γ : Ctx} {γ : Usage} {t t' T : Ter
         (ParRed.refl _) (ParRed.refl _)
     | caseSumInl => exact ParRed.caseSumInl (ParRed.refl _) (ParRed.refl _)
     | caseSumInr => exact ParRed.caseSumInr (ParRed.refl _) (ParRed.refl _)
-  | indBox _ _ _ _ _ _ ihs =>
+  | indBox _ _ _ _ _ _ _ _ ihs =>
     cases hs with
     | indBoxScrut hss =>
-      exact ParRed.indBoxCong (ParRed.refl _) (ParRed.refl _)
+      exact ParRed.indBoxCong (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
         (ihs (fun D hc => nomatch conv_typeHead_eq hc rfl rfl) hss)
     | indBoxBeta =>
-      exact ParRed.indBoxBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
-  | outNu _ iht =>
+      exact ParRed.indBoxBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+  | outNu _ _ _ iht =>
     cases hs with
     | outNuScrut hts =>
-      exact ParRed.outNuCong (iht (fun D hc => nomatch conv_typeHead_eq hc rfl rfl) hts)
+      exact ParRed.outNuCong (ParRed.refl _)
+        (iht (fun D hc => nomatch conv_typeHead_eq hc rfl rfl) hts)
     | outNuBeta =>
-      exact ParRed.outNuBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
-  | indIBox _ _ _ _ _ _ _ _ _ ihs =>
+      exact ParRed.outNuBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+  | indIBox _ _ _ _ _ _ _ _ _ _ _ ihs =>
     cases hs with
     | indIBoxScrut hss =>
-      exact ParRed.indIBoxCong (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+      exact ParRed.indIBoxCong (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
         (ihs (fun D hc => nomatch conv_typeHead_eq hc rfl rfl) hss)
     | indIBoxBeta =>
       exact ParRed.indIBoxBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+        (ParRed.refl _)
   | isectBase _ ihm =>
     cases hs with
     | isectBaseCong hms =>

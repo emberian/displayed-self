@@ -22,7 +22,6 @@ This module provides:
 namespace DisplayedSelf.Core
 
 open DisplayedSelf.Core.Grades
-open DisplayedSelf.Functorial.Dilemma (PolyDesc polyBool)
 
 /-! ## Pure (`fixComp`-Free) Operational Fragment (`PureStep`, `PureSteps`) -/
 
@@ -53,30 +52,32 @@ inductive PureStep : Term → Term → Prop where
       PureStep (.caseSum r C A B (.inl A₀ B₀ a) l b) (subst0 a l)
   | caseSumInr {r : Grade} {C A B A₀ B₀ a l b : Term} :
       PureStep (.caseSum r C A B (.inr A₀ B₀ a) l b) (subst0 a b)
-  | indBoxScrut {P : PolyDesc} {M step s s' : Term} :
-      PureStep s s' → PureStep (.indBox P M step s) (.indBox P M step s')
-  | indBoxBeta {P : PolyDesc} {M step v : Term} :
-      PureStep (.indBox P M step (.roll P v))
+  | indBoxScrut {P : PPolyDesc} {Pa M step s s' : Term} :
+      PureStep s s' → PureStep (.indBox P Pa M step s) (.indBox P Pa M step s')
+  | indBoxBeta {P : PPolyDesc} {Pa Pb M step v : Term} :
+      PureStep (.indBox P Pa M step (.roll P Pb v))
         (.app .one (.app .zero step v)
-          (liftAllPoly P (.box P) M
-            (.lam .one (.box P)
-              (.indBox P (rename (liftRen (· + 1)) M) (rename (· + 1) step) (.var 0))) v))
-  | outNuScrut {P : PolyDesc} {t t' : Term} :
-      PureStep t t' → PureStep (.outNu P t) (.outNu P t')
-  | outNuBeta {P : PolyDesc} {S coalg seed : Term} :
-      PureStep (.outNu P (.unfoldNu P S coalg seed))
-        (mapPoly P S (.nuBox P)
-          (.lam .one S (.unfoldNu P (rename (· + 1) S) (rename (· + 1) coalg) (.var 0)))
+          (liftAllPoly P Pa (.box P Pa) M
+            (.lam .one (.box P Pa)
+              (.indBox P (rename (· + 1) Pa) (rename (liftRen (· + 1)) M)
+                (rename (· + 1) step) (.var 0))) v))
+  | outNuScrut {P : PPolyDesc} {Pa t t' : Term} :
+      PureStep t t' → PureStep (.outNu P Pa t) (.outNu P Pa t')
+  | outNuBeta {P : PPolyDesc} {Pa Pb S coalg seed : Term} :
+      PureStep (.outNu P Pa (.unfoldNu P Pb S coalg seed))
+        (mapPoly P Pa S (.nuBox P Pa)
+          (.lam .one S
+            (.unfoldNu P (rename (· + 1) Pa) (rename (· + 1) S) (rename (· + 1) coalg) (.var 0)))
           (.app .one coalg seed))
-  | indIBoxScrut {I : PolyDesc} {D : IPolyDesc} {M step idx s s' : Term} :
-      PureStep s s' → PureStep (.indIBox I D M step idx s) (.indIBox I D M step idx s')
-  | indIBoxBeta {I : PolyDesc} {D : IPolyDesc} {M step idx idx' v : Term} :
-      PureStep (.indIBox I D M step idx (.iroll I D idx' v))
+  | indIBoxScrut {I : PPolyDesc} {D : IPolyDesc} {Pa M step idx s s' : Term} :
+      PureStep s s' → PureStep (.indIBox I D Pa M step idx s) (.indIBox I D Pa M step idx s')
+  | indIBoxBeta {I : PPolyDesc} {D : IPolyDesc} {Pa Pb M step idx idx' v : Term} :
+      PureStep (.indIBox I D Pa M step idx (.iroll I D Pb idx' v))
         (.app .one (.app .zero (.app .zero step idx') v)
-          (liftAllIPoly I D D [idx'] M
-            (.lam .zero (.box I)
-              (.lam .one (.ibox I D (.var 0))
-                (.indIBox I D (rename (liftRen (liftRen (· + 2))) M)
+          (liftAllIPoly I D D Pa [idx'] M
+            (.lam .zero (.box I .unitTy)
+              (.lam .one (.ibox I D (rename (· + 1) Pa) (.var 0))
+                (.indIBox I D (rename (· + 2) Pa) (rename (liftRen (liftRen (· + 2))) M)
                   (rename (· + 2) step) (.var 1) (.var 0)))) v))
   | isectBaseCong {m m' : Term} :
       PureStep m m' → PureStep (.isectBase m) (.isectBase m')
@@ -103,24 +104,19 @@ theorem PureStep.psubst {t u : Term} (h : PureStep t u) (θ : Nat → Term) :
     PureStep (Core.psubst θ t) (Core.psubst θ u) := by
   induction h <;>
     simp only [Core.psubst, psubst_subst0_comm, psubst_subst2_comm,
-      psubst_liftAllPoly, psubst_mapPoly, psubst_liftAllIPoly, List.map_cons, List.map_nil]
-  case indBoxBeta P M step v =>
-    rw [show Core.psubst (liftSub θ) (rename (· + 1) step) = _ from liftSubN_add 1 θ step,
-      show Core.psubst (liftSub (liftSub θ)) (rename (liftRen (· + 1)) M) = _ from liftSubN_lift_add 1 θ M]
+      psubst_liftAllPoly, psubst_mapPoly, psubst_liftAllIPoly, List.map_cons, List.map_nil,
+      psubst_lift1_shift, psubst_lift2_shift]
+  case indBoxBeta P Pa Pb M step v =>
+    rw [show Core.psubst (liftSub (liftSub θ)) (rename (liftRen (· + 1)) M) = _ from liftSubN_lift_add 1 θ M]
     exact .indBoxBeta
-  case outNuBeta P S coalg seed =>
-    rw [show Core.psubst (liftSub θ) (rename (· + 1) S) = _ from liftSubN_add 1 θ S,
-      show Core.psubst (liftSub θ) (rename (· + 1) coalg) = _ from liftSubN_add 1 θ coalg]
+  case outNuBeta P Pa Pb S coalg seed =>
     exact .outNuBeta
-  case indIBoxBeta I D M step idx idx' v =>
-    have hst : Core.psubst (liftSub (liftSub θ)) (rename (· + 2) step) =
-        rename (· + 2) (Core.psubst θ step) := by
-      have := liftSubN_add 2 θ step; simpa [liftSubN] using this
+  case indIBoxBeta I D Pa Pb M step idx idx' v =>
     have hM : Core.psubst (liftSub (liftSub (liftSub (liftSub θ)))) (rename (liftRen (liftRen (· + 2))) M) =
         rename (liftRen (liftRen (· + 2))) (Core.psubst (liftSub (liftSub θ)) M) := by
       have := liftSubN_lift2_add 2 θ M; simpa [liftSubN] using this
     have hv1 : liftSub (liftSub θ) 1 = .var 1 := rfl
-    rw [hst, hM, hv1]
+    rw [hM, hv1]
     exact .indIBoxBeta
   all_goals solve | constructor | constructor <;> assumption
 
@@ -191,12 +187,17 @@ theorem pureStep_to_parRed {t u : Term} (h : PureStep t u) : ParRed t u := by
         ih (ParRed.refl _) (ParRed.refl _)
   | caseSumInl => exact ParRed.caseSumInl (ParRed.refl _) (ParRed.refl _)
   | caseSumInr => exact ParRed.caseSumInr (ParRed.refl _) (ParRed.refl _)
-  | indBoxScrut _ ih => exact ParRed.indBoxCong (ParRed.refl _) (ParRed.refl _) ih
-  | indBoxBeta => exact ParRed.indBoxBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
-  | outNuScrut _ ih => exact ParRed.outNuCong ih
-  | outNuBeta => exact ParRed.outNuBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
-  | indIBoxScrut _ ih => exact ParRed.indIBoxCong (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) ih
-  | indIBoxBeta => exact ParRed.indIBoxBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+  | indBoxScrut _ ih => exact ParRed.indBoxCong (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) ih
+  | indBoxBeta =>
+      exact ParRed.indBoxBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+  | outNuScrut _ ih => exact ParRed.outNuCong (ParRed.refl _) ih
+  | outNuBeta =>
+      exact ParRed.outNuBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+  | indIBoxScrut _ ih =>
+      exact ParRed.indIBoxCong (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) ih
+  | indIBoxBeta =>
+      exact ParRed.indIBoxBeta (ParRed.refl _) (ParRed.refl _) (ParRed.refl _) (ParRed.refl _)
+        (ParRed.refl _)
   | isectBaseCong _ ih => exact ParRed.isectBaseCong ih
   | isectBaseBeta => exact ParRed.isectBaseBeta (ParRed.refl _)
   | isectFiberCong _ ih => exact ParRed.isectFiberCong ih
@@ -240,20 +241,21 @@ theorem PureSteps.caseSumScrut {r : Grade} {C A B s s' l b : Term} (h : PureStep
   | refl _ => exact PureSteps.refl _
   | step hs _ ih => exact PureSteps.step (PureStep.caseSumScrut hs) ih
 
-theorem PureSteps.indBoxScrut {P : PolyDesc} {M step s s' : Term} (h : PureSteps s s') :
-    PureSteps (.indBox P M step s) (.indBox P M step s') := by
+theorem PureSteps.indBoxScrut {P : PPolyDesc} {Pa M step s s' : Term} (h : PureSteps s s') :
+    PureSteps (.indBox P Pa M step s) (.indBox P Pa M step s') := by
   induction h with
   | refl _ => exact PureSteps.refl _
   | step hs _ ih => exact PureSteps.step (PureStep.indBoxScrut hs) ih
 
-theorem PureSteps.outNuScrut {P : PolyDesc} {t t' : Term} (h : PureSteps t t') :
-    PureSteps (.outNu P t) (.outNu P t') := by
+theorem PureSteps.outNuScrut {P : PPolyDesc} {Pa t t' : Term} (h : PureSteps t t') :
+    PureSteps (.outNu P Pa t) (.outNu P Pa t') := by
   induction h with
   | refl _ => exact PureSteps.refl _
   | step hs _ ih => exact PureSteps.step (PureStep.outNuScrut hs) ih
 
-theorem PureSteps.indIBoxScrut {I : PolyDesc} {D : IPolyDesc} {M step idx s s' : Term} (h : PureSteps s s') :
-    PureSteps (.indIBox I D M step idx s) (.indIBox I D M step idx s') := by
+theorem PureSteps.indIBoxScrut {I : PPolyDesc} {D : IPolyDesc} {Pa M step idx s s' : Term}
+    (h : PureSteps s s') :
+    PureSteps (.indIBox I D Pa M step idx s) (.indIBox I D Pa M step idx s') := by
   induction h with
   | refl _ => exact PureSteps.refl _
   | step hs _ ih => exact PureSteps.step (PureStep.indIBoxScrut hs) ih
@@ -309,37 +311,39 @@ def stepOptAux (allowFix : Bool) : Term → Option Term
       | .inl _ _ a => some (subst0 a l)
       | .inr _ _ a => some (subst0 a b)
       | _ => (stepOptAux allowFix s).map (fun s' => .caseSum r C A B s' l b)
-  | .indBox P M step s =>
+  | .indBox P Pa M step s =>
       match s with
-      | .roll P' v =>
+      | .roll P' _ v =>
           if P' = P then
             some (.app .one (.app .zero step v)
-              (liftAllPoly P (.box P) M
-                (.lam .one (.box P)
-                  (.indBox P (rename (liftRen (· + 1)) M) (rename (· + 1) step) (.var 0))) v))
+              (liftAllPoly P Pa (.box P Pa) M
+                (.lam .one (.box P Pa)
+                  (.indBox P (rename (· + 1) Pa) (rename (liftRen (· + 1)) M)
+                    (rename (· + 1) step) (.var 0))) v))
           else none
-      | _ => (stepOptAux allowFix s).map (fun s' => .indBox P M step s')
-  | .outNu P t =>
+      | _ => (stepOptAux allowFix s).map (fun s' => .indBox P Pa M step s')
+  | .outNu P Pa t =>
       match t with
-      | .unfoldNu P' S coalg seed =>
+      | .unfoldNu P' _ S coalg seed =>
           if P' = P then
-            some (mapPoly P S (.nuBox P)
-              (.lam .one S (.unfoldNu P (rename (· + 1) S) (rename (· + 1) coalg) (.var 0)))
+            some (mapPoly P Pa S (.nuBox P Pa)
+              (.lam .one S
+                (.unfoldNu P (rename (· + 1) Pa) (rename (· + 1) S) (rename (· + 1) coalg) (.var 0)))
               (.app .one coalg seed))
           else none
-      | _ => (stepOptAux allowFix t).map (Term.outNu P)
-  | .indIBox I D M step idx s =>
+      | _ => (stepOptAux allowFix t).map (Term.outNu P Pa)
+  | .indIBox I D Pa M step idx s =>
       match s with
-      | .iroll I' D' idx' v =>
+      | .iroll I' D' _ idx' v =>
           if I' = I ∧ D' = D then
             some (.app .one (.app .zero (.app .zero step idx') v)
-              (liftAllIPoly I D D [idx'] M
-                (.lam .zero (.box I)
-                  (.lam .one (.ibox I D (.var 0))
-                    (.indIBox I D (rename (liftRen (liftRen (· + 2))) M)
+              (liftAllIPoly I D D Pa [idx'] M
+                (.lam .zero (.box I .unitTy)
+                  (.lam .one (.ibox I D (rename (· + 1) Pa) (.var 0))
+                    (.indIBox I D (rename (· + 2) Pa) (rename (liftRen (liftRen (· + 2))) M)
                       (rename (· + 2) step) (.var 1) (.var 0)))) v))
           else none
-      | _ => (stepOptAux allowFix s).map (fun s' => .indIBox I D M step idx s')
+      | _ => (stepOptAux allowFix s).map (fun s' => .indIBox I D Pa M step idx s')
   | .isectBase m =>
       match m with
       | .isectIntro _ _ w _ => some w
@@ -418,7 +422,7 @@ private theorem stepOptAux_sound (allowFix : Bool) {t res : Term}
     · obtain ⟨s', hs', rfl⟩ := of_optMap h
       have ih := ihs hs'
       cases allowFix <;> first | exact PureStep.caseSumScrut ih | exact Step.caseSumScrut ih
-  | indBox P M step s _ _ ihs =>
+  | indBox P Pa M step s _ _ _ ihs =>
     unfold stepOptAux at h
     split at h
     · split at h
@@ -427,7 +431,7 @@ private theorem stepOptAux_sound (allowFix : Bool) {t res : Term}
     · obtain ⟨s', hs', rfl⟩ := of_optMap h
       have ih := ihs hs'
       cases allowFix <;> first | exact PureStep.indBoxScrut ih | exact Step.indBoxScrut ih
-  | outNu P t iht =>
+  | outNu P Pa t _ iht =>
     unfold stepOptAux at h
     split at h
     · split at h
@@ -436,7 +440,7 @@ private theorem stepOptAux_sound (allowFix : Bool) {t res : Term}
     · obtain ⟨t', ht', rfl⟩ := of_optMap h
       have ih := iht ht'
       cases allowFix <;> first | exact PureStep.outNuScrut ih | exact Step.outNuScrut ih
-  | indIBox I D M step idx s _ _ _ ihs =>
+  | indIBox I D Pa M step idx s _ _ _ _ ihs =>
     unfold stepOptAux at h
     split at h
     · split at h
@@ -724,56 +728,57 @@ theorem rConv_of_rCdIter {j k : Nat} {r₁ r₂ : RTerm} (h : rCdIter j r₁ = r
 /-! ## Derived Non-Dependent Polynomial Catamorphism (`forgetAllPoly`, `foldBox`) -/
 
 /-- Linearly strips the `0`-graded constructor-equality witnesses from
-`ih : allPoly P X (rename (· + 1) R) v` to produce `interpPoly P R` at the exact same usage. -/
-def forgetAllPoly : PolyDesc → (X R v ih : Term) → Term
-  | .void, _, _, _, ih => ih
-  | .unit, _, _, _, ih => .letPair .zero .one .unitTy ih (.var 0)
-  | .recVar, _, _, _, ih => ih
-  | .sum Q₁ Q₂, X, R, v, ih =>
-      let A₁ := interpPoly Q₁ X
-      let A₂ := interpPoly Q₂ X
+`ih : allPoly P Pa X (rename (· + 1) R) v` to produce `interpPoly P Pa R` at the exact same usage. -/
+def forgetAllPoly : PPolyDesc → (Pa X R v ih : Term) → Term
+  | .void, _, _, _, _, ih => ih
+  | .unit, _, _, _, _, ih => .letPair .zero .one .unitTy ih (.var 0)
+  | .param, _, _, _, _, ih => .isectBase ih
+  | .recVar, _, _, _, _, ih => ih
+  | .sum Q₁ Q₂, Pa, X, R, v, ih =>
+      let A₁ := interpPoly Q₁ Pa X
+      let A₂ := interpPoly Q₂ Pa X
       let S  := Term.sumTy A₁ A₂
       let R₁ := rename (· + 1) R
-      let Out := interpPoly (.sum Q₁ Q₂) R
+      let Out := interpPoly (.sum Q₁ Q₂) Pa R
       let L_ty := Term.sigma .zero A₁
         (.sigma .zero
           (.eqTy (rename (· + 1) S)
             (.inl (rename (· + 1) A₁) (rename (· + 1) A₂) (.var 0))
             (rename (· + 1) v))
-          (allPoly Q₁ (rename (· + 2) X) (rename (liftRen (· + 2)) R₁) (.var 1)))
+          (allPoly Q₁ (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) R₁) (.var 1)))
       let R_ty := Term.sigma .zero A₂
         (.sigma .zero
           (.eqTy (rename (· + 1) S)
             (.inr (rename (· + 1) A₁) (rename (· + 1) A₂) (.var 0))
             (rename (· + 1) v))
-          (allPoly Q₂ (rename (· + 2) X) (rename (liftRen (· + 2)) R₁) (.var 1)))
+          (allPoly Q₂ (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) R₁) (.var 1)))
       .caseSum .one (rename (· + 1) Out) L_ty R_ty ih
         (.letPair .zero .one (rename (· + 2) Out) (.var 0)
           (.letPair .zero .one (rename (· + 4) Out) (.var 0)
-            (.inl (interpPoly Q₁ (rename (· + 5) R)) (interpPoly Q₂ (rename (· + 5) R))
-              (forgetAllPoly Q₁ (rename (· + 5) X) (rename (· + 5) R) (.var 3) (.var 0)))))
+            (.inl (interpPoly Q₁ (rename (· + 5) Pa) (rename (· + 5) R)) (interpPoly Q₂ (rename (· + 5) Pa) (rename (· + 5) R))
+              (forgetAllPoly Q₁ (rename (· + 5) Pa) (rename (· + 5) X) (rename (· + 5) R) (.var 3) (.var 0)))))
         (.letPair .zero .one (rename (· + 2) Out) (.var 0)
           (.letPair .zero .one (rename (· + 4) Out) (.var 0)
-            (.inr (interpPoly Q₁ (rename (· + 5) R)) (interpPoly Q₂ (rename (· + 5) R))
-              (forgetAllPoly Q₂ (rename (· + 5) X) (rename (· + 5) R) (.var 3) (.var 0)))))
-  | .prod Q₁ Q₂, X, R, _, ih =>
-      let Out := interpPoly (.prod Q₁ Q₂) R
+            (.inr (interpPoly Q₁ (rename (· + 5) Pa) (rename (· + 5) R)) (interpPoly Q₂ (rename (· + 5) Pa) (rename (· + 5) R))
+              (forgetAllPoly Q₂ (rename (· + 5) Pa) (rename (· + 5) X) (rename (· + 5) R) (.var 3) (.var 0)))))
+  | .prod Q₁ Q₂, Pa, X, R, _, ih =>
+      let Out := interpPoly (.prod Q₁ Q₂) Pa R
       .letPair .zero .one (rename (· + 1) Out) ih
         (.letPair .zero .one (rename (· + 3) Out) (.var 0)
           (.letPair .zero .one (rename (· + 5) Out) (.var 0)
             (.letPair .one .one (rename (· + 7) Out) (.var 0)
-              (.pair .one (interpPoly Q₁ (rename (· + 8) R))
-                (rename (· + 1) (interpPoly Q₂ (rename (· + 8) R)))
-                (forgetAllPoly Q₁ (rename (· + 8) X) (rename (· + 8) R) (.var 7) (.var 1))
-                (forgetAllPoly Q₂ (rename (· + 8) X) (rename (· + 8) R) (.var 5) (.var 0))))))
+              (.pair .one (interpPoly Q₁ (rename (· + 8) Pa) (rename (· + 8) R))
+                (rename (· + 1) (interpPoly Q₂ (rename (· + 8) Pa) (rename (· + 8) R)))
+                (forgetAllPoly Q₁ (rename (· + 8) Pa) (rename (· + 8) X) (rename (· + 8) R) (.var 7) (.var 1))
+                (forgetAllPoly Q₂ (rename (· + 8) Pa) (rename (· + 8) X) (rename (· + 8) R) (.var 5) (.var 0))))))
 
-theorem psubst_forgetAllPoly (σ : Nat → Term) (Q : PolyDesc) (X R v ih : Term) :
-    psubst σ (forgetAllPoly Q X R v ih) =
-      forgetAllPoly Q (psubst σ X) (psubst σ R) (psubst σ v) (psubst σ ih) := by
+theorem psubst_forgetAllPoly (σ : Nat → Term) (Q : PPolyDesc) (Pa X R v ih : Term) :
+    psubst σ (forgetAllPoly Q Pa X R v ih) =
+      forgetAllPoly Q (psubst σ Pa) (psubst σ X) (psubst σ R) (psubst σ v) (psubst σ ih) := by
   have s1 := liftSubN_add 1
   simp only [liftSubN] at s1
-  induction Q generalizing σ X R v ih with
-  | void | unit | recVar => rfl
+  induction Q generalizing σ Pa X R v ih with
+  | void | unit | param | recVar => rfl
   | sum L K hL hK =>
     have s2 := liftSubN_add 2 σ
     have s4 := liftSubN_add 4 σ
@@ -790,48 +795,51 @@ theorem psubst_forgetAllPoly (σ : Nat → Term) (Q : PolyDesc) (X R v ih : Term
     simp only [liftSubN] at s3 s5 s7 s8
     simp only [forgetAllPoly, psubst, liftSub, rename, psubst_interpPoly, s1, s3, s5, s7, s8, hL, hK]
 
-theorem rename_forgetAllPoly (ξ : Nat → Nat) (Q : PolyDesc) (X R v ih : Term) :
-    rename ξ (forgetAllPoly Q X R v ih) =
-      forgetAllPoly Q (rename ξ X) (rename ξ R) (rename ξ v) (rename ξ ih) := by
-  simpa only [rename_eq_psubst] using psubst_forgetAllPoly (fun i => .var (ξ i)) Q X R v ih
+theorem rename_forgetAllPoly (ξ : Nat → Nat) (Q : PPolyDesc) (Pa X R v ih : Term) :
+    rename ξ (forgetAllPoly Q Pa X R v ih) =
+      forgetAllPoly Q (rename ξ Pa) (rename ξ X) (rename ξ R) (rename ξ v) (rename ξ ih) := by
+  simpa only [rename_eq_psubst] using psubst_forgetAllPoly (fun i => .var (ξ i)) Q Pa X R v ih
 
-/-- Step adapter lowering a non-dependent algebra `step : Π (_ :^1 interpPoly P R), R↑` to an
+/-- Step adapter lowering a non-dependent algebra `step : Π (_ :^1 interpPoly P Pa R), R↑` to an
 `indBox` displayed step `indBoxStepTy P (rename (· + 1) R)`. -/
-def foldBoxStep (P : PolyDesc) (R step : Term) : Term :=
-  .lam .zero (interpPoly P (.box P))
-    (.lam .one (allPoly P (.box P) (rename (· + 2) R) (.var 0))
+def foldBoxStep (P : PPolyDesc) (Pa R step : Term) : Term :=
+  .lam .zero (interpPoly P Pa (.box P Pa))
+    (.lam .one (allPoly P (rename (· + 1) Pa) (.box P (rename (· + 1) Pa)) (rename (· + 2) R) (.var 0))
       (.app .one (rename (· + 2) step)
-        (forgetAllPoly P (.box P) (rename (· + 2) R) (.var 1) (.var 0))))
+        (forgetAllPoly P (rename (· + 2) Pa) (.box P (rename (· + 2) Pa)) (rename (· + 2) R)
+          (.var 1) (.var 0))))
 
-/-- Derived non-dependent polynomial catamorphism `foldBox P R step scrut` over `box P`,
+/-- Derived non-dependent polynomial catamorphism `foldBox P Pa R step scrut` over `box P Pa`,
 defined directly via `Term.indBox` and `forgetAllPoly`. -/
-def foldBox (P : PolyDesc) (R step scrut : Term) : Term :=
-  .indBox P (rename (· + 1) R) (foldBoxStep P R step) scrut
+def foldBox (P : PPolyDesc) (Pa R step scrut : Term) : Term :=
+  .indBox P Pa (rename (· + 1) R) (foldBoxStep P Pa R step) scrut
 
-theorem rename_foldBoxStep (ξ : Nat → Nat) (P : PolyDesc) (R step : Term) :
-    rename ξ (foldBoxStep P R step) = foldBoxStep P (rename ξ R) (rename ξ step) := by
+theorem rename_foldBoxStep (ξ : Nat → Nat) (P : PPolyDesc) (Pa R step : Term) :
+    rename ξ (foldBoxStep P Pa R step) = foldBoxStep P (rename ξ Pa) (rename ξ R) (rename ξ step) := by
   have hr2 : ∀ t, rename (liftRen (liftRen ξ)) (rename (· + 2) t) = rename (· + 2) (rename ξ t) :=
     fun t => by simpa [liftRenN] using liftRenN_add 2 ξ t
   dsimp only [foldBoxStep]
-  simp only [rename, liftRen, rename_interpPoly, rename_allPoly, rename_forgetAllPoly, hr2]
+  simp only [rename, liftRen, rename_interpPoly, rename_allPoly, rename_forgetAllPoly, hr2,
+    rename_lift1_shift]
 
-theorem psubst_foldBoxStep (σ : Nat → Term) (P : PolyDesc) (R step : Term) :
-    psubst σ (foldBoxStep P R step) = foldBoxStep P (psubst σ R) (psubst σ step) := by
+theorem psubst_foldBoxStep (σ : Nat → Term) (P : PPolyDesc) (Pa R step : Term) :
+    psubst σ (foldBoxStep P Pa R step) = foldBoxStep P (psubst σ Pa) (psubst σ R) (psubst σ step) := by
   have hs2 : ∀ t, psubst (liftSub (liftSub σ)) (rename (· + 2) t) = rename (· + 2) (psubst σ t) :=
     fun t => by simpa [liftSubN] using liftSubN_add 2 σ t
   dsimp only [foldBoxStep]
-  simp only [psubst, liftSub, rename, psubst_interpPoly, psubst_allPoly, psubst_forgetAllPoly, hs2]
+  simp only [psubst, liftSub, rename, psubst_interpPoly, psubst_allPoly, psubst_forgetAllPoly, hs2,
+    psubst_lift1_shift]
 
-@[simp] theorem rename_foldBox (ξ : Nat → Nat) (P : PolyDesc) (R step scrut : Term) :
-    rename ξ (foldBox P R step scrut) =
-      foldBox P (rename ξ R) (rename ξ step) (rename ξ scrut) := by
+@[simp] theorem rename_foldBox (ξ : Nat → Nat) (P : PPolyDesc) (Pa R step scrut : Term) :
+    rename ξ (foldBox P Pa R step scrut) =
+      foldBox P (rename ξ Pa) (rename ξ R) (rename ξ step) (rename ξ scrut) := by
   have hr1 : rename (liftRen ξ) (rename (· + 1) R) = rename (· + 1) (rename ξ R) := by
     simpa [liftRenN] using liftRenN_add 1 ξ R
   simp only [foldBox, rename, hr1, rename_foldBoxStep]
 
-@[simp] theorem psubst_foldBox (σ : Nat → Term) (P : PolyDesc) (R step scrut : Term) :
-    psubst σ (foldBox P R step scrut) =
-      foldBox P (psubst σ R) (psubst σ step) (psubst σ scrut) := by
+@[simp] theorem psubst_foldBox (σ : Nat → Term) (P : PPolyDesc) (Pa R step scrut : Term) :
+    psubst σ (foldBox P Pa R step scrut) =
+      foldBox P (psubst σ Pa) (psubst σ R) (psubst σ step) (psubst σ scrut) := by
   have hs1 : psubst (liftSub σ) (rename (· + 1) R) = rename (· + 1) (psubst σ R) := by
     simpa [liftSubN] using liftSubN_add 1 σ R
   simp only [foldBox, psubst, hs1, psubst_foldBoxStep]
@@ -907,72 +915,81 @@ private theorem letPairZeroOne_const {σ : Mode} {Δ : Ctx} {γ_s : Usage}
   rwa [hvec, subst0_rename_one] at hlp
 
 /-- **QTT Typing for `forgetAllPoly` (`forgetAllPoly_typed`)**:
-Strips the `0`-graded equality/shape wrappers from `ih : allPoly P X (rename (· + 1) R) v`
-linearly to produce `interpPoly P R` at the exact same usage `γ`. -/
-theorem forgetAllPoly_typed (P : PolyDesc) {σ : Mode} {Γ : Ctx} {γ : Usage}
-    {X R v ih : Term} {lR : Nat}
+Strips the `0`-graded equality/shape wrappers from `ih : allPoly P Pa X (rename (· + 1) R) v`
+linearly to produce `interpPoly P Pa R` at the exact same usage `γ`. -/
+theorem forgetAllPoly_typed (P : PPolyDesc) {σ : Mode} {Γ : Ctx} {γ : Usage}
+    {Pa X R v ih : Term} {lR : Nat}
+    (hPa : HasZeroType Γ Pa (.univ lR))
     (hR : HasZeroType Γ R (.univ lR))
-    (hih : HasQTypeM σ Γ γ ih (allPoly P X (rename (· + 1) R) v)) :
-    HasQTypeM σ Γ γ (forgetAllPoly P X R v ih) (interpPoly P R) := by
-  induction P generalizing Γ γ X R v ih with
+    (hih : HasQTypeM σ Γ γ ih (allPoly P Pa X (rename (· + 1) R) v)) :
+    HasQTypeM σ Γ γ (forgetAllPoly P Pa X R v ih) (interpPoly P Pa R) := by
+  induction P generalizing Γ γ Pa X R v ih with
   | void => exact hih
   | unit =>
     exact letPairZeroOne_const HasQTypeM.unitTy rfl rfl hih (var0_typed HasQTypeM.unitTy)
+  | param => exact HasQTypeM.isectBase hih
   | recVar =>
     dsimp only [allPoly] at hih
     rwa [subst0_rename_one] at hih
   | sum Q₁ Q₂ ih₁ ih₂ =>
-    let Out := interpPoly (.sum Q₁ Q₂) R
-    have hOut : HasZeroType Γ Out (.univ lR) := interpPoly_wf_level (.sum Q₁ Q₂) hR
+    let Out := interpPoly (.sum Q₁ Q₂) Pa R
+    have hOut : HasZeroType Γ Out (.univ lR) := interpPoly_wf_level (.sum Q₁ Q₂) hPa hR
     obtain ⟨_, hsum_wf⟩ := qtt_type_regularity hih
     obtain ⟨_, _, hL_wf, hR_wf⟩ := sumTy_type_inv hsum_wf
-    have hBranch : ∀ (Q_sub : PolyDesc) {Dom Eq₀ : Term} {lB : Nat}
+    have hBranch : ∀ (Q_sub : PPolyDesc) {Dom Eq₀ : Term} {lB : Nat}
         (hB_wf : HasZeroType Γ
           (.sigma .zero Dom
             (.sigma .zero Eq₀
-              (allPoly Q_sub (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))))
+              (allPoly Q_sub (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))))
           (.univ lB))
-        (ih_sub : ∀ {Δ : Ctx} {δ : Usage} {X' R' v' ih' : Term},
+        (ih_sub : ∀ {Δ : Ctx} {δ : Usage} {Pa' X' R' v' ih' : Term},
+          HasZeroType Δ Pa' (.univ lR) →
           HasZeroType Δ R' (.univ lR) →
-          HasQTypeM σ Δ δ ih' (allPoly Q_sub X' (rename (· + 1) R') v') →
-          HasQTypeM σ Δ δ (forgetAllPoly Q_sub X' R' v' ih') (interpPoly Q_sub R'))
+          HasQTypeM σ Δ δ ih' (allPoly Q_sub Pa' X' (rename (· + 1) R') v') →
+          HasQTypeM σ Δ δ (forgetAllPoly Q_sub Pa' X' R' v' ih') (interpPoly Q_sub Pa' R'))
         (inj : Term → Term)
         (hinj : ∀ {W₁ W₂ W₃ W₄ : Term} {u : Term},
           HasZeroType (W₁ :: W₂ :: W₃ :: W₄ ::
             .sigma .zero Dom
               (.sigma .zero Eq₀
-                (allPoly Q_sub (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ)
+                (allPoly Q_sub (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ)
+            (rename (· + 5) Pa) (.univ lR) →
+          HasZeroType (W₁ :: W₂ :: W₃ :: W₄ ::
+            .sigma .zero Dom
+              (.sigma .zero Eq₀
+                (allPoly Q_sub (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ)
             (rename (· + 5) R) (.univ lR) →
           HasQTypeM σ (W₁ :: W₂ :: W₃ :: W₄ ::
             .sigma .zero Dom
               (.sigma .zero Eq₀
-                (allPoly Q_sub (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ)
+                (allPoly Q_sub (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ)
             (Grade.mul σ.toGrade .one :: .zero :: zeroVec
               (W₃ :: W₄ :: .sigma .zero Dom
                 (.sigma .zero Eq₀
-                  (allPoly Q_sub (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ).length)
-            u (interpPoly Q_sub (rename (· + 5) R)) →
+                  (allPoly Q_sub (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ).length)
+            u (interpPoly Q_sub (rename (· + 5) Pa) (rename (· + 5) R)) →
           HasQTypeM σ (W₁ :: W₂ :: W₃ :: W₄ ::
             .sigma .zero Dom
               (.sigma .zero Eq₀
-                (allPoly Q_sub (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ)
+                (allPoly Q_sub (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ)
             (Grade.mul σ.toGrade .one :: .zero :: zeroVec
               (W₃ :: W₄ :: .sigma .zero Dom
                 (.sigma .zero Eq₀
-                  (allPoly Q_sub (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ).length)
-            (inj u) (Term.sumTy (interpPoly Q₁ (rename (· + 5) R)) (interpPoly Q₂ (rename (· + 5) R)))),
+                  (allPoly Q_sub (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ).length)
+            (inj u) (Term.sumTy (interpPoly Q₁ (rename (· + 5) Pa) (rename (· + 5) R)) (interpPoly Q₂ (rename (· + 5) Pa) (rename (· + 5) R)))),
         HasQTypeM σ (.sigma .zero Dom
             (.sigma .zero Eq₀
-              (allPoly Q_sub (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ)
+              (allPoly Q_sub (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1))) :: Γ)
           (Grade.mul σ.toGrade .one :: zeroVec Γ.length)
           (.letPair .zero .one (rename (· + 2) Out) (.var 0)
             (.letPair .zero .one (rename (· + 4) Out) (.var 0)
-              (inj (forgetAllPoly Q_sub (rename (· + 5) X) (rename (· + 5) R) (.var 3) (.var 0)))))
+              (inj (forgetAllPoly Q_sub (rename (· + 5) Pa) (rename (· + 5) X) (rename (· + 5) R)
+                (.var 3) (.var 0)))))
           (rename (· + 1) Out) := by
       intro Q_sub Dom Eq₀ lB hB_wf ih_sub inj hinj
       let B_ty := Term.sigma .zero Dom
         (.sigma .zero Eq₀
-          (allPoly Q_sub (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1)))
+          (allPoly Q_sub (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1)))
       have hOut₁ : HasZeroType (B_ty :: Γ) (rename (· + 1) Out) (.univ lR) := hasQTypeM_weaken0 hOut
       have hv0_B := var0_typed (σ := σ) hB_wf
       obtain ⟨_, hB1_wf⟩ := qtt_type_regularity hv0_B
@@ -984,9 +1001,14 @@ theorem forgetAllPoly_typed (P : PolyDesc) {σ : Mode} {Γ : Ctx} {γ : Usage}
       have hC_eq : rename (· + 1)
           (rename (liftRen (· + 1))
             (rename (liftRen (liftRen (· + 1)))
-              (allPoly Q_sub (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1)))) =
-          allPoly Q_sub (rename (· + 5) X) (rename (· + 1) (rename (· + 5) R)) (.var 3) := by
+              (allPoly Q_sub (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R)) (.var 1)))) =
+          allPoly Q_sub (rename (· + 5) Pa) (rename (· + 5) X) (rename (· + 1) (rename (· + 5) R))
+            (.var 3) := by
         simp only [rename_allPoly, rename, liftRen]
+        have hPa_eq : rename (liftRen (· + 1))
+            (rename (liftRen (liftRen (· + 1))) (rename (· + 2) Pa)) = rename (· + 4) Pa := by
+          repeat rw [rename_rename]
+          exact rename_ext Pa (fun _ => rfl)
         have hX_eq : rename (liftRen (· + 1))
             (rename (liftRen (liftRen (· + 1))) (rename (· + 2) X)) = rename (· + 4) X := by
           repeat rw [rename_rename]
@@ -998,13 +1020,16 @@ theorem forgetAllPoly_typed (P : PolyDesc) {σ : Mode} {Γ : Ctx} {γ : Usage}
             rename (· + 1) (rename (· + 5) R) := by
           repeat rw [rename_rename]
           exact rename_ext R (fun _ => rfl)
-        rw [hX_eq, rename_add_comp, hM_eq]
+        rw [hPa_eq, rename_add_comp, hX_eq, rename_add_comp, hM_eq]
       rw [hC_eq] at hv0_C
       have hR5 : ∀ {W₁ W₂ W₃ W₄ : Term},
           HasZeroType (W₁ :: W₂ :: W₃ :: W₄ :: B_ty :: Γ) (rename (· + 5) R) (.univ lR) :=
         fun {W₁ W₂ W₃ W₄} => weakenZero_prefix [W₁, W₂, W₃, W₄, B_ty] hR
-      have hin := hinj hR5 (ih_sub hR5 hv0_C)
-      have hOut5 : Term.sumTy (interpPoly Q₁ (rename (· + 5) R)) (interpPoly Q₂ (rename (· + 5) R)) =
+      have hPa5 : ∀ {W₁ W₂ W₃ W₄ : Term},
+          HasZeroType (W₁ :: W₂ :: W₃ :: W₄ :: B_ty :: Γ) (rename (· + 5) Pa) (.univ lR) :=
+        fun {W₁ W₂ W₃ W₄} => weakenZero_prefix [W₁, W₂, W₃, W₄, B_ty] hPa
+      have hin := hinj hPa5 hR5 (ih_sub hPa5 hR5 hv0_C)
+      have hOut5 : Term.sumTy (interpPoly Q₁ (rename (· + 5) Pa) (rename (· + 5) R)) (interpPoly Q₂ (rename (· + 5) Pa) (rename (· + 5) R)) =
           rename (· + 2) (rename (· + 3) Out) := by
         rw [rename_add_comp, rename_interpPoly]; rfl
       rw [hOut5] at hin
@@ -1015,11 +1040,13 @@ theorem forgetAllPoly_typed (P : PolyDesc) {σ : Mode} {Γ : Ctx} {γ : Usage}
       exact letPairZeroOne_const hOut₁ (rename_add_comp 1 1 Out).symm
         (rename_add_comp 2 1 Out).symm hv0_B hlp2
     have hlp1L := hBranch Q₁ hL_wf ih₁
-      (Term.inl (interpPoly Q₁ (rename (· + 5) R)) (interpPoly Q₂ (rename (· + 5) R)))
-      (fun hR5 hu => HasQTypeM.inl (interpPoly_wf_level Q₁ hR5) (interpPoly_wf_level Q₂ hR5) hu)
+      (Term.inl (interpPoly Q₁ (rename (· + 5) Pa) (rename (· + 5) R)) (interpPoly Q₂ (rename (· + 5) Pa) (rename (· + 5) R)))
+      (fun hPa5 hR5 hu =>
+        HasQTypeM.inl (interpPoly_wf_level Q₁ hPa5 hR5) (interpPoly_wf_level Q₂ hPa5 hR5) hu)
     have hlp1R := hBranch Q₂ hR_wf ih₂
-      (Term.inr (interpPoly Q₁ (rename (· + 5) R)) (interpPoly Q₂ (rename (· + 5) R)))
-      (fun hR5 hu => HasQTypeM.inr (interpPoly_wf_level Q₁ hR5) (interpPoly_wf_level Q₂ hR5) hu)
+      (Term.inr (interpPoly Q₁ (rename (· + 5) Pa) (rename (· + 5) R)) (interpPoly Q₂ (rename (· + 5) Pa) (rename (· + 5) R)))
+      (fun hPa5 hR5 hu =>
+        HasQTypeM.inr (interpPoly_wf_level Q₁ hPa5 hR5) (interpPoly_wf_level Q₂ hPa5 hR5) hu)
     -- Assemble `caseSum`
     have hcs := HasQTypeM.caseSum (by decide : Grade.one ≠ .zero)
       hL_wf hR_wf (hasQTypeM_weaken0 hOut) hih
@@ -1033,8 +1060,8 @@ theorem forgetAllPoly_typed (P : PolyDesc) {σ : Mode} {Γ : Ctx} {γ : Usage}
         rw [← hasQTypeM_length hih]; exact addVec_zero
     rwa [hvec, subst0_rename_one] at hcs
   | prod Q₁ Q₂ ih₁ ih₂ =>
-    let Out := interpPoly (.prod Q₁ Q₂) R
-    have hOut : HasZeroType Γ Out (.univ lR) := interpPoly_wf_level (.prod Q₁ Q₂) hR
+    let Out := interpPoly (.prod Q₁ Q₂) Pa R
+    have hOut : HasZeroType Γ Out (.univ lR) := interpPoly_wf_level (.prod Q₁ Q₂) hPa hR
     obtain ⟨_, hp_wf⟩ := qtt_type_regularity hih
     obtain ⟨_, _, _, hB1_wf⟩ := sigma_type_inv hp_wf
     have hv0_2 := var0_typed (σ := σ) hB1_wf
@@ -1053,41 +1080,43 @@ theorem forgetAllPoly_typed (P : PolyDesc) {σ : Mode} {Γ : Ctx} {γ : Usage}
           (Grade.mul σ.toGrade .one :: zeroVec (W₅ :: W₄ :: W₃ :: W₂ :: W₁ :: Γ).length)
           (.var 0) (.sigma .one U₁ U₂_sh) →
         rename (· + 2) U₁ =
-          allPoly Q₁ (rename (· + 8) X) (rename (· + 1) (rename (· + 8) R)) (.var 7) →
+          allPoly Q₁ (rename (· + 8) Pa) (rename (· + 8) X) (rename (· + 1) (rename (· + 8) R)) (.var 7) →
         rename (· + 1) U₂_sh =
-          allPoly Q₂ (rename (· + 8) X) (rename (· + 1) (rename (· + 8) R)) (.var 5) →
+          allPoly Q₂ (rename (· + 8) Pa) (rename (· + 8) X) (rename (· + 1) (rename (· + 8) R)) (.var 5) →
         HasQTypeM σ (W₆ :: W₅ :: W₄ :: W₃ :: W₂ :: W₁ :: Γ)
           (Grade.mul σ.toGrade .one :: .zero :: zeroVec (W₄ :: W₃ :: W₂ :: W₁ :: Γ).length)
           (.letPair .one .one (rename (· + 7) Out) (.var 0)
-            (.pair .one (interpPoly Q₁ (rename (· + 8) R))
-              (rename (· + 1) (interpPoly Q₂ (rename (· + 8) R)))
-              (forgetAllPoly Q₁ (rename (· + 8) X) (rename (· + 8) R) (.var 7) (.var 1))
-              (forgetAllPoly Q₂ (rename (· + 8) X) (rename (· + 8) R) (.var 5) (.var 0))))
+            (.pair .one (interpPoly Q₁ (rename (· + 8) Pa) (rename (· + 8) R))
+              (rename (· + 1) (interpPoly Q₂ (rename (· + 8) Pa) (rename (· + 8) R)))
+              (forgetAllPoly Q₁ (rename (· + 8) Pa) (rename (· + 8) X) (rename (· + 8) R) (.var 7) (.var 1))
+              (forgetAllPoly Q₂ (rename (· + 8) Pa) (rename (· + 8) X) (rename (· + 8) R) (.var 5) (.var 0))))
           (rename (· + 2) (rename (· + 4) Out)) := by
       intro W₆ W₅ W₄ W₃ W₂ W₁ U₁ U₂_sh l₁ l₂ hU1 hU2 hv0_s hU1_e hU2_e
       let Γ₆ := W₆ :: W₅ :: W₄ :: W₃ :: W₂ :: W₁ :: Γ
       let Γ₈ := U₂_sh :: U₁ :: Γ₆
       have hv1 : HasQTypeM σ Γ₈ (.zero :: Grade.mul σ.toGrade .one :: zeroVec Γ₆.length)
-          (.var 1) (allPoly Q₁ (rename (· + 8) X) (rename (· + 1) (rename (· + 8) R)) (.var 7)) := by
+          (.var 1) (allPoly Q₁ (rename (· + 8) Pa) (rename (· + 8) X) (rename (· + 1) (rename (· + 8) R)) (.var 7)) := by
         rw [← hU1_e]; exact var1_typed (σ := σ) (W := U₂_sh) hU1
       have hv0 : HasQTypeM σ Γ₈ (Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ₆.length)
-          (.var 0) (allPoly Q₂ (rename (· + 8) X) (rename (· + 1) (rename (· + 8) R)) (.var 5)) := by
+          (.var 0) (allPoly Q₂ (rename (· + 8) Pa) (rename (· + 8) X) (rename (· + 1) (rename (· + 8) R)) (.var 5)) := by
         rw [← hU2_e]
         simpa [Γ₈, Γ₆, zeroVec, List.length_cons] using var0_typed (σ := σ) hU2
       have hR8 : HasZeroType Γ₈ (rename (· + 8) R) (.univ lR) :=
         weakenZero_prefix [U₂_sh, U₁, W₆, W₅, W₄, W₃, W₂, W₁] hR
-      have hrec1 := ih₁ hR8 hv1
-      have hrec2 := ih₂ hR8 hv0
-      have hQ1_8 : HasZeroType Γ₈ (interpPoly Q₁ (rename (· + 8) R)) (.univ lR) :=
-        interpPoly_wf_level Q₁ hR8
-      have hQ2_8 : HasZeroType (interpPoly Q₁ (rename (· + 8) R) :: Γ₈)
-          (rename (· + 1) (interpPoly Q₂ (rename (· + 8) R))) (.univ lR) :=
-        hasQTypeM_weaken0 (interpPoly_wf_level Q₂ hR8)
+      have hPa8 : HasZeroType Γ₈ (rename (· + 8) Pa) (.univ lR) :=
+        weakenZero_prefix [U₂_sh, U₁, W₆, W₅, W₄, W₃, W₂, W₁] hPa
+      have hrec1 := ih₁ hPa8 hR8 hv1
+      have hrec2 := ih₂ hPa8 hR8 hv0
+      have hQ1_8 : HasZeroType Γ₈ (interpPoly Q₁ (rename (· + 8) Pa) (rename (· + 8) R)) (.univ lR) :=
+        interpPoly_wf_level Q₁ hPa8 hR8
+      have hQ2_8 : HasZeroType (interpPoly Q₁ (rename (· + 8) Pa) (rename (· + 8) R) :: Γ₈)
+          (rename (· + 1) (interpPoly Q₂ (rename (· + 8) Pa) (rename (· + 8) R))) (.univ lR) :=
+        hasQTypeM_weaken0 (interpPoly_wf_level Q₂ hPa8 hR8)
       have hrec2_s : HasQTypeM σ Γ₈
           (Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ₆.length)
-          (forgetAllPoly Q₂ (rename (· + 8) X) (rename (· + 8) R) (.var 5) (.var 0))
-          (subst0 (forgetAllPoly Q₁ (rename (· + 8) X) (rename (· + 8) R) (.var 7) (.var 1))
-            (rename (· + 1) (interpPoly Q₂ (rename (· + 8) R)))) := by
+          (forgetAllPoly Q₂ (rename (· + 8) Pa) (rename (· + 8) X) (rename (· + 8) R) (.var 5) (.var 0))
+          (subst0 (forgetAllPoly Q₁ (rename (· + 8) Pa) (rename (· + 8) X) (rename (· + 8) R) (.var 7) (.var 1))
+            (rename (· + 1) (interpPoly Q₂ (rename (· + 8) Pa) (rename (· + 8) R)))) := by
         rwa [subst0_rename_one]
       have hpair8 := HasQTypeM.pair hQ1_8 hQ2_8 (hasType_mul_one hrec1) hrec2_s
       have hvec8 : addVec (scaleVec (Grade.mul σ.toGrade .one)
@@ -1097,12 +1126,12 @@ theorem forgetAllPoly_typed (P : PolyDesc) {σ : Mode} {Γ : Ctx} {γ : Usage}
             Grade.mul (Grade.mul σ.toGrade .one) .one :: zeroVec Γ₆.length := by
         cases σ <;> simp [Mode.toGrade, Grade.mul, scaleVec_zero, scaleVec_one,
           zeroVec, zeroVec_length, addVec, addVec_zeroVec]
-      have hOut8_eq : Term.sigma .one (interpPoly Q₁ (rename (· + 8) R))
-          (rename (· + 1) (interpPoly Q₂ (rename (· + 8) R))) =
+      have hOut8_eq : Term.sigma .one (interpPoly Q₁ (rename (· + 8) Pa) (rename (· + 8) R))
+          (rename (· + 1) (interpPoly Q₂ (rename (· + 8) Pa) (rename (· + 8) R))) =
           pairMotive .one U₁ U₂_sh (rename (· + 1) (rename (· + 6) Out)) := by
         symm
         rw [pairMotive_const, rename_add_comp 2 6 Out]
-        exact rename_interpPoly (· + 8) (.prod Q₁ Q₂) R
+        exact rename_interpPoly (· + 8) (.prod Q₁ Q₂) Pa R
       rw [hvec8, hOut8_eq] at hpair8
       have hOut6 : HasZeroType Γ₆ (rename (· + 6) Out) (.univ lR) :=
         weakenZero_prefix [W₆, W₅, W₄, W₃, W₂, W₁] hOut
@@ -1123,18 +1152,10 @@ theorem forgetAllPoly_typed (P : PolyDesc) {σ : Mode} {Γ : Ctx} {γ : Usage}
     have hlp4 := hpair_lp4 hU1_wf hU2_wf hv0_6
       (by
         simp only [rename_allPoly, rename, liftRen]
-        congr 1
-        · repeat rw [rename_rename]
-          exact rename_ext X (fun _ => rfl)
-        · repeat rw [rename_rename]
-          exact rename_ext R (fun _ => rfl))
+        congr 1 <;> (repeat rw [rename_rename]) <;> exact rename_ext _ (fun _ => rfl))
       (by
         simp only [rename_allPoly, rename, liftRen]
-        congr 1
-        · repeat rw [rename_rename]
-          exact rename_ext X (fun _ => rfl)
-        · repeat rw [rename_rename]
-          exact rename_ext R (fun _ => rfl))
+        congr 1 <;> (repeat rw [rename_rename]) <;> exact rename_ext _ (fun _ => rfl))
     have hOut4 : ∀ {W₄ W₃ W₂ W₁ : Term},
         HasZeroType (W₄ :: W₃ :: W₂ :: W₁ :: Γ) (rename (· + 4) Out) (.univ lR) :=
       fun {W₄ W₃ W₂ W₁} => weakenZero_prefix [W₄, W₃, W₂, W₁] hOut
@@ -1150,50 +1171,65 @@ theorem forgetAllPoly_typed (P : PolyDesc) {σ : Mode} {Γ : Ctx} {γ : Usage}
 Derives the non-dependent polynomial catamorphism typing rule directly from `HasQTypeM.indBox`
 and `forgetAllPoly_typed`. -/
 theorem foldBox_typed {σ : Mode} {Γ : Ctx} {γ_s γ_n : Usage}
-    {P : PolyDesc} {R step scrut : Term} {l : Nat}
+    {P : PPolyDesc} {Pa R step scrut : Term} {lp l : Nat}
     (hlen_s : γ_s.length = Γ.length)
+    (hPa : HasZeroType Γ Pa (.univ lp))
     (hR : HasZeroType Γ R (.univ l))
     (hstep : HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_s) step
-      (.pi .one (interpPoly P R) (rename (· + 1) R)))
-    (hscrut : HasQTypeM σ Γ γ_n scrut (.box P)) :
+      (.pi .one (interpPoly P Pa R) (rename (· + 1) R)))
+    (hscrut : HasQTypeM σ Γ γ_n scrut (.box P Pa)) :
     HasQTypeM σ Γ (addVec (scaleVec (Grade.mul σ.toGrade .omega) γ_s) γ_n)
-      (foldBox P R step scrut) R := by
-  have hM : HasZeroType (.box P :: Γ) (rename (· + 1) R) (.univ l) := hasQTypeM_weaken0 hR
-  let Dom0 := interpPoly P (.box P)
-  let Dom1 := allPoly P (.box P) (rename (· + 2) R) (.var 0)
-  have hDom0 : HasZeroType Γ Dom0 (.univ 0) := interpPoly_wf_level P HasQTypeM.box
-  have hR2_1 : HasZeroType (.box P :: Dom0 :: Γ) (rename (· + 2) R) (.univ l) :=
-    weakenZero_prefix [.box P, Dom0] hR
-  have hv0_dom0 : HasZeroType (Dom0 :: Γ) (.var 0) Dom0 := by
+      (foldBox P Pa R step scrut) R := by
+  have hle₁ : lp ≤ uMax lp l := Nat.le_max_left lp l
+  have hle₂ : l ≤ uMax lp l := Nat.le_max_right lp l
+  have hM : HasZeroType (.box P Pa :: Γ) (rename (· + 1) R) (.univ l) := hasQTypeM_weaken0 hR
+  let Dom0 := interpPoly P Pa (.box P Pa)
+  let Pa₁ := rename (· + 1) Pa
+  let Pa₂ := rename (· + 2) Pa
+  let Dom1 := allPoly P Pa₁ (.box P Pa₁) (rename (· + 2) R) (.var 0)
+  have hDom0 : HasZeroType Γ Dom0 (.univ lp) := interpPoly_wf_level P hPa (HasQTypeM.box hPa)
+  have hPa1 : HasZeroType (Dom0 :: Γ) Pa₁ (.univ lp) := hasQTypeM_weaken0 hPa
+  have hR2_1 : HasZeroType (.box P Pa₁ :: Dom0 :: Γ) (rename (· + 2) R) (.univ l) :=
+    weakenZero_prefix [.box P Pa₁, Dom0] hR
+  have hv0_dom0 : HasZeroType (Dom0 :: Γ) (.var 0) (interpPoly P Pa₁ (.box P Pa₁)) := by
     have hv := var0_typed (σ := .zero) hDom0
-    have hd : rename (· + 1) Dom0 = Dom0 := by
+    have hd : rename (· + 1) Dom0 = interpPoly P Pa₁ (.box P Pa₁) := by
       dsimp only [Dom0]; rw [rename_interpPoly]; rfl
     simpa [HasZeroType, Mode.toGrade, Grade.mul, zeroVec, hd] using hv
-  have hDom1 : HasZeroType (Dom0 :: Γ) Dom1 (.univ l) :=
-    allPoly_wf P HasQTypeM.box hR2_1 hv0_dom0
+  have hDom1 : HasZeroType (Dom0 :: Γ) Dom1 (.univ (uMax lp l)) :=
+    allPoly_wf P (HasQTypeM.cumul_le hle₁ hPa1) (HasQTypeM.cumul_le hle₁ (HasQTypeM.box hPa1))
+      (HasQTypeM.cumul_le hle₂ hR2_1) hv0_dom0
+  have hPa2 : HasZeroType (Dom1 :: Dom0 :: Γ) Pa₂ (.univ lp) :=
+    weakenZero_prefix [Dom1, Dom0] hPa
   have hR2_2 : HasZeroType (Dom1 :: Dom0 :: Γ) (rename (· + 2) R) (.univ l) :=
     weakenZero_prefix [Dom1, Dom0] hR
   have hv0_dom1 : HasQTypeM σ (Dom1 :: Dom0 :: Γ)
       (Grade.mul σ.toGrade .one :: .zero :: zeroVec Γ.length) (.var 0)
-      (allPoly P (.box P) (rename (· + 1) (rename (· + 2) R)) (.var 1)) := by
+      (allPoly P Pa₂ (.box P Pa₂) (rename (· + 1) (rename (· + 2) R)) (.var 1)) := by
     have hv := var0_typed (σ := σ) hDom1
-    have hd : rename (· + 1) Dom1 =
-        allPoly P (.box P) (rename (· + 1) (rename (· + 2) R)) (.var 1) := by
-      dsimp only [Dom1]
-      simp only [rename_allPoly, rename]
-      congr 1
+    have e1 : rename (· + 1) (rename (· + 1) Pa) = rename (· + 2) Pa := by rw [rename_rename]
+    have e2 : rename (liftRen (· + 1)) (rename (· + 2) R) = rename (· + 1) (rename (· + 2) R) := by
       rw [rename_rename, rename_rename]
       exact rename_ext R (fun _ => rfl)
+    have hd : rename (· + 1) Dom1 =
+        allPoly P Pa₂ (.box P Pa₂) (rename (· + 1) (rename (· + 2) R)) (.var 1) := by
+      dsimp only [Dom1, Pa₁, Pa₂]
+      rw [rename_allPoly]
+      show allPoly P (rename (· + 1) (rename (· + 1) Pa))
+        (.box P (rename (· + 1) (rename (· + 1) Pa)))
+        (rename (liftRen (· + 1)) (rename (· + 2) R)) (.var 1) = _
+      rw [e1, e2]
     rwa [hd] at hv
-  have hforget := forgetAllPoly_typed P hR2_2 hv0_dom1
+  have hforget := forgetAllPoly_typed P (HasQTypeM.cumul_le hle₁ hPa2)
+    (HasQTypeM.cumul_le hle₂ hR2_2) hv0_dom1
   have hstep2 : HasQTypeM σ (Dom1 :: Dom0 :: Γ)
       (.zero :: .zero :: scaleVec (Grade.mul σ.toGrade .omega) γ_s)
       (rename (· + 2) step)
-      (.pi .one (interpPoly P (rename (· + 2) R)) (rename (· + 1) (rename (· + 2) R))) := by
+      (.pi .one (interpPoly P Pa₂ (rename (· + 2) R)) (rename (· + 1) (rename (· + 2) R))) := by
     have hw := hasQTypeM_weaken_prefix [Dom1, Dom0] hstep
-    have hty : rename (· + 2) (.pi .one (interpPoly P R) (rename (· + 1) R)) =
-        .pi .one (interpPoly P (rename (· + 2) R)) (rename (· + 1) (rename (· + 2) R)) := by
-      simp only [rename, rename_interpPoly]
+    have hty : rename (· + 2) (.pi .one (interpPoly P Pa R) (rename (· + 1) R)) =
+        .pi .one (interpPoly P Pa₂ (rename (· + 2) R)) (rename (· + 1) (rename (· + 2) R)) := by
+      simp only [rename, rename_interpPoly, Pa₂]
       congr 1
       have := liftRenN_add 1 (· + 2) R
       simpa [liftRenN] using this
@@ -1214,8 +1250,8 @@ theorem foldBox_typed {σ : Mode} {Γ : Ctx} {γ_s γ_n : Usage}
   have hlam0 := HasQTypeM.lam (q := .zero) hDom0 (HasQTypeM.pi hDom1 hR2_2)
     (by rwa [Grade.mul_zero])
   have hstepTy_eq : Term.pi .zero Dom0 (.pi .one Dom1 (rename (· + 2) R)) =
-      indBoxStepTy P (rename (· + 1) R) := by
-    dsimp only [indBoxStepTy, Dom0, Dom1]
+      indBoxStepTy P Pa (rename (· + 1) R) := by
+    dsimp only [indBoxStepTy, Dom0, Dom1, Pa₁]
     congr 2
     · congr 1
       rw [rename_rename]
@@ -1223,24 +1259,24 @@ theorem foldBox_typed {σ : Mode} {Γ : Ctx} {γ_s γ_n : Usage}
     · rw [subst0, psubst_rename, psubst_rename, rename_eq_psubst (· + 2) R]
       exact (psubst_ext R (fun _ => rfl)).symm
   rw [hstepTy_eq] at hlam0
-  have hind := HasQTypeM.indBox hlen_s hM hlam0 hscrut
+  have hind := HasQTypeM.indBox hlen_s hPa hM hlam0 hscrut
   rwa [subst0_rename_one] at hind
 
 /-- **Pure Operational β-Law for Derived `foldBox` (`foldBox_roll_pureSteps`)**:
-Unfolds `foldBox P R step (.roll P v)` in 3 `PureStep`s (`indBoxBeta` + two `appBeta`s). -/
-theorem foldBox_roll_pureSteps (P : PolyDesc) (R step v : Term) :
-    PureSteps (foldBox P R step (.roll P v))
+Unfolds `foldBox P Pa R step (.roll P Pb v)` in 3 `PureStep`s (`indBoxBeta` + two `appBeta`s). -/
+theorem foldBox_roll_pureSteps (P : PPolyDesc) (Pa Pb R step v : Term) :
+    PureSteps (foldBox P Pa R step (.roll P Pb v))
       (.app .one step
-        (forgetAllPoly P (.box P) R v
-          (liftAllPoly P (.box P) (rename (· + 1) R)
-            (.lam .one (.box P)
-              (foldBox P (rename (· + 1) R) (rename (· + 1) step) (.var 0)))
+        (forgetAllPoly P Pa (.box P Pa) R v
+          (liftAllPoly P Pa (.box P Pa) (rename (· + 1) R)
+            (.lam .one (.box P Pa)
+              (foldBox P (rename (· + 1) Pa) (rename (· + 1) R) (rename (· + 1) step) (.var 0)))
             v))) := by
   dsimp only [foldBox]
   refine PureSteps.step PureStep.indBoxBeta ?_
-  have hrec : Term.indBox P (rename (liftRen (· + 1)) (rename (· + 1) R))
-      (rename (· + 1) (foldBoxStep P R step)) (.var 0) =
-      foldBox P (rename (· + 1) R) (rename (· + 1) step) (.var 0) := by
+  have hrec : Term.indBox P (rename (· + 1) Pa) (rename (liftRen (· + 1)) (rename (· + 1) R))
+      (rename (· + 1) (foldBoxStep P Pa R step)) (.var 0) =
+      foldBox P (rename (· + 1) Pa) (rename (· + 1) R) (rename (· + 1) step) (.var 0) := by
     have hr1 : rename (liftRen (· + 1)) (rename (· + 1) R) = rename (· + 1) (rename (· + 1) R) := by
       simpa [liftRenN] using liftRenN_add 1 (· + 1) R
     rw [hr1, rename_foldBoxStep]; rfl
@@ -1260,9 +1296,9 @@ theorem foldBox_roll_pureSteps (P : PolyDesc) (R step v : Term) :
 
 /-! ## Canonical Shape Reduction Laws for `forgetAllPoly` ∘ `liftAllPoly` -/
 
-theorem forgetAllPoly_liftAllPoly_star (X R f : Term) :
+theorem forgetAllPoly_liftAllPoly_star (Pa X R f : Term) :
     PureSteps
-      (forgetAllPoly .unit X R .star (liftAllPoly .unit X (rename (· + 1) R) f .star))
+      (forgetAllPoly .unit Pa X R .star (liftAllPoly .unit Pa X (rename (· + 1) R) f .star))
       .star :=
   PureSteps.step (PureStep.letPairScrut PureStep.unitElimBeta)
     (PureSteps.single PureStep.letPairBeta)
@@ -1279,18 +1315,18 @@ private theorem psubst_lift4_cons_shift5 (u t : Term) :
   rw [psubst_rename, rename_eq_psubst (· + 4) t]
   exact psubst_ext t (fun _ => rfl)
 
-theorem forgetAllPoly_liftAllPoly_inl (Q₁ Q₂ : PolyDesc) (X R f A₁₀ A₂₀ a : Term) :
+theorem forgetAllPoly_liftAllPoly_inl (Q₁ Q₂ : PPolyDesc) (Pa X R f A₁₀ A₂₀ a : Term) :
     PureSteps
-      (forgetAllPoly (.sum Q₁ Q₂) X R (.inl A₁₀ A₂₀ a)
-        (liftAllPoly (.sum Q₁ Q₂) X (rename (· + 1) R) f (.inl A₁₀ A₂₀ a)))
-      (.inl (interpPoly Q₁ R) (interpPoly Q₂ R)
-        (forgetAllPoly Q₁ X R a (liftAllPoly Q₁ X (rename (· + 1) R) f a))) := by
+      (forgetAllPoly (.sum Q₁ Q₂) Pa X R (.inl A₁₀ A₂₀ a)
+        (liftAllPoly (.sum Q₁ Q₂) Pa X (rename (· + 1) R) f (.inl A₁₀ A₂₀ a)))
+      (.inl (interpPoly Q₁ Pa R) (interpPoly Q₂ Pa R)
+        (forgetAllPoly Q₁ Pa X R a (liftAllPoly Q₁ Pa X (rename (· + 1) R) f a))) := by
   dsimp only [forgetAllPoly, liftAllPoly]
   refine PureSteps.step (PureStep.caseSumScrut PureStep.caseSumInl) ?_
   have hih : subst0 a
-      (liftAllPoly Q₁ (rename (· + 1) X) (rename (liftRen (· + 1)) (rename (· + 1) R))
+      (liftAllPoly Q₁ (rename (· + 1) Pa) (rename (· + 1) X) (rename (liftRen (· + 1)) (rename (· + 1) R))
         (rename (· + 1) f) (.var 0)) =
-      liftAllPoly Q₁ X (rename (· + 1) R) f a := by
+      liftAllPoly Q₁ Pa X (rename (· + 1) R) f a := by
     have hr1 : rename (liftRen (· + 1)) (rename (· + 1) R) = rename (· + 1) (rename (· + 1) R) := by
       simpa [liftRenN] using liftRenN_add 1 (· + 1) R
     have hs1 : psubst (liftSub (consSub a varSub)) (rename (· + 1) (rename (· + 1) R)) =
@@ -1301,7 +1337,7 @@ theorem forgetAllPoly_liftAllPoly_inl (Q₁ Q₂ : PolyDesc) (X R f A₁₀ A₂
     simp only [subst0, psubst_liftAllPoly, psubst, consSub, hs1, psubst_cons_rename_one]
   dsimp only [subst0, psubst, consSub]
   change PureSteps (.caseSum .one _ _ _ (.inl _ _ (.pair .zero _ _ a (.pair .zero _ _ _
-    (subst0 a (liftAllPoly Q₁ (rename (· + 1) X) (rename (liftRen (· + 1)) (rename (· + 1) R))
+    (subst0 a (liftAllPoly Q₁ (rename (· + 1) Pa) (rename (· + 1) X) (rename (liftRen (· + 1)) (rename (· + 1) R))
       (rename (· + 1) f) (.var 0)))))) _ _) _
   rw [hih]
   refine PureSteps.step PureStep.caseSumInl ?_
@@ -1318,18 +1354,18 @@ theorem forgetAllPoly_liftAllPoly_inl (Q₁ Q₂ : PolyDesc) (X R f A₁₀ A₂
     psubst_cons2_rename_two, ha_2]
   exact PureSteps.refl _
 
-theorem forgetAllPoly_liftAllPoly_inr (Q₁ Q₂ : PolyDesc) (X R f A₁₀ A₂₀ b : Term) :
+theorem forgetAllPoly_liftAllPoly_inr (Q₁ Q₂ : PPolyDesc) (Pa X R f A₁₀ A₂₀ b : Term) :
     PureSteps
-      (forgetAllPoly (.sum Q₁ Q₂) X R (.inr A₁₀ A₂₀ b)
-        (liftAllPoly (.sum Q₁ Q₂) X (rename (· + 1) R) f (.inr A₁₀ A₂₀ b)))
-      (.inr (interpPoly Q₁ R) (interpPoly Q₂ R)
-        (forgetAllPoly Q₂ X R b (liftAllPoly Q₂ X (rename (· + 1) R) f b))) := by
+      (forgetAllPoly (.sum Q₁ Q₂) Pa X R (.inr A₁₀ A₂₀ b)
+        (liftAllPoly (.sum Q₁ Q₂) Pa X (rename (· + 1) R) f (.inr A₁₀ A₂₀ b)))
+      (.inr (interpPoly Q₁ Pa R) (interpPoly Q₂ Pa R)
+        (forgetAllPoly Q₂ Pa X R b (liftAllPoly Q₂ Pa X (rename (· + 1) R) f b))) := by
   dsimp only [forgetAllPoly, liftAllPoly]
   refine PureSteps.step (PureStep.caseSumScrut PureStep.caseSumInr) ?_
   have hih : subst0 b
-      (liftAllPoly Q₂ (rename (· + 1) X) (rename (liftRen (· + 1)) (rename (· + 1) R))
+      (liftAllPoly Q₂ (rename (· + 1) Pa) (rename (· + 1) X) (rename (liftRen (· + 1)) (rename (· + 1) R))
         (rename (· + 1) f) (.var 0)) =
-      liftAllPoly Q₂ X (rename (· + 1) R) f b := by
+      liftAllPoly Q₂ Pa X (rename (· + 1) R) f b := by
     have hr1 : rename (liftRen (· + 1)) (rename (· + 1) R) = rename (· + 1) (rename (· + 1) R) := by
       simpa [liftRenN] using liftRenN_add 1 (· + 1) R
     have hs1 : psubst (liftSub (consSub b varSub)) (rename (· + 1) (rename (· + 1) R)) =
@@ -1340,7 +1376,7 @@ theorem forgetAllPoly_liftAllPoly_inr (Q₁ Q₂ : PolyDesc) (X R f A₁₀ A₂
     simp only [subst0, psubst_liftAllPoly, psubst, consSub, hs1, psubst_cons_rename_one]
   dsimp only [subst0, psubst, consSub]
   change PureSteps (.caseSum .one _ _ _ (.inr _ _ (.pair .zero _ _ b (.pair .zero _ _ _
-    (subst0 b (liftAllPoly Q₂ (rename (· + 1) X) (rename (liftRen (· + 1)) (rename (· + 1) R))
+    (subst0 b (liftAllPoly Q₂ (rename (· + 1) Pa) (rename (· + 1) X) (rename (liftRen (· + 1)) (rename (· + 1) R))
       (rename (· + 1) f) (.var 0)))))) _ _) _
   rw [hih]
   refine PureSteps.step PureStep.caseSumInr ?_
@@ -1357,28 +1393,28 @@ theorem forgetAllPoly_liftAllPoly_inr (Q₁ Q₂ : PolyDesc) (X R f A₁₀ A₂
     psubst_cons2_rename_two, hb_2]
   exact PureSteps.refl _
 
-theorem forgetAllPoly_liftAllPoly_pair (Q₁ Q₂ : PolyDesc) (X R f A₁₀ B₂₀ a₁ a₂ : Term) :
+theorem forgetAllPoly_liftAllPoly_pair (Q₁ Q₂ : PPolyDesc) (Pa X R f A₁₀ B₂₀ a₁ a₂ : Term) :
     PureSteps
-      (forgetAllPoly (.prod Q₁ Q₂) X R (.pair .one A₁₀ B₂₀ a₁ a₂)
-        (liftAllPoly (.prod Q₁ Q₂) X (rename (· + 1) R) f (.pair .one A₁₀ B₂₀ a₁ a₂)))
-      (.pair .one (interpPoly Q₁ R) (rename (· + 1) (interpPoly Q₂ R))
-        (forgetAllPoly Q₁ X R a₁ (liftAllPoly Q₁ X (rename (· + 1) R) f a₁))
-        (forgetAllPoly Q₂ X R a₂ (liftAllPoly Q₂ X (rename (· + 1) R) f a₂))) := by
+      (forgetAllPoly (.prod Q₁ Q₂) Pa X R (.pair .one A₁₀ B₂₀ a₁ a₂)
+        (liftAllPoly (.prod Q₁ Q₂) Pa X (rename (· + 1) R) f (.pair .one A₁₀ B₂₀ a₁ a₂)))
+      (.pair .one (interpPoly Q₁ Pa R) (rename (· + 1) (interpPoly Q₂ Pa R))
+        (forgetAllPoly Q₁ Pa X R a₁ (liftAllPoly Q₁ Pa X (rename (· + 1) R) f a₁))
+        (forgetAllPoly Q₂ Pa X R a₂ (liftAllPoly Q₂ Pa X (rename (· + 1) R) f a₂))) := by
   dsimp only [forgetAllPoly, liftAllPoly]
   refine PureSteps.step (PureStep.letPairScrut PureStep.letPairBeta) ?_
   have hih1 : subst2 a₁ a₂
-      (liftAllPoly Q₁ (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R))
+      (liftAllPoly Q₁ (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R))
         (rename (· + 2) f) (.var 1)) =
-      liftAllPoly Q₁ X (rename (· + 1) R) f a₁ := by
+      liftAllPoly Q₁ Pa X (rename (· + 1) R) f a₁ := by
     have hM : psubst (liftSub (consSub a₂ (consSub a₁ varSub)))
         (rename (liftRen (· + 2)) (rename (· + 1) R)) = rename (· + 1) R := by
       rw [psubst_rename, psubst_rename, rename_eq_psubst (· + 1) R]
       exact psubst_ext R (fun _ => rfl)
     simp only [subst2, psubst_liftAllPoly, psubst, consSub, hM, psubst_cons2_rename_two]
   have hih2 : subst2 a₁ a₂
-      (liftAllPoly Q₂ (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R))
+      (liftAllPoly Q₂ (rename (· + 2) Pa) (rename (· + 2) X) (rename (liftRen (· + 2)) (rename (· + 1) R))
         (rename (· + 2) f) (.var 0)) =
-      liftAllPoly Q₂ X (rename (· + 1) R) f a₂ := by
+      liftAllPoly Q₂ Pa X (rename (· + 1) R) f a₂ := by
     have hM : psubst (liftSub (consSub a₂ (consSub a₁ varSub)))
         (rename (liftRen (· + 2)) (rename (· + 1) R)) = rename (· + 1) R := by
       rw [psubst_rename, psubst_rename, rename_eq_psubst (· + 1) R]
@@ -1387,9 +1423,9 @@ theorem forgetAllPoly_liftAllPoly_pair (Q₁ Q₂ : PolyDesc) (X R f A₁₀ B�
   dsimp only [subst2, psubst, consSub]
   change PureSteps (.letPair .zero .one _
     (.pair .zero _ _ a₁ (.pair .zero _ _ a₂ (.pair .zero _ _ _ (.pair .one _ _
-      (subst2 a₁ a₂ (liftAllPoly Q₁ (rename (· + 2) X)
+      (subst2 a₁ a₂ (liftAllPoly Q₁ (rename (· + 2) Pa) (rename (· + 2) X)
         (rename (liftRen (· + 2)) (rename (· + 1) R)) (rename (· + 2) f) (.var 1)))
-      (subst2 a₁ a₂ (liftAllPoly Q₂ (rename (· + 2) X)
+      (subst2 a₁ a₂ (liftAllPoly Q₂ (rename (· + 2) Pa) (rename (· + 2) X)
         (rename (liftRen (· + 2)) (rename (· + 1) R)) (rename (· + 2) f) (.var 0))))))) _) _
   rw [hih1, hih2]
   have hs6_8 : ∀ (x y t : Term),
@@ -1419,14 +1455,14 @@ theorem forgetAllPoly_liftAllPoly_pair (Q₁ Q₂ : PolyDesc) (X R f A₁₀ B�
 
 /-! ## Derived Polynomial `Bool` Conditional (`ifBool`) -/
 
-/-- Conditional with a linear scrutinee and promoted branches `ifBool R cond t f` over `boolTy := box polyBool`
+/-- Conditional with a linear scrutinee and promoted branches `ifBool R cond t f` over `boolTy := box ppolyBool`
 defined via derived `foldBox`. -/
 def ifBool (R cond t f : Term) : Term :=
   let step := Term.lam .one (.sumTy .unitTy .unitTy)
     (.caseSum .one (rename (· + 2) R) .unitTy .unitTy (.var 0)
       (.unitElim (rename (· + 3) R) (.var 0) (rename (· + 2) t))
       (.unitElim (rename (· + 3) R) (.var 0) (rename (· + 2) f)))
-  foldBox polyBool R step cond
+  foldBox ppolyBool .unitTy R step cond
 
 private theorem subst0_rename_shift (k : Nat) (a t : Term) :
     subst0 a (rename (· + (k + 1)) t) = rename (· + k) t := by
@@ -1512,8 +1548,8 @@ theorem ifBool_typed {σ : Mode} {Γ : Ctx} {γ_b γ_c : Usage} {R cond t f : Te
       congr 1; rw [← hlen_b, ← scaleVec_length .omega γ_b]; exact zero_addVec
   rw [hcase_vec] at hcase
   have hstep : HasQTypeM σ Γ (scaleVec (Grade.mul σ.toGrade .omega) γ_b) _
-      (.pi .one (interpPoly polyBool R) (rename (· + 1) R)) :=
+      (.pi .one (interpPoly ppolyBool .unitTy R) (rename (· + 1) R)) :=
     HasQTypeM.lam hS hR₁ hcase
-  exact foldBox_typed hlen_b hR hstep hcond
+  exact foldBox_typed hlen_b HasQTypeM.unitTy hR hstep hcond
 
 end DisplayedSelf.Core

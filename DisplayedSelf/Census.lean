@@ -238,6 +238,46 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Core.Checker.reject_linear_discard
   , `DisplayedSelf.Core.Checker.reject_linear_fixComp_capture
   , `DisplayedSelf.Core.Checker.reject_mismatched_isectIntro
+  , `DisplayedSelf.Core.OpenErasure.omegaTerm_wellTyped
+  , `DisplayedSelf.Core.OpenErasure.erase_omegaTerm_eq_rOmega
+  , `DisplayedSelf.Core.OpenErasure.rOmega_loops
+  , `DisplayedSelf.Core.OpenNorm.kSemEnv_id
+  , `DisplayedSelf.Core.OpenNorm.open_normalization
+  , `DisplayedSelf.Core.OpenNorm.normalizeWellTyped
+  , `DisplayedSelf.Core.OpenNorm.decidable_conv_wellTyped
+  , `DisplayedSelf.Core.CheckerComplete.subTypeNf_iff
+  , `DisplayedSelf.Core.CheckerComplete.infer_complete
+  , `DisplayedSelf.Core.CheckerComplete.check_complete
+  , `DisplayedSelf.Core.CheckerComplete.inferTypeM_complete
+  , `DisplayedSelf.Core.CheckerComplete.checkQType_complete
+  , `DisplayedSelf.Core.CheckerComplete.NormHyps.ofInterface
+  , `DisplayedSelf.Core.CheckerComplete.normHyps
+  , `DisplayedSelf.Core.CheckerComplete.inferTypeM_complete'
+  , `DisplayedSelf.Core.CheckerComplete.checkQType_complete'
+  , `DisplayedSelf.Core.OpenNorm.head_normalization
+  , `DisplayedSelf.Core.PolarizedData.dupBox_parametric_typed
+  , `DisplayedSelf.Core.PolarizedData.mapList_typed
+  , `DisplayedSelf.Core.PolarizedData.mapList_linear_fn_typed
+  , `DisplayedSelf.Core.PolarizedData.dupList_bool_conv
+  , `DisplayedSelf.Core.PolarizedData.dupList_nil_conv
+  , `DisplayedSelf.Core.PolarizedData.vcons_typed
+  , `DisplayedSelf.Core.PolarizedData.vnil_typed
+  , `DisplayedSelf.Core.PolarizedData.vuncons_typed
+  , `DisplayedSelf.Core.PolarizedData.vunroll_typed
+  , `DisplayedSelf.Core.PolarizedData.fzero_typed
+  , `DisplayedSelf.Core.PolarizedData.fsucc_typed
+  , `DisplayedSelf.Core.PolarizedData.erase_vnil
+  , `DisplayedSelf.Core.PolarizedData.erase_vcons
+  , `DisplayedSelf.Core.PolarizedData.erase_fzero
+  , `DisplayedSelf.Core.PolarizedData.erase_fsucc
+  , `DisplayedSelf.Core.PolarizedData.erase_vec_eq_erase_list
+  , `DisplayedSelf.Core.PolarizedData.finDropLeft_typed
+  , `DisplayedSelf.Core.PolarizedData.finDropRight_typed
+  , `DisplayedSelf.Core.PolarizedData.finDrop_typed
+  , `DisplayedSelf.Core.PolarizedData.funroll_typed
+  , `DisplayedSelf.Core.PolarizedData.fin_zero_empty
+  , `DisplayedSelf.Core.PolarizedData.list_poly_not_linearly_duplicable
+  , `DisplayedSelf.Core.PolarizedData.stream_poly_not_linearly_duplicable
   , `DisplayedSelf.Core.HeapSemantics.heap_simulates_step
   , `DisplayedSelf.Core.HeapSemantics.heap_adequacy
   , `DisplayedSelf.Core.HeapSemantics.heap_erasure_adequacy
