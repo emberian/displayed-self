@@ -22,7 +22,8 @@ Top-level entry point assembling the complete mechanized formalization:
   Graded MLTT (codomain grade leak and exact-grade type-regularity refutation).
 * **Part II (`DisplayedSelf.Functorial`)**: Strictly positive functor descriptions
   (`Desc`) and indexed descriptions (`IDesc`), Awodey–Gambino–Sojakova initiality `≃`
-  unique displayed sections, contraction-free catamorphic duplication, finite-domain
+  unique displayed sections, contraction-free catamorphic duplication, a four-sort
+  inductive-inductive object calculus with its standard model (`IndInd`), finite-domain
   generalized tries, the two-horn function-space impossibility dilemma (`Dilemma`),
   constructive Abbott–Altenkirch–Ghani M-types and `Mu`/`Nu` duality (`Coind`), and
   formal polynomial derivatives / Huet zippers (`Derivative`).

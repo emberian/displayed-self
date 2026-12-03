@@ -20,9 +20,10 @@ inventory of headline theorems across all parts of the formalization:
   `pi_sigma_self` (`PiSigmaSelf`), and Graded MLTT (`GradedMLTT`).
 * **Part II (`DisplayedSelf.Functorial`)**: Strictly positive descriptions and the
   Awodey–Gambino–Sojakova theorem (`Desc`), indexed strictly positive descriptions
-  (`IDesc`), induction-recursion and Tarski universes (`IndRec`), the two-horn
-  function-space dilemma (`Dilemma`), constructive M-types and `Mu`/`Nu` duality
-  (`Coind`), and formal polynomial derivatives / Huet zippers (`Derivative`).
+  (`IDesc`), induction-recursion and Tarski universes (`IndRec`), finitary
+  induction-induction (`IndInd`), the two-horn function-space dilemma (`Dilemma`),
+  constructive M-types and `Mu`/`Nu` duality (`Coind`), and formal polynomial
+  derivatives / Huet zippers (`Derivative`).
 * **Part IIIa (`DisplayedSelf.Core`)**: Unified Graded Dependent Calculus (`λ_GDS`)
   with a minimal 37-constructor AST (boxes, coinductive boxes and indexed boxes parameterized by a
   payload type `Param : U_l`), countable cumulative universes `U_l` (`l : Nat`),
@@ -163,6 +164,43 @@ def headlineDeclarations : List Name :=
   , `DisplayedSelf.Functorial.IndRec.TarskiLevel.el_univ
   , `DisplayedSelf.Functorial.IndRec.TarskiLevel.el_up
   , `DisplayedSelf.Functorial.IndRec.el_polyIdCode
+  , `DisplayedSelf.Functorial.IndInd.TermII
+  , `DisplayedSelf.Functorial.IndInd.elimII
+  , `DisplayedSelf.Functorial.IndInd.elim_snoc
+  , `DisplayedSelf.Functorial.IndInd.elim_extSub
+  , `DisplayedSelf.Functorial.IndInd.elim_pi
+  , `DisplayedSelf.Functorial.IndInd.elim_q
+  , `DisplayedSelf.Functorial.IndInd.elim_lam
+  , `DisplayedSelf.Functorial.IndInd.elim_app
+  , `DisplayedSelf.Functorial.IndInd.elim_codePi
+  , `DisplayedSelf.Functorial.IndInd.section_ctx
+  , `DisplayedSelf.Functorial.IndInd.section_sub
+  , `DisplayedSelf.Functorial.IndInd.section_ty
+  , `DisplayedSelf.Functorial.IndInd.section_tm
+  , `DisplayedSelf.Functorial.IndInd.ii_section_unique
+  , `DisplayedSelf.Functorial.IndInd.termII_isInitial
+  , `DisplayedSelf.Functorial.IndInd.termII_displayed_sections
+  , `DisplayedSelf.Functorial.IndInd.IIHom.comp
+  , `DisplayedSelf.Functorial.IndInd.IIHom.comp_assoc
+  , `DisplayedSelf.Functorial.IndInd.ii_initiality_implies_displayed_sections
+  , `DisplayedSelf.Functorial.IndInd.ii_displayed_sections_imply_initiality
+  , `DisplayedSelf.Functorial.IndInd.iiInitiality_equiv_unique_displayed_sections
+  , `DisplayedSelf.Functorial.IndInd.preEquiv
+  , `DisplayedSelf.Functorial.IndInd.embedPre_injective
+  , `DisplayedSelf.Functorial.IndInd.decWfCtx
+  , `DisplayedSelf.Functorial.IndInd.decWfTm
+  , `DisplayedSelf.Functorial.IndInd.piCodeEquiv
+  , `DisplayedSelf.Functorial.IndInd.stdModel
+  , `DisplayedSelf.Functorial.IndInd.evalII
+  , `DisplayedSelf.Functorial.IndInd.evalII_beta
+  , `DisplayedSelf.Functorial.IndInd.ii_consistent
+  , `DisplayedSelf.Functorial.IndInd.ii_consistent_code
+  , `DisplayedSelf.Functorial.IndInd.Example.polyId
+  , `DisplayedSelf.Functorial.IndInd.Example.eval_polyId
+  , `DisplayedSelf.Functorial.IndInd.Example.eval_polyIdUnit
+  , `DisplayedSelf.Functorial.IndInd.Example.eval_negUnit
+  , `DisplayedSelf.Functorial.IndInd.Example.codeUnit_ne_codeEmpty
+  , `DisplayedSelf.Functorial.IndInd.Example.star_app_star_ill_formed
   , `DisplayedSelf.Functorial.Dilemma.finTrie_iso
   , `DisplayedSelf.Functorial.Dilemma.dupFinDomFunc_diag
   , `DisplayedSelf.Functorial.Dilemma.cantor_nat_bool
